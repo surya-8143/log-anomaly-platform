@@ -153,7 +153,7 @@ log-anomaly-platform/
   - Config for ruff, mypy, pytest, ESLint, Prettier and golangci-lint.
   - pre-commit hooks (ruff, prettier, gitleaks).
   - `Taskfile.yml` with `setup`, `lint`, `test`, `up`, `down`.
-- [ ] 0.4 GitHub setup:
+- [x] 0.4 GitHub setup:
   - Create a **public** repo with `gh` (public repos get unlimited free Actions minutes).
   - Add a first `ci.yml` that only runs lint.
   - Add Dependabot and branch protection.
