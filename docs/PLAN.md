@@ -1,0 +1,428 @@
+# Log Anomaly Detection Platform (AIOps): Implementation Plan
+
+## Context
+
+**Why:** a single portfolio project for the user's resume that shows real depth in frontend, backend, testing, DevOps, CI/CD, and **a machine-learning model they trained and evaluated themselves** (not just a call to an AI API).
+
+**What it is:** a mini "Datadog with ML". A small demo shop app runs and writes logs. A pipeline collects and parses the logs. Trained models detect anomalies in real time. A React dashboard and Discord alerts show the incidents. A fault injector deliberately breaks the shop to prove the detection works. Everything is deployed for free with GitOps.
+
+**User's constraints (must be respected throughout):**
+
+- **$0 budget:** only free tiers and open-source tools. No paid APIs or services.
+- **No deadline:** go for depth and quality over speed.
+- **GPU training:** Kaggle Notebooks first (free weekly GPU quota, runs with the laptop closed). Google Colab for quick experiments. The same notebook works on both.
+- **Built with Claude Code in VS Code.** The user must be able to **explain every part in interviews**, so Claude teaches while it builds (see Ground rules).
+- **Machine:** Windows 11, i5-1235U (12 threads), **16 GB RAM**, Intel Iris Xe (**no CUDA GPU**), 209 GB free on D:.
+  - Already installed: git, Python 3.11, Node 20 + npm, Docker, kubectl, gh, Go, WSL.
+  - Still missing: **uv, Task (go-task), helm, k3d, terraform, k6**.
+- `D:\Software Engineering` is currently empty. The project folder will be `D:\Software Engineering\log-anomaly-platform` (rename it freely).
+
+## How to use this plan with Claude in VS Code
+
+1. Open `D:\Software Engineering` in VS Code. This plan is saved there as `PLAN.md`.
+2. First prompt: _"Read PLAN.md and do Phase 0."_ Phase 0 moves this plan into the repo as `docs/PLAN.md` and creates `CLAUDE.md`, which Claude reads automatically in every new chat.
+3. After that, use **one chat per task (or per phase)**: _"Read docs/PLAN.md. We're on Phase 3, task 3.2. Explain the approach first, then build it."_
+4. At the end of each phase: tick the checkboxes in `docs/PLAN.md`, open a PR, wait for CI to pass, merge, then do the explain-back and your-turn items.
+
+## Ground rules (Phase 0 copies these into CLAUDE.md)
+
+- **Teach mode:**
+  - Before each task, explain what will be built and why, in plain words.
+  - After it, summarize what was built, how to run it, and what to look at.
+  - Significant choices get an ADR (Architecture Decision Record) in `docs/adr/`.
+- **End of every phase:** ask the user the phase's _explain-back_ questions. Give them a _your turn_ exercise that **the user writes themselves**; Claude reviews it but does not write it.
+- **$0 rule:** never add a paid service. Never use an external LLM API as "the ML". Check current free-tier terms before relying on one.
+- **Ask before downloading anything** (name, source, size).
+- **Never handle the user's passwords, card details, API keys or tokens.** The user creates accounts and enters secrets themselves.
+- **Secrets:** `.env` stays gitignored; `.env.example` is committed.
+- **Git workflow:** small feature branches and PRs, conventional commits, and tests with every feature. Never commit secrets.
+- **Windows host:**
+  - Every command goes through `Taskfile.yml`, so it works in PowerShell.
+  - Helper scripts are written in Python, not bash.
+  - Line endings are LF (`.gitattributes`).
+- **RAM budget:**
+  - Cap Docker Desktop at 8 GB in `%UserProfile%\.wslconfig`.
+  - The default local stack should stay under about 6 GB; heavier parts go behind Compose profiles.
+- **Python dependencies:** torch is only in `ml[train]`. Services use **onnxruntime** only, which keeps their images small.
+
+## Architecture
+
+```
+k6 traffic ─► storefront (Node/TS) ─► orders (Python) ─► payments (Go)
+                                          │ via Toxiproxy
+                                          ▼
+                                       Postgres
+   each service writes JSON logs to stdout (with trace_id) and exposes /metrics
+            │
+   OpenTelemetry Collector ─► Redpanda topic: logs.raw
+            │
+   log-ingestor (Drain3 parsing) ─► Postgres (logs, templates)
+            │                     └─► topic: logs.parsed
+            ▼
+   detector (ONNX models: sequence + window) ─► anomalies ─► incidents
+            │                                   └─► topic: events.live, Discord webhook
+            ▼
+   platform-api (FastAPI: REST + WebSocket) ◄── dashboard (React)
+
+   chaos-controller ─► faults (Toxiproxy, stopping containers/pods, error flags)
+                       + records ground-truth fault windows
+
+   MLflow (experiment tracking + model registry) ◄── ml/ training
+                       (laptop CPU, Kaggle GPU, retraining CronJob)
+
+   Prometheus + Grafana monitor everything
+```
+
+### Tech stack
+
+| Area          | Choice                                                                                                                                   |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| Python        | 3.12 via **uv** (workspace), FastAPI, SQLAlchemy 2 + Alembic, structlog, pydantic v2, ruff, mypy, pytest                                 |
+| Node          | Fastify + pino (storefront), Vite + React + TypeScript (dashboard), npm workspaces, ESLint, Prettier, Vitest                             |
+| Go            | net/http + log/slog (payments), golangci-lint                                                                                            |
+| Streaming     | Redpanda (Kafka-compatible, single node in dev mode), confluent-kafka / aiokafka                                                         |
+| Database      | PostgreSQL 16 (logs table partitioned by day)                                                                                            |
+| Log parsing   | **Drain3** (online Drain algorithm) with a masking config shared between `ml/` and the ingestor                                          |
+| ML            | scikit-learn (PCA, Isolation Forest), PyTorch (DeepLog LSTM, LogBERT-lite), **ONNX Runtime** for serving, MLflow, DVC, pandera           |
+| Frontend      | Tailwind, shadcn/ui, TanStack Query + Virtual, React Router, ECharts, API client generated from OpenAPI (openapi-typescript)             |
+| Testing       | pytest + Testcontainers + Hypothesis, Vitest + React Testing Library + MSW, go test, Playwright, k6, JSON Schema contract tests          |
+| DevOps        | Docker (multi-stage, non-root, amd64 + arm64), Compose profiles, k3d / k3s, Helm, Terraform (OCI), Argo CD, Sealed Secrets, cert-manager |
+| Observability | OpenTelemetry Collector, Prometheus, Grafana (dashboards and alerts stored as code)                                                      |
+| CI/CD         | GitHub Actions, GHCR, cosign keyless signing + SBOM, CodeQL, Trivy, gitleaks, Dependabot, release-please                                 |
+
+### Repo layout
+
+```
+log-anomaly-platform/
+  CLAUDE.md  README.md  Taskfile.yml  docker-compose.yml  pyproject.toml (uv workspace)  package.json (npm workspaces)
+  .github/workflows/   contracts/ (JSON Schemas + openapi.json)   observability/ (otel, prometheus rules, grafana json)
+  libs/py-common/      shared settings, logging, Kafka client, pydantic models generated from contracts/
+  services/  shop-storefront/ (Node)  shop-orders/ (Py)  shop-payments/ (Go)
+             chaos-controller/ (Py)  log-ingestor/ (Py)  detector/ (Py)  platform-api/ (Py)
+  dashboard/           React app (nginx image in prod)
+  ml/                  src/logad/ (parsing, sessionize, features, models/, evaluate, export_onnx, registry)
+                       notebooks/  dvc.yaml  params.yaml  tests/
+  e2e/  loadtest/      Playwright, k6
+  deploy/  helm/ (one chart per service + umbrella)  k3d/  argocd/  terraform/oci/
+  docs/  PLAN.md  architecture.md  adr/  results/  runbooks/  testing.md  interview-prep.md
+```
+
+### Detection design (the ML core)
+
+**Offline benchmark (Loghub HDFS):**
+
+- A _session_ is one BlockId. Labels come from `anomaly_label.csv`.
+- Data is split chronologically into train / validation / test.
+- Unsupervised models train on **normal sessions only**. Thresholds are picked on validation and reported on test.
+- Metrics: precision, recall, F1. Compare against published numbers and cite the source.
+
+**Live system, two models:**
+
+1. **Sequence model, per trace.** The template sequence of one request (`trace_id`) across all services goes through DeepLog or LogBERT-lite. Catches abnormal request flows.
+2. **Window model, per service.** Inputs: template counts, error ratio and log volume over 30 s windows with a 10 s step, scored by Isolation Forest. Windows are emitted even when empty, so a service that dies and goes **silent** is detected too.
+
+- Extra signal: the rate of never-seen-before templates.
+
+**Incidents:**
+
+- Anomalies within 60 s of each other are grouped into one incident (severity, affected services, top templates, sample logs).
+- An incident auto-resolves after 3 normal windows.
+- Discord alert on open and on resolve, rate-limited.
+
+**Ground truth:** chaos-controller records every injected fault (type, target, start, end). These labels are used to evaluate and retrain the live models. Windows that overlap a fault are never used as "normal" training data.
+
+**Own-system metrics:**
+
+- Incident recall and precision
+- False alarms per hour of normal traffic
+- Median and p90 **time-to-detect** (target: median ≤ 60 s)
+
+## Phases
+
+### Phase 0: Setup
+
+- [x] 0.1 Install tools: uv, Task, helm, k3d, terraform, k6 (winget where available). Write `.wslconfig` with a memory cap of 8 GB. The **user** runs `gh auth login`.
+- [x] 0.2 Create the repo and its starter files:
+  - Create `log-anomaly-platform/` and run `git init` (branch `main`).
+  - Add `.gitignore`, `.gitattributes` (LF), `.editorconfig`, MIT LICENSE, a README stub.
+  - Create `CLAUDE.md` with the ground rules above.
+  - Move this plan to `docs/PLAN.md`.
+  - Add `docs/adr/0001-record-architecture-decisions.md`.
+- [x] 0.3 Monorepo tooling:
+  - uv workspace (`libs/*`, `services/*`, `ml`), npm workspaces, Go module.
+  - Config for ruff, mypy, pytest, ESLint, Prettier and golangci-lint.
+  - pre-commit hooks (ruff, prettier, gitleaks).
+  - `Taskfile.yml` with `setup`, `lint`, `test`, `up`, `down`.
+- [ ] 0.4 GitHub setup:
+  - Create a **public** repo with `gh` (public repos get unlimited free Actions minutes).
+  - Add a first `ci.yml` that only runs lint.
+  - Add Dependabot and branch protection.
+- **Done when:** `task lint` passes locally and on a PR in GitHub Actions.
+
+### Phase 1: ML baseline on Loghub HDFS (laptop CPU)
+
+- [ ] 1.1 Create the `ml/` package `logad`. Add a downloader for Loghub HDFS_v1 (Zenodo). **Ask the user first and state the size.** Data goes to `ml/data/raw/` (gitignored); verify a checksum.
+- [ ] 1.2 Parsing:
+  - Drain3 with masking (block IDs, IPs, numbers) produces parquet files (timestamp, template_id, template).
+  - Sanity-check the template count against Loghub's reference parsed file.
+- [ ] 1.3 Group lines into sessions by BlockId, producing template-ID sequences with labels. Make a chronological train/validation/test split.
+- [ ] 1.4 Features: event-count matrix, with optional TF-IDF weighting.
+- [ ] 1.5 Models:
+  - PCA (residual-error threshold) and Isolation Forest.
+  - Supervised logistic regression **as a reference upper bound only**, clearly labeled as not used in production.
+- [ ] 1.6 Evaluation module: precision/recall/F1, confusion matrix, PR curve. Thresholds are chosen on validation only.
+- [ ] 1.7 Tracking and reproducibility:
+  - MLflow server in Compose (`ml` profile, Postgres backend).
+  - DVC pipeline `dvc.yaml`: download → parse → sessionize → featurize → train → evaluate, driven by `params.yaml`.
+- [ ] 1.8 Tests:
+  - Unit tests for masking, parsing and sessionizing.
+  - Hypothesis property tests for the parser.
+  - pandera schemas for the parquet outputs.
+  - A tiny fixture dataset (~200 lines) committed to the repo, for CI.
+- [ ] 1.9 EDA notebook `ml/notebooks/01-hdfs-eda.ipynb`: template frequency, session lengths, anomaly ratio.
+- **Done when:**
+  - `dvc repro` writes `docs/results/hdfs-benchmark.md`.
+  - The runs are visible in the MLflow UI.
+  - `task ml:test` passes in CI.
+- **Explain-back:** What is a log template? Why train only on normal data? Why tune the threshold on validation and not on test?
+- **Your turn:** add a session-length feature and report how F1 changes.
+
+### Phase 2: Deep models: DeepLog (CPU) + LogBERT-lite (Kaggle GPU)
+
+- [ ] 2.1 DeepLog in PyTorch:
+  - An LSTM predicts the next template from a window of 10.
+  - A line is an anomaly if the real next template is not in the top-g predictions.
+  - Train on normal sessions on the CPU; tune g on validation.
+- [ ] 2.2 Export to ONNX:
+  - A parity test checks that PyTorch and ONNX Runtime outputs match within tolerance.
+  - A latency benchmark measures inference time.
+- [ ] 2.3 MLflow model registry: register the models, use the aliases `champion` and `challenger`, and add a model card in `docs/`.
+- [ ] 2.4 LogBERT-lite: a small transformer trained with masked template prediction; the anomaly score is how many masked tokens it gets wrong. Notebook `ml/notebooks/kaggle_logbert.ipynb`:
+  - Installs `logad` from the public GitHub repo with pip.
+  - Reads the parsed sequences, which the user uploads as a **private Kaggle Dataset**.
+  - Trains on the GPU.
+  - Writes the ONNX model and `metrics.json` to the output.
+  - A path-switch cell makes it run on Colab too.
+- [ ] 2.5 `task ml:import-external` logs the downloaded Kaggle output into local MLflow.
+- [ ] 2.6 Extend the benchmark table with training time, inference latency and model size.
+- **User steps:**
+  - Create a Kaggle account and verify a phone number (unlocks the GPU).
+  - Upload the dataset.
+  - Run the notebook with "Save & Run All".
+  - Download the output.
+- **Done when:** 4–5 models are compared in the benchmark doc, and the best one is in ONNX and registered as `champion`.
+- **Explain-back:** How does DeepLog decide something is anomalous? Why ONNX for serving?
+
+### Phase 3: Demo shop (the system being monitored)
+
+- [ ] 3.1 `shop-storefront` (Fastify + pino JSON logs): `/products`, `/cart`, `/checkout`; checkout calls orders.
+- [ ] 3.2 `shop-orders` (FastAPI, SQLAlchemy, Alembic, structlog): creates orders and calls payments. Reaches Postgres **through Toxiproxy**.
+- [ ] 3.3 `shop-payments` (Go, slog JSON): simulated authorize/capture, fake data only.
+- [ ] 3.4 OpenTelemetry in all 3 services:
+  - Trace context is passed along between services.
+  - **Every log line includes trace_id, span_id, service and level.**
+  - Each service exposes Prometheus RED metrics (rate, errors, duration) at `/metrics`.
+- [ ] 3.5 Fault hooks in each service: an internal admin endpoint, protected by a token, that can set an error rate, add latency, leak memory or crash the service.
+- [ ] 3.6 Traffic generator: a k6 container running realistic user journeys, with traffic that varies over time.
+- [ ] 3.7 Compose `shop` profile: healthchecks, memory limits, Postgres and Toxiproxy.
+- [ ] 3.8 Tests:
+  - storefront: Vitest + supertest
+  - orders: pytest + Testcontainers Postgres
+  - payments: Go table tests
+- **Done when:** after `task up`, traffic flows and the JSON logs carry trace_ids that match across all 3 services.
+
+### Phase 4: Log pipeline
+
+- [ ] 4.1 Redpanda (dev mode, 1 GB memory) plus Redpanda Console, in the Compose `pipeline` profile. An init job creates the topics `logs.raw`, `logs.parsed`, `anomalies` and `events.live` with retention.
+- [ ] 4.2 OpenTelemetry Collector (contrib build):
+  - The filelog receiver reads Docker's container log files in Compose, and `/var/log/pods` in Kubernetes (same pipeline config).
+  - It parses JSON, batches, and sends to `logs.raw` with the Kafka exporter.
+- [ ] 4.3 `log-ingestor`:
+  - Consumes `logs.raw` and normalizes records to the contract.
+  - Parses with Drain3 online, **reusing `logad.parsing`**; parser state is persisted.
+  - Batch-inserts into Postgres (idempotent via an event-ID hash) and produces to `logs.parsed`.
+  - Metrics: logs/sec, parse latency, consumer lag, new templates.
+- [ ] 4.4 `contracts/*.schema.json` is the source of truth. Pydantic and TypeScript types are generated from it, with contract tests on both the producer and consumer side.
+- [ ] 4.5 Retention job: drop day partitions older than N days, to keep disk use small.
+- [ ] 4.6 Tests: unit (normalizer, idempotency) and integration (Testcontainers Redpanda + Postgres).
+- **Done when:** shop logs show up parsed in Postgres within ~2 s, and consumer lag stays near 0 under k6 load.
+
+### Phase 5: Real-time detection, chaos, alerts
+
+- [ ] 5.1 `chaos-controller` (FastAPI):
+  - Scenarios: `db_outage`, `db_latency`, `payments_crash`, `error_spike`, `memory_leak`, `slow_payments`.
+  - It acts through Toxiproxy, the fault hooks, and a backend interface: the Docker API in Compose, the Kubernetes API in Kubernetes.
+  - Every fault's **ground-truth window** is recorded in Postgres.
+  - Campaign mode runs N random faults with gaps between them.
+- [ ] 5.2 Normal baseline: run traffic for 12–24 h with no faults. A `logad export` command builds the own-system dataset (per-trace sequences and per-service windows).
+- [ ] 5.3 Train the live models and register them in MLflow:
+  - (a) The sequence model: the best architecture from HDFS, retrained on the shop's templates.
+  - (b) The window model: Isolation Forest per service.
+- [ ] 5.4 `detector` service:
+  - Consumes `logs.parsed`. Keeps a buffer per trace (flushed when the trace ends or times out) and a sliding window per service (emitted even when empty).
+  - Runs inference with ONNX Runtime.
+  - Writes anomalies to the topic and the database.
+  - Loads `champion` at startup and polls the registry, **hot-reloading** when the alias changes.
+- [ ] 5.5 Incident correlator: opens, updates and resolves incidents. Discord webhook alerts, rate-limited; the **user** creates the webhook and stores it as a secret.
+- [ ] 5.6 Evaluation: a chaos campaign (~20 faults over ~4 h) writes `docs/results/chaos-eval.md` with recall, precision, false alarms per hour, median and p90 time-to-detect, and a breakdown per scenario.
+- [ ] 5.7 Tests:
+  - Unit tests for windowing and buffering.
+  - Model-behavior tests: a known bad sequence is flagged, a known normal one isn't.
+  - Integration: injecting a fault in the Compose test environment creates an incident row.
+- **Done when:** `task chaos -- db_outage` opens an incident and a Discord message arrives, and the eval report exists.
+
+### Phase 6: Platform API (FastAPI)
+
+- [ ] 6.1 Alembic schema: users, services, logs (partitioned), templates, anomalies, incidents, incident_anomalies, chaos_runs, model_events.
+- [ ] 6.2 Auth:
+  - JWT access and refresh tokens; argon2 password hashing (pwdlib).
+  - Roles: viewer and admin. The admin user is seeded from env.
+  - A read-only **demo viewer** account for recruiters.
+- [ ] 6.3 REST endpoints:
+  - Health summary
+  - Log search: filters, keyset pagination, Postgres full-text search
+  - Templates
+  - Anomalies
+  - Incidents, including the timeline and sample logs
+  - Models: versions, metrics and the current champion, read from MLflow
+  - Chaos: listing and running scenarios. Admin only; for demo users, globally rate-limited to 1 run per 10 min.
+- [ ] 6.4 WebSocket `/ws/live`: forwards `events.live` to connected dashboards.
+- [ ] 6.5 OpenAPI exported to `contracts/openapi.json`. Also add rate limiting, CORS, structured errors, `/healthz`, `/readyz` and `/metrics`.
+- [ ] 6.6 Tests: httpx AsyncClient, Testcontainers, a permission-matrix test, a WebSocket test. Coverage ≥ 85%.
+- **Done when:** every endpoint is tested and the WebSocket streams live events.
+
+### Phase 7: Dashboard (React)
+
+- [ ] 7.1 Scaffold: Vite + React + TS + Tailwind + shadcn/ui, TanStack Query, React Router, and a typed client generated from `openapi.json`.
+- [ ] 7.2 Pages:
+  - **Overview:** service health, log volume, anomaly score over time with the threshold line, open incidents.
+  - **Live Logs:** virtualized stream with pause and filters; click a trace to see its logs across all services.
+  - **Incidents:** list, and a detail page with the timeline, affected services, top templates, sample logs and the matching chaos ground truth.
+  - **Templates:** catalog, frequency, first seen.
+  - **Models:** versions, metrics, champion/challenger, drift charts.
+  - **Chaos Lab:** run a scenario and watch detection live with a time-to-detect timer.
+- [ ] 7.3 UX: dark and light themes; loading, empty and error states; responsive; keyboard-accessible.
+- [ ] 7.4 Tests: Vitest + React Testing Library + MSW. Production build served from an nginx image.
+- **Done when:** a full chaos run can be watched end to end in the UI, and the component tests pass.
+
+### Phase 8: Cross-system testing
+
+- [ ] 8.1 Playwright end-to-end test (`e2e/`): log in → run a chaos scenario → the incident appears within budget → it resolves after the fault ends.
+- [ ] 8.2 k6 load tests: the ingestion rate where consumer lag starts to grow, and API p95 latency. Results go to `docs/results/performance.md`.
+- [ ] 8.3 Contract tests for all message schemas, and an OpenAPI breaking-change check (oasdiff).
+- [ ] 8.4 Coverage gates (Python 85%, TS 80%, Go 80%) and `docs/testing.md` describing the test pyramid.
+- **Done when:** `task test:all` (unit → integration → contract → e2e) passes locally.
+
+### Phase 9: CI/CD (GitHub Actions)
+
+- [ ] 9.1 `ci.yml` on PRs: path filters per component; lint, typecheck, unit tests, coverage summary; Docker build without push.
+- [ ] 9.2 `integration.yml`: start the Compose stack, run integration and Playwright tests, upload traces when a test fails.
+- [ ] 9.3 `ml.yml`:
+  - When `ml/` changes: train and evaluate on the fixture data, with an **F1 quality gate**.
+  - Weekly: run the full HDFS benchmark (dataset cached) and post the results to the job summary.
+- [ ] 9.4 `security.yml`: CodeQL, Trivy (images and infrastructure-as-code), gitleaks. Pin third-party actions to commit SHAs.
+- [ ] 9.5 `release.yml` on main:
+  - Build **amd64 + arm64** images (the Oracle free VM is ARM).
+  - Push to GHCR tagged with the git SHA; generate an SBOM and sign with cosign (keyless).
+  - A bot commit bumps the image tags in `deploy/`.
+  - release-please maintains the CHANGELOG.
+- [ ] 9.6 Branch protection requires the ci and integration checks.
+- **Done when:** a PR runs the full pipeline in about 15 min or less, and merging publishes signed images.
+
+### Phase 10: Kubernetes (local k3d)
+
+- [ ] 10.1 Harden the Dockerfiles: multi-stage, slim, non-root, read-only root filesystem where possible.
+- [ ] 10.2 Helm: one chart per service plus an umbrella chart, with `values-local.yaml` and `values-prod.yaml`. Each includes:
+  - Probes, resource requests and limits
+  - HPAs for the API and the ingestor
+  - PodDisruptionBudgets and NetworkPolicies
+- [ ] 10.3 Stateful parts:
+  - Postgres and Redpanda as StatefulSets with PVCs.
+  - MLflow (artifacts on a PVC) as **ClusterIP only, not exposed**.
+  - The OTel Collector as a DaemonSet.
+- [ ] 10.4 Prometheus and Grafana via Helm, with dashboards and alert rules from `observability/`. chaos-controller gets RBAC that only allows deleting pods in the shop namespace.
+- [ ] 10.5 `task k8s:up`: create the k3d cluster, build and import the images, install the charts. Stay within ~8 GB.
+- [ ] 10.6 CI: helm lint, kubeconform, chart-testing.
+- **Done when:** the full platform and a chaos test work on k3d, and Grafana shows data.
+
+### Phase 11: Free cloud deployment + GitOps
+
+- **Primary: Oracle Cloud Always Free Ampere A1** (4 OCPU / 24 GB, ARM). The account needs a card for verification but is not charged.
+  - [ ] 11.1 Terraform `deploy/terraform/oci` creates:
+    - The network (VCN, subnet), and a security list with SSH only from the user's IP and 80/443 open.
+    - The A1 instance, with cloud-init installing k3s.
+    - Remote state in OCI Object Storage (through its S3-compatible API).
+    - The **user** creates the OCI account and API key. `terraform.yml` in CI runs fmt, validate, tflint and plan.
+  - [ ] 11.2 A free DuckDNS subdomain (or a GitHub Student Pack domain). cert-manager with Let's Encrypt for HTTPS; Traefik ingress (built into k3s).
+  - [ ] 11.3 Argo CD, set up app-of-apps in `deploy/argocd`, syncs from main. Secrets go in the repo encrypted with Sealed Secrets (check the image is still published).
+  - [ ] 11.4 A nightly `pg_dump` CronJob backs up to OCI Object Storage.
+  - Notes: A1 capacity can be unavailable in some regions, so retry. Oracle may reclaim _idle_ Always Free VMs; this platform runs continuously.
+- **Fallback (no card):**
+  - Run the full stack locally for demos and recordings.
+  - Deploy the dashboard in **demo mode** (it replays a recorded incident via MSW) to Cloudflare Pages or Vercel, both free.
+  - Optional: a Hugging Face Space (Docker, free CPU) hosting a detector demo API.
+- **Done when:** the site is live on a public HTTPS URL, a merge to main auto-deploys, and the demo viewer can watch a chaos run.
+
+### Phase 12: MLOps loop (drift + retraining)
+
+- [ ] 12.1 Drift signals:
+  - Rate of new templates
+  - Shift in the template distribution (Jensen–Shannon divergence against the training data)
+  - Shift in the anomaly-score distribution
+  - Each becomes a Prometheus metric, a Grafana panel and an alert.
+- [ ] 12.2 Training data store: the detector keeps sampled sequences and windows. A sample counts as "normal" only if it overlaps no chaos ground truth and no incident.
+- [ ] 12.3 Retraining CronJob (weekly, plus a manual admin trigger):
+  - Build the dataset and train a challenger.
+  - Evaluate it on held-out data and the last chaos campaign.
+  - **Gate:** it must beat the champion's F1 without more false alarms per hour, and stay within the latency budget.
+  - Then 24 h in **shadow mode** (it scores but sends no alerts), then promotion to `champion`, and the detector hot-reloads.
+  - Every decision is logged as a model_event and shown in the dashboard.
+- [ ] 12.4 Tests: unit tests for the gate logic; an integration test that a promotion makes the detector switch versions.
+- **Done when:** a retrain runs end to end in the cluster and the model history shows up in the UI.
+
+### Phase 13: Resume polish
+
+- [ ] 13.1 README:
+  - A pitch, the live URL, and a 60-second demo video or GIF (chaos → detection)
+  - A Mermaid architecture diagram
+  - Results tables (HDFS benchmark, chaos evaluation, performance)
+  - Quickstart: `task setup && task up`
+- [ ] 13.2 `docs/`: architecture, ADRs (why Redpanda, Drain3, ONNX, k3s, Argo CD…), runbooks, model cards.
+- [ ] 13.3 `docs/interview-prep.md`: built from every phase's explain-back questions, with the user's own answers.
+- [ ] 13.4 Resume bullets with **real numbers**:
+  - _"Built an AIOps platform that detects production incidents from logs in real time: Drain3 parsing, LSTM/transformer anomaly models (F1 X on Loghub HDFS), Redpanda streaming, FastAPI + React dashboard; median time-to-detect Y s across Z injected faults."_
+  - _"Deployed on k3s via Terraform + Argo CD GitOps; GitHub Actions CI/CD with signed multi-arch images, Playwright E2E, k6 load tests and ML quality gates; automated champion/challenger retraining."_
+
+## Things only the user can do
+
+- Create the GitHub account and run `gh auth login`.
+- Create a Kaggle account and verify a phone number; upload the dataset and run the notebook.
+- Create a Discord server and webhook.
+- Create the Oracle Cloud account (card verification), the OCI API key and the DuckDNS account.
+- Enter every secret themselves: GitHub Actions secrets, `.env`, Sealed Secrets.
+- Approve dataset downloads and make the design decisions.
+
+## Verification (end to end)
+
+- **Local:**
+  - `task setup` → `task up` → open the dashboard → run `db_outage` from Chaos Lab.
+  - The incident opens within the time-to-detect target and a Discord alert arrives.
+  - It auto-resolves after the fault ends.
+- **Tests:**
+  - `task test:all` passes: unit, integration, contract, e2e.
+  - `task load` writes the performance report.
+  - `dvc repro` reproduces the benchmark numbers (small variance is fine).
+- **CI/CD:**
+  - A PR gets all checks green.
+  - Merging pushes signed multi-arch images to GHCR.
+  - Argo CD shows Synced/Healthy, and the public URL updates.
+- **Cluster:**
+  - All pods are Ready and the Grafana dashboards have data.
+  - A retrain job completes and the model history updates in the UI.
+
+## Stretch ideas (after Phase 13)
+
+- A trace backend (Jaeger or Tempo) with incidents linked to traces.
+- Root-cause ranking (which service most likely caused the incident).
+- SHAP explanations for the window model.
+- Multi-tenant support.

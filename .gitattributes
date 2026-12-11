@@ -1,0 +1,28 @@
+# Store and check out text files with LF line endings on every OS,
+# so scripts and configs work unchanged inside Linux containers.
+* text=auto eol=lf
+
+# Windows-only scripts keep CRLF.
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
+
+# Binary files: never touch line endings or try to diff them.
+*.png binary
+*.jpg binary
+*.gif binary
+*.ico binary
+*.pdf binary
+*.zip binary
+*.gz binary
+*.parquet binary
+*.onnx binary
+*.pt binary
+
+# Jupyter notebooks are JSON; diff them as text.
+*.ipynb text eol=lf
+
+# Lock files: collapse in GitHub diffs.
+uv.lock linguist-generated=true
+package-lock.json linguist-generated=true
+go.sum linguist-generated=true

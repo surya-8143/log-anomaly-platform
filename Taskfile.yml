@@ -1,0 +1,81 @@
+# https://taskfile.dev: the single entry point for every command in this repo.
+# Task runs commands with its own built-in POSIX shell, so they work the same in
+# PowerShell, bash and CI. Run `task --list` to see everything.
+version: "3"
+
+vars:
+  # Discovered by marker file, so new packages are picked up automatically.
+  PY_PROJECTS: # folders with a pyproject.toml
+    sh: for d in libs/*/ services/*/ ml/; do if [ -f "${d}pyproject.toml" ]; then echo "$d"; fi; done
+  GO_MODULES: # folders with a go.mod
+    sh: for d in services/*/; do if [ -f "${d}go.mod" ]; then echo "$d"; fi; done
+
+tasks:
+  default:
+    cmds:
+      - task --list
+    silent: true
+
+  setup:
+    desc: Install the locked Python, Node and Go dependencies, and the git hooks
+    cmds:
+      - uv sync --all-packages --locked
+      - npm ci
+      - for: { var: GO_MODULES }
+        cmd: cd "{{.ITEM | toSlash}}" && go mod download
+      - uv run pre-commit install
+
+  lint:
+    desc: Run every linter and formatting check (what CI runs)
+    cmds:
+      - task: lint:py
+      - task: lint:js
+      - task: lint:go
+
+  lint:py:
+    desc: "Python: ruff (lint + format check) and mypy (strict, once per project)"
+    cmds:
+      - uv run ruff check .
+      - uv run ruff format --check .
+      - for: { var: PY_PROJECTS }
+        cmd: uv run mypy "{{.ITEM | toSlash}}"
+
+  lint:js:
+    desc: "JS/TS: ESLint, plus Prettier for JS, TS, JSON, YAML and Markdown"
+    cmds:
+      - npx eslint .
+      - npx prettier --check .
+
+  lint:go:
+    desc: "Go: golangci-lint in every Go module"
+    cmds:
+      - for: { var: GO_MODULES }
+        cmd: cd "{{.ITEM | toSlash}}" && golangci-lint run ./...
+
+  format:
+    desc: Auto-fix formatting and simple lint issues in every language
+    cmds:
+      - uv run ruff check --fix .
+      - uv run ruff format .
+      - npx prettier --write .
+      - for: { var: GO_MODULES }
+        cmd: cd "{{.ITEM | toSlash}}" && golangci-lint fmt ./...
+
+  test:
+    desc: Run the unit tests (pytest, go test)
+    cmds:
+      - uv run pytest
+      - for: { var: GO_MODULES }
+        cmd: cd "{{.ITEM | toSlash}}" && go test ./...
+
+  up:
+    desc: "Start the local Docker stack. Add profiles with: task up PROFILES=shop,pipeline"
+    env:
+      COMPOSE_PROFILES: "{{.PROFILES}}"
+    cmds:
+      - docker compose up -d --wait
+
+  down:
+    desc: Stop the local Docker stack (every profile)
+    cmds:
+      - docker compose --profile "*" down

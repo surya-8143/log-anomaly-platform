@@ -1,0 +1,10 @@
+# Local stack, started with `task up` and stopped with `task down`.
+#
+# Services are added phase by phase. Heavier parts go behind profiles, so the
+# default stack stays under ~6 GB of RAM (Docker is capped at 8 GB in .wslconfig):
+#   ml        MLflow tracking server (Phase 1)
+#   shop      demo shop, Postgres, Toxiproxy, k6 traffic (Phase 3)
+#   pipeline  Redpanda, OpenTelemetry Collector, log-ingestor (Phase 4)
+name: log-anomaly-platform
+
+services: {}

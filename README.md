@@ -1,0 +1,32 @@
+# Log Anomaly Detection Platform
+
+> Real-time log anomaly detection with self-trained ML models: a mini "Datadog with ML".
+
+**Status:** 🚧 early development (Phase 0: setup). See the [plan](docs/PLAN.md).
+
+## What it does
+
+1. A small demo shop (Node, Python, Go) serves traffic and writes structured JSON logs.
+2. An OpenTelemetry + Redpanda pipeline collects them; Drain3 parses each line into a log template.
+3. Anomaly models trained on the logs (PCA, Isolation Forest, DeepLog LSTM, a small transformer) score them in real time with ONNX Runtime.
+4. Anomalies are grouped into incidents, shown in a React dashboard and sent as Discord alerts.
+5. A chaos controller injects faults (database outage, crashes, latency) and records the ground truth, so detection can be measured.
+
+## Quickstart
+
+Requires: [uv](https://docs.astral.sh/uv/), [Task](https://taskfile.dev/), Node 24 LTS, Go, Docker.
+
+```sh
+task setup   # install dependencies and git hooks
+task lint    # run every linter
+task test    # run the tests
+```
+
+## Docs
+
+- [Implementation plan](docs/PLAN.md)
+- [Architecture decision records](docs/adr/)
+
+## License
+
+[MIT](LICENSE)

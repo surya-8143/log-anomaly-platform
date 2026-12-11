@@ -1,0 +1,26 @@
+{
+  "name": "log-anomaly-platform",
+  "private": true,
+  "description": "npm workspace root: shared JS/TS tooling for the storefront, dashboard and e2e tests.",
+  "type": "module",
+  "workspaces": [
+    "services/shop-storefront",
+    "dashboard",
+    "e2e"
+  ],
+  "engines": {
+    "node": ">=20.19"
+  },
+  "scripts": {
+    "lint": "eslint . && prettier --check .",
+    "format": "prettier --write . && eslint . --fix"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.17.0",
+    "globals": "^17.15.0",
+    "prettier": "^3.10.2",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.75.0"
+  }
+}

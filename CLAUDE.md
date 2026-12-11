@@ -1,0 +1,79 @@
+# CLAUDE.md
+
+Guidance for Claude Code in this repository. Read it at the start of every chat.
+
+## Project
+
+**Log Anomaly Detection Platform (AIOps):** a mini "Datadog with ML", built as a resume portfolio project.
+
+- A demo shop (Node, Python, Go) writes JSON logs.
+- OpenTelemetry and Redpanda collect them; Drain3 parses them into templates.
+- Models the user trained themselves (PCA, Isolation Forest, DeepLog, LogBERT-lite, served with ONNX Runtime) detect anomalies.
+- Incidents appear in a React dashboard and as Discord alerts.
+- A chaos controller injects faults to prove the detection works.
+
+The full plan, with phases and checkboxes, is in [docs/PLAN.md](docs/PLAN.md). Before working, find the current phase and task there.
+
+## Ground rules
+
+- **Teach mode:**
+  - Before each task, explain what will be built and why, in plain words.
+  - After it, summarize what was built, how to run it, and what to look at.
+  - Significant choices get an ADR (Architecture Decision Record) in `docs/adr/` (copy `docs/adr/template.md`).
+- **End of every phase:** ask the user the phase's _explain-back_ questions. Give them a _your turn_ exercise that **the user writes themselves**; Claude reviews it but does not write it.
+- **$0 rule:** never add a paid service. Never use an external LLM API as "the ML". Check current free-tier terms before relying on one.
+- **Ask before downloading anything** (name, source, size).
+- **Never handle the user's passwords, card details, API keys or tokens.** The user creates accounts and enters secrets themselves.
+- **Secrets:** `.env` stays gitignored; `.env.example` is committed.
+- **Git workflow:** small feature branches and PRs, conventional commits, and tests with every feature. Never commit secrets.
+- **Windows host:**
+  - Every command goes through `Taskfile.yml`, so it works in PowerShell.
+  - Helper scripts are written in Python, not bash.
+  - Line endings are LF (`.gitattributes`).
+- **RAM budget:**
+  - Docker Desktop is capped at 8 GB in `%UserProfile%\.wslconfig`.
+  - The default local stack should stay under about 6 GB; heavier parts go behind Compose profiles.
+- **Python dependencies:** torch is only in `ml[train]`. Services use **onnxruntime** only, which keeps their images small.
+
+## Machine
+
+Windows 11, i5-1235U (12 threads), 16 GB RAM, Intel Iris Xe (**no CUDA GPU**). GPU training runs on Kaggle Notebooks (Colab for quick experiments).
+
+## Commands
+
+Run everything through Task (`task --list` shows all tasks):
+
+| Command       | What it does                                                    |
+| ------------- | --------------------------------------------------------------- |
+| `task setup`  | Install Python, Node and Go dependencies and the git hooks      |
+| `task lint`   | ruff + mypy, ESLint + Prettier, golangci-lint                   |
+| `task format` | Auto-fix formatting (ruff format, Prettier, gofmt)              |
+| `task test`   | pytest, go test (Vitest is added with the first Node service)   |
+| `task up`     | Start the local Docker stack (`task up PROFILES=shop,pipeline`) |
+| `task down`   | Stop the local stack                                            |
+
+## Repo layout
+
+| Path              | Contents                                                                    |
+| ----------------- | --------------------------------------------------------------------------- |
+| `libs/py-common/` | Shared Python code: settings, logging, Kafka client, models from contracts  |
+| `services/`       | `shop-*` (the monitored demo shop) and the platform services                |
+| `dashboard/`      | React app                                                                   |
+| `ml/`             | `logad` package: parsing, sessionizing, features, models, evaluation, ONNX  |
+| `contracts/`      | JSON Schemas and `openapi.json`: the source of truth for message/API shapes |
+| `deploy/`         | Helm charts, k3d, Argo CD, Terraform                                        |
+| `docs/`           | Plan, ADRs, results, runbooks                                               |
+
+## Tooling
+
+- **Python 3.12** via a **uv workspace** (root `pyproject.toml`). Members: `libs/*`, `services/*` (Python ones), `ml`. ruff, mypy (strict) and pytest are configured in the root `pyproject.toml`.
+- **Node** via **npm workspaces** (root `package.json`). ESLint flat config in `eslint.config.js`, Prettier in `.prettierrc.json`. Version in `.nvmrc`.
+- **Go** via `go.work`; each Go service is its own module. golangci-lint v2 config in `.golangci.yml`.
+- **pre-commit** runs ruff, Prettier, gitleaks and basic file checks on every commit.
+
+## Conventions
+
+- Conventional commits: `feat:`, `fix:`, `chore:`, `docs:`, `test:`, `ci:`, `refactor:`.
+- Branch names: `feat/...`, `fix/...`, `chore/...`, `ci/...`, `docs/...`.
+- Services log JSON to stdout. Every log line carries `trace_id`, `span_id`, `service` and `level`.
+- At the end of a phase, tick its checkboxes in `docs/PLAN.md`.

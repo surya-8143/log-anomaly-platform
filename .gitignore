@@ -1,0 +1,68 @@
+# --- Secrets (never commit) ---
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+terraform.tfvars
+*.auto.tfvars
+kubeconfig*
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+.venv/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.hypothesis/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+*.egg-info/
+dist/
+build/
+
+# --- Node ---
+node_modules/
+.npm/
+*.tsbuildinfo
+.vite/
+coverage/
+playwright-report/
+test-results/
+
+# --- Go ---
+bin/
+*.exe
+*.test
+*.out
+
+# --- ML data and artifacts (tracked by DVC or MLflow, not git) ---
+ml/data/raw/
+ml/data/interim/
+ml/data/processed/
+mlruns/
+mlartifacts/
+*.onnx
+*.pt
+*.ckpt
+
+# --- Infrastructure ---
+.terraform/
+*.tfstate
+*.tfstate.*
+.terraform.lock.hcl.bak
+
+# --- Editors and OS ---
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# --- Claude Code local settings ---
+.claude/settings.local.json

@@ -1,0 +1,65 @@
+# Root of the uv workspace. This file holds no code of its own (a "virtual" root):
+# it lists the Python packages in the repo and the shared tool configuration.
+# All members share one lockfile (uv.lock) and one virtual environment (.venv).
+
+[tool.uv]
+# Python is pinned in .python-version; uv downloads it if missing.
+required-version = ">=0.13"
+# The uv cache (C:) and the repo (D:) are on different drives, so hardlinks fail; copy instead.
+link-mode = "copy"
+
+[tool.uv.workspace]
+members = ["libs/*", "services/*"]
+# Node and Go services live in services/ too, but are not Python packages.
+exclude = ["services/shop-storefront", "services/shop-payments"]
+# Phase 1 adds "ml" (the logad package) to members.
+
+[dependency-groups]
+# Dev tools shared by every package. `uv sync` installs this group by default.
+dev = [
+    "mypy>=2.4.1",
+    "pre-commit>=4.7.0",
+    "pytest>=9.2.0",
+    "ruff>=0.17.7",
+]
+
+# ---------------------------------------------------------------- ruff
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = [
+  "E",     # pycodestyle errors
+  "W",     # pycodestyle warnings
+  "F",     # pyflakes: unused imports, undefined names
+  "I",     # isort: import order
+  "N",     # pep8-naming
+  "UP",    # pyupgrade: use modern syntax for the target Python
+  "B",     # flake8-bugbear: likely bugs
+  "C4",    # flake8-comprehensions
+  "SIM",   # flake8-simplify
+  "S",     # flake8-bandit: security issues
+  "PT",    # flake8-pytest-style
+  "RET",   # flake8-return
+  "PTH",   # use pathlib instead of os.path
+  "ASYNC", # async pitfalls
+  "RUF",   # ruff-specific rules
+]
+
+[tool.ruff.lint.per-file-ignores]
+# `assert` is how pytest checks things.
+"**/tests/**" = ["S101"]
+
+# ---------------------------------------------------------------- mypy
+[tool.mypy]
+python_version = "3.12"
+strict = true
+warn_unreachable = true
+pretty = true
+
+# ---------------------------------------------------------------- pytest
+[tool.pytest.ini_options]
+# importlib mode lets two packages both have tests/test_config.py.
+addopts = ["--import-mode=importlib", "-ra", "--strict-markers", "--strict-config"]
+testpaths = ["libs", "services"]

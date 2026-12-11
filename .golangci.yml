@@ -1,0 +1,21 @@
+# golangci-lint v2 configuration, shared by every Go module in the repo.
+# https://golangci-lint.run/docs/configuration/file/
+version: "2"
+
+linters:
+  # "standard" = errcheck, govet, ineffassign, staticcheck, unused.
+  default: standard
+  enable:
+    - bodyclose # HTTP response bodies are closed
+    - errorlint # errors are compared with errors.Is / errors.As
+    - gosec # security problems
+    - misspell # spelling in comments and strings
+    - noctx # outgoing HTTP requests carry a context
+    - revive # style and naming (successor of golint)
+    - sloglint # consistent log/slog usage
+    - unconvert # unnecessary type conversions
+
+formatters:
+  enable:
+    - gofmt
+    - goimports
