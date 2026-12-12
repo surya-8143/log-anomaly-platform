@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from logad.parsing import TemplateParser
+from logad.parsing import DrainSettings, TemplateParser
 
 
 @pytest.fixture
@@ -23,6 +23,15 @@ def parser() -> TemplateParser:
         ),
         ("of size 67108864 from /10.251.73.220", "of size <NUM> from /<IP>"),
         ("took -3 ms, ratio 0.75", "took <NUM> ms, ratio <NUM>"),
+        (
+            "allocateBlock: /user/root/rand/_temporary/_task_200811092030_0001_m_000259_0/part-00259. blk_5",
+            "allocateBlock: <PATH> <BLK>",
+        ),
+        (
+            "Deleting block blk_-12 file /mnt/hadoop/dfs/data/current/subdir51/blk_-12",
+            "Deleting block <BLK> file <PATH>",
+        ),
+        ("served to /10.0.0.1:50010", "served to /<IP>"),  # a lone /<IP> is not a path
     ],
 )
 def test_masking(parser: TemplateParser, message: str, masked: str) -> None:
@@ -30,7 +39,6 @@ def test_masking(parser: TemplateParser, message: str, masked: str) -> None:
 
 
 def test_numbers_inside_words_are_not_masked(parser: TemplateParser) -> None:
-    # Drain generalises these by position instead.
     assert parser.mask("job_200811092030_0001 v2") == "job_200811092030_0001 v2"
 
 
@@ -52,12 +60,30 @@ def test_different_messages_get_different_templates(parser: TemplateParser) -> N
     assert len(parser.templates()) == 2
 
 
-def test_drain_generalises_a_varying_token(parser: TemplateParser) -> None:
-    parser.add("Verification succeeded for blk_1")
-    parser.add("Verification failed for blk_2")
+def test_drain_generalises_a_varying_token_at_low_similarity() -> None:
+    loose = TemplateParser(DrainSettings(sim_th=0.5))
+    loose.add("Verification succeeded for blk_1")
+    loose.add("Verification failed for blk_2")
 
-    [template] = parser.templates()
+    [template] = loose.templates()
     assert template.template == "Verification <*> for <BLK>"
+
+
+# Regression test for the HDFS finding (docs/results/hdfs-parsing.md): the two
+# messages differ only in their last word, which Drain never uses for routing.
+TERMINATING = "PacketResponder 1 for block blk_7 terminating"  # normal (E11)
+INTERRUPTED = "PacketResponder 1 for block blk_8 Interrupted."  # always anomalous (E8)
+
+
+def test_tuned_settings_keep_a_failure_word_apart(parser: TemplateParser) -> None:
+    assert parser.add(TERMINATING) != parser.add(INTERRUPTED)
+
+
+def test_common_similarity_merges_them() -> None:
+    """Documents why sim_th is not left at the common 0.5: similarity 5/6 merges them."""
+    loose = TemplateParser(DrainSettings(sim_th=0.5))
+
+    assert loose.add(TERMINATING) == loose.add(INTERRUPTED)
 
 
 def test_match_does_not_learn(parser: TemplateParser) -> None:

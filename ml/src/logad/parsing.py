@@ -33,6 +33,9 @@ class MaskRule:
 DEFAULT_MASKS: tuple[MaskRule, ...] = (
     MaskRule("BLK", r"blk_-?\d+"),  # HDFS block IDs
     MaskRule("IP", r"\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?"),  # IPv4, optional :port
+    # File paths with 2+ segments (after BLK, so ".../subdir51/<BLK>" is one path).
+    # Unmasked, each distinct path needs Drain to generalise it; see docs/results/hdfs-parsing.md.
+    MaskRule("PATH", r"(?<![\w/<>])(?:/[\w.\-$<>]+){2,}/?"),
     # A number that is a whole token or part of punctuation, not part of a word
     # ("size 67108864" yes, "job_200811092030" no: Drain generalises those).
     MaskRule("NUM", r"(?<![A-Za-z0-9_])[-+]?\d+(?:\.\d+)?(?![A-Za-z0-9_])"),
@@ -41,10 +44,15 @@ DEFAULT_MASKS: tuple[MaskRule, ...] = (
 
 @dataclass(frozen=True)
 class DrainSettings:
-    """Drain hyperparameters. Defaults follow the Loghub benchmark settings for HDFS."""
+    """Drain hyperparameters, tuned on HDFS_v1 (docs/results/hdfs-parsing.md).
 
-    sim_th: float = 0.5  # similarity a message needs to join an existing template
-    depth: int = 4  # parse-tree depth (prefix tokens used for routing = depth - 2)
+    With every variable part masked, a high similarity threshold keeps messages
+    that differ in a real word apart: at the common 0.5, "... terminating"
+    (normal) and "... Interrupted." (always anomalous) became one template.
+    """
+
+    sim_th: float = 0.9  # similarity a message needs to join an existing template
+    depth: int = 4  # parse-tree depth: routes on up to depth - 2 leading tokens, never the last
     max_children: int = 100  # max children per tree node before falling back to <*>
 
 

@@ -24,8 +24,8 @@ def _build_parser() -> argparse.ArgumentParser:
     parse.add_argument("--log", type=Path, default=Path("data/raw/HDFS_v1/HDFS.log"))
     parse.add_argument("--out-dir", type=Path, default=Path("data/interim/hdfs_v1"))
     parse.add_argument("--max-lines", type=int, default=None, help="parse only the first N lines")
-    parse.add_argument("--sim-th", type=float, default=0.5, help="Drain similarity threshold")
-    parse.add_argument("--depth", type=int, default=4, help="Drain parse-tree depth")
+    parse.add_argument("--sim-th", type=float, help="Drain similarity threshold (default: tuned)")
+    parse.add_argument("--depth", type=int, help="Drain parse-tree depth (default: tuned)")
 
     sessionize = commands.add_parser("sessionize", help="group lines into labelled block sessions")
     sessionize.add_argument(
@@ -66,7 +66,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         from logad.hdfs import parse_log
         from logad.parsing import DrainSettings, TemplateParser
 
-        parser = TemplateParser(DrainSettings(sim_th=args.sim_th, depth=args.depth))
+        overrides = {"sim_th": args.sim_th, "depth": args.depth}
+        settings = DrainSettings(**{k: v for k, v in overrides.items() if v is not None})
+        parser = TemplateParser(settings)
         stats = parse_log(args.log, args.out_dir, parser, max_lines=args.max_lines)
         print(json.dumps(asdict(stats), indent=2))
     elif args.command == "sessionize":

@@ -161,11 +161,11 @@ log-anomaly-platform/
 
 ### Phase 1: ML baseline on Loghub HDFS (laptop CPU)
 
-- [ ] 1.1 Create the `ml/` package `logad`. Add a downloader for Loghub HDFS_v1 (Zenodo). **Ask the user first and state the size.** Data goes to `ml/data/raw/` (gitignored); verify a checksum.
-- [ ] 1.2 Parsing:
+- [x] 1.1 Create the `ml/` package `logad`. Add a downloader for Loghub HDFS_v1 (Zenodo). **Ask the user first and state the size.** Data goes to `ml/data/raw/` (gitignored); verify a checksum.
+- [x] 1.2 Parsing:
   - Drain3 with masking (block IDs, IPs, numbers) produces parquet files (timestamp, template_id, template).
   - Sanity-check the template count against Loghub's reference parsed file.
-- [ ] 1.3 Group lines into sessions by BlockId, producing template-ID sequences with labels. Make a chronological train/validation/test split.
+- [x] 1.3 Group lines into sessions by BlockId, producing template-ID sequences with labels. Make a chronological train/validation/test split.
 - [ ] 1.4 Features: event-count matrix, with optional TF-IDF weighting.
 - [ ] 1.5 Models:
   - PCA (residual-error threshold) and Isolation Forest.
