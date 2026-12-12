@@ -1,8 +1,8 @@
-# HDFS_v1: baseline models (validation only)
+# HDFS_v1: baseline models
 
-The first anomaly models on the HDFS_v1 event-count features, and how they rank the validation sessions. Test numbers come once, in task 1.6.
+The first anomaly models on the HDFS_v1 event-count features: how they were built and tuned on the validation split, and what the one-time test evaluation showed. The numbers themselves are in the generated [benchmark](hdfs-benchmark.md).
 
-Reproduce (from the repo root, after the steps in [hdfs-parsing.md](hdfs-parsing.md)): `task ml:featurize`, `task ml:train`.
+Reproduce (from the repo root, after the steps in [hdfs-parsing.md](hdfs-parsing.md)): `task ml:featurize`, `task ml:train`, `task ml:evaluate`.
 
 ## Protocol
 
@@ -10,9 +10,9 @@ Reproduce (from the repo root, after the steps in [hdfs-parsing.md](hdfs-parsing
 - **Unsupervised models** (PCA, Isolation Forest) are fitted on the **333,879 normal training sessions only**: they learn what normal looks like and flag what does not fit.
 - **The supervised reference** (logistic regression) is fitted on all 345,037 training sessions **with their labels**. It shows how much labels would buy. It is never deployed. See ADR [0004](../adr/0004-baseline-models-and-training-protocol.md).
 - **Metric while developing:** average precision (AP) on the validation split (115,012 sessions, 4,000 anomalies). AP summarises the precision-recall curve, so it needs no threshold. A model that ranks every anomaly above every normal session scores 1.0; random scores give the anomaly rate, 0.035.
-- **Test scores** are written to `scores.parquet` but not looked at until the evaluation in task 1.6.
+- **Test scores** are written to `scores.parquet` and were looked at once, in the evaluation (task 1.6), after every setting on this page was fixed.
 
-## Results
+## Validation results
 
 | Model                                | Trained on                | Setting                                     | Fit time | Val AP     |
 | ------------------------------------ | ------------------------- | ------------------------------------------- | -------: | ---------- |
@@ -29,7 +29,7 @@ What to read from it:
 - **The gap between PCA (0.948) and the reference (0.9985)** is what labels would buy. A real system has no labels, so PCA's number is the realistic one.
 - **Isolation Forest is clearly weaker**, even after the fix below.
 
-Each model also has its own "default" threshold: PCA's Q-statistic at 99.95 % (17.60 in TF-IDF units), scikit-learn's 0.5 rule for Isolation Forest, and probability 0.5 for the reference. Task 1.6 compares these with thresholds tuned on validation.
+Each model also has its own "default" threshold: PCA's Q-statistic at 99.95 % (17.60 in TF-IDF units), scikit-learn's 0.5 rule for Isolation Forest, and probability 0.5 for the reference. The [benchmark](hdfs-benchmark.md) compares these with thresholds tuned on validation.
 
 ## Isolation Forest: the paper's default sub-sample is too small here
 
@@ -65,4 +65,39 @@ Other things that were tried and made no real difference:
 
 TF-IDF gives _exactly_ the same result. That is expected: a tree splits one column at a uniform random value between its minimum and maximum, so multiplying a column by a constant changes nothing.
 
-**Caveat:** this setting was chosen on validation, so Isolation Forest's validation AP is slightly optimistic. The test split in task 1.6 gives the unbiased number.
+**Caveat:** this setting was chosen on validation, so Isolation Forest's validation AP is slightly optimistic. The test split gives the unbiased number, and it turned out far lower (next section).
+
+## The one-time test evaluation (task 1.6)
+
+Each threshold was chosen on validation (best F1), then applied once to the test split, as set out in [ADR 0005](../adr/0005-evaluation-protocol.md). The full tables are in the [benchmark](hdfs-benchmark.md).
+
+| Model                                        | Val F1 | Test F1 [95 % interval]  | Test false alerts |
+| -------------------------------------------- | -----: | ------------------------ | ----------------: |
+| PCA residual                                 |  0.890 | **0.979** [0.974, 0.984] |                 5 |
+| Isolation Forest                             |  0.716 | **0.207** [0.192, 0.222] |             2,676 |
+| Logistic regression (reference, uses labels) |  1.000 | 0.995 [0.993, 0.997]     |                 2 |
+
+What to read from it:
+
+- **PCA holds up, and it does not need labels.** Its own Q-statistic threshold, which uses no labels at all, gives test F1 0.974, almost the same as the tuned 0.979. That makes PCA the candidate for the live detector, which will have no labels.
+- **PCA scores higher on test than on validation** (recall 0.963 against 0.820). Which anomalies occur changes from hour to hour, and the test hours' anomalies happen to be easier for it.
+- **Isolation Forest collapses**, from F1 0.716 to 0.207.
+
+### Why Isolation Forest collapsed: normal behaviour drifted
+
+This was investigated after the test results were in, to explain them. Nothing was changed because of it.
+
+Most of its test false alerts (2,167 of 2,676) are **one normal pattern that also appears in training**: a block written to three DataNodes (the usual T1–T5 events) plus one `Verification succeeded for <BLK>` (T13). That message comes from HDFS's block scanner, which re-checks stored blocks in the background.
+
+| Split      | Normal sessions with this pattern | Share of normal sessions |
+| ---------- | --------------------------------: | -----------------------: |
+| train      |                             2,335 |                   0.70 % |
+| validation |                               947 |                   0.85 % |
+| test       |                             2,167 |                   1.91 % |
+
+- Isolation Forest flags what is **rare**, and at 0.7 % of training this normal pattern is rare. On validation, the best-F1 threshold accepted its 947 false alerts as the price of catching anomalies.
+- On test the pattern is more than twice as common, while anomalies are less than half as common (1.46 % against 3.48 %). The same threshold now gives mostly false alerts.
+- The share grows split after split. A likely reason, not measured here: the scanner verifies a block only some time after it was written, so verifications pile up later in the trace.
+- PCA is not fooled. The pattern is the normal write events plus one extra event, which stays close to the normal subspace, and PCA raises only 5 false alerts in total.
+
+**Lessons:** rare is not the same as anomalous, and normal behaviour drifts over time. This is what the drift monitoring in Phase 12 is for, and it is why a model should be checked on later data than it was tuned on.

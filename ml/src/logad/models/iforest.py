@@ -24,6 +24,8 @@ from logad.models.base import AnomalyScorer, Labels, Matrix, dense
 
 class IsolationForestScorer(AnomalyScorer):
     name = "iforest"
+    title = "Isolation Forest"
+    default_rule = "anomaly score 0.5 (the paper's rule)"
 
     def __init__(
         self,

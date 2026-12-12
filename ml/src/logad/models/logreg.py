@@ -20,8 +20,10 @@ from logad.models.base import AnomalyScorer, Labels, Matrix, dense
 
 class LogisticRegressionReference(AnomalyScorer):
     name = "logreg_reference"
+    title = "Logistic regression (reference, uses labels)"
     supervised = True
-    default_threshold = 0.5  # probability
+    default_rule = "probability 0.5"
+    default_threshold = 0.5
 
     def __init__(self, alpha: float = 1.0, weighting: Weighting = "tfidf") -> None:
         self.alpha = alpha  # L2 regularisation strength (sklearn >= 1.10; was C = 1 / alpha)

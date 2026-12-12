@@ -99,6 +99,12 @@ tasks:
     cmds:
       - uv run logad train
 
+  ml:evaluate:
+    desc: Thresholds from validation, test measured once; writes docs/results/hdfs-benchmark.md
+    dir: ml
+    cmds:
+      - uv run logad evaluate
+
   ml:check-parse:
     desc: Compare our templates with Loghub's reference events, line by line (grouping accuracy)
     dir: ml
