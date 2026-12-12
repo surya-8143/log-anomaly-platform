@@ -148,6 +148,17 @@ def featurize_hdfs(sessions_path: Path, out_dir: Path, *, oov: bool = True) -> d
     return summary
 
 
+META_COLUMNS = ("session_id", "split", "is_anomaly")
+
+
+def feature_matrix(
+    frame: pl.DataFrame,
+) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.bool_]]:
+    """(X, y) from rows of features.parquet: every non-meta column is a feature."""
+    columns = [c for c in frame.columns if c not in META_COLUMNS]
+    return frame.select(columns).to_numpy().astype(np.float64), frame["is_anomaly"].to_numpy()
+
+
 def load_split(
     features_path: Path, split: str, *, normal_only: bool = False
 ) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.bool_]]:
@@ -155,6 +166,4 @@ def load_split(
     frame = pl.read_parquet(features_path).filter(pl.col("split") == split)
     if normal_only:
         frame = frame.filter(~pl.col("is_anomaly"))
-    feature_columns = [c for c in frame.columns if c not in ("session_id", "split", "is_anomaly")]
-    x = frame.select(feature_columns).to_numpy().astype(np.float64)
-    return x, frame["is_anomaly"].to_numpy()
+    return feature_matrix(frame)

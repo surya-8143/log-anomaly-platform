@@ -93,6 +93,12 @@ tasks:
     cmds:
       - uv run logad featurize
 
+  ml:train:
+    desc: Fit PCA, Isolation Forest and the supervised reference; score val/test
+    dir: ml
+    cmds:
+      - uv run logad train
+
   ml:check-parse:
     desc: Compare our templates with Loghub's reference events, line by line (grouping accuracy)
     dir: ml

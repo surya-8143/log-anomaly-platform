@@ -60,6 +60,7 @@ ML (`logad`, run from the repo root):
 | `task ml:parse`       | Drain3-parse `HDFS.log` into `ml/data/interim/hdfs_v1/*.parquet`   |
 | `task ml:sessionize`  | Build labelled block sessions + chronological split (`processed/`) |
 | `task ml:featurize`   | Event-count matrix per session (vocabulary from train only + OOV)  |
+| `task ml:train`       | Fit PCA, Isolation Forest + supervised reference; val AP only      |
 | `task ml:check-parse` | Compare templates with Loghub's reference (grouping accuracy)      |
 | `task ml:test`        | Run the `logad` tests                                              |
 
