@@ -57,6 +57,18 @@ With the common settings (depth 4, similarity 0.5, no path mask), Drain merged t
 
 **Fix:** mask file paths (`<PATH>`) like block IDs and IPs, then use similarity 0.9. With every variable part masked, Drain only merges near-identical messages. A regression test (`test_tuned_settings_keep_a_failure_word_apart`) keeps the two events apart.
 
+## Templates never seen in training
+
+The feature vocabulary (task 1.4) is fitted on the train split only, as in production. 50 of the 53 templates appear in training. The other 3 first appear in the validation period and are counted in the `OOV` feature:
+
+| Template                                                                          | Lines |
+| --------------------------------------------------------------------------------- | ----: |
+| `Adding an already existing block <BLK>` (Loghub E1)                              |    10 |
+| `Exception in receiveBlock for block <BLK> java.io.IOException: Broken pipe`      |     3 |
+| `PacketResponder <BLK> <NUM> Exception java.io.IOException: The stream is closed` |     2 |
+
+**10 validation sessions contain an unseen template, and all 10 are anomalous.** No test session does. "Never seen before" is a perfect but rare signal here; the live detector uses the same idea as its new-template rate.
+
 ## Splits (harmless)
 
 Some reference events map to several of our templates. These do not hide anything; they only add features:

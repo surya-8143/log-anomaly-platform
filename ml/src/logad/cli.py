@@ -40,6 +40,15 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     sessionize.add_argument("--val", type=float, default=0.2, help="fraction for validation")
 
+    featurize = commands.add_parser("featurize", help="event-count matrix per session (Parquet)")
+    featurize.add_argument(
+        "--sessions", type=Path, default=Path("data/processed/hdfs_v1/sessions.parquet")
+    )
+    featurize.add_argument("--out-dir", type=Path, default=Path("data/processed/hdfs_v1"))
+    featurize.add_argument(
+        "--no-oov", action="store_true", help="drop templates unseen in training"
+    )
+
     check = commands.add_parser(
         "check-parse", help="compare templates with Loghub's reference events"
     )
@@ -78,6 +87,12 @@ def main(argv: Sequence[str] | None = None) -> int:
             args.events, args.labels, args.out_dir, SplitFractions(args.train, args.val)
         )
         print(json.dumps(summary, indent=2))
+    elif args.command == "featurize":
+        from logad.features import featurize_hdfs
+
+        print(
+            json.dumps(featurize_hdfs(args.sessions, args.out_dir, oov=not args.no_oov), indent=2)
+        )
     elif args.command == "check-parse":
         from logad.reference import check_hdfs_parsing
 

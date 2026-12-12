@@ -6,8 +6,11 @@ readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
     "drain3>=0.9.11",
+    "numpy>=2.5.5",
     "polars>=2.2.0",
     "pyarrow>=26.0.1",
+    "scikit-learn>=1.10.0",
+    "scipy>=1.18.1",
 ]
 
 [project.scripts]
