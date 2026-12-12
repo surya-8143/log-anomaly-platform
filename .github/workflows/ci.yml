@@ -1,0 +1,62 @@
+# Runs on every pull request and on pushes to main.
+# Phase 0: lint only. Later phases add type checks, tests and image builds (Phase 9).
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# Least privilege: the workflow can only read the repo.
+permissions:
+  contents: read
+
+# A new push to the same PR cancels the run that is still going.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    name: lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      # uv installs Python 3.12 from .python-version. setup-uv publishes no major tag.
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v10.4.2
+
+      - name: Set up Node
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.work
+          # Nothing to cache until a Go module has dependencies (a go.sum file).
+          cache: false
+
+      - name: Install Task
+        uses: go-task/setup-task@v2
+        with:
+          version: 3.55.0
+
+      # Same version as the local install, so CI and laptop report the same issues.
+      - name: Install golangci-lint
+        uses: golangci/golangci-lint-action@v9
+        with:
+          version: v2.16.0
+          install-only: true
+
+      - name: Install dependencies (exactly as locked)
+        run: |
+          uv sync --all-packages --locked
+          npm ci
+
+      - name: Lint
+        run: task lint
