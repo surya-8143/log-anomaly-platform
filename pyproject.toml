@@ -9,10 +9,9 @@ required-version = ">=0.13"
 link-mode = "copy"
 
 [tool.uv.workspace]
-members = ["libs/*", "services/*"]
+members = ["libs/*", "services/*", "ml"]
 # Node and Go services live in services/ too, but are not Python packages.
 exclude = ["services/shop-storefront", "services/shop-payments"]
-# Phase 1 adds "ml" (the logad package) to members.
 
 [dependency-groups]
 # Dev tools shared by every package. `uv sync` installs this group by default.
@@ -62,4 +61,4 @@ pretty = true
 [tool.pytest.ini_options]
 # importlib mode lets two packages both have tests/test_config.py.
 addopts = ["--import-mode=importlib", "-ra", "--strict-markers", "--strict-config"]
-testpaths = ["libs", "services"]
+testpaths = ["libs", "services", "ml"]

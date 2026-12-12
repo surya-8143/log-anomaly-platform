@@ -68,6 +68,19 @@ tasks:
       - for: { var: GO_MODULES }
         cmd: cd "{{.ITEM | toSlash}}" && go test ./...
 
+  # ---------------------------------------------------------------- ML (logad)
+  ml:download:
+    desc: Download, verify and unpack Loghub HDFS_v1 into ml/data/raw/ (178 MB)
+    dir: ml
+    cmds:
+      - uv run logad download hdfs_v1
+
+  ml:test:
+    desc: Run the logad tests
+    cmds:
+      - uv run pytest ml
+
+  # ---------------------------------------------------------------- Docker
   up:
     desc: "Start the local Docker stack. Add profiles with: task up PROFILES=shop,pipeline"
     env:
