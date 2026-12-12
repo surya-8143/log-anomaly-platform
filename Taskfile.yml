@@ -87,6 +87,12 @@ tasks:
     cmds:
       - uv run logad sessionize
 
+  ml:featurize:
+    desc: Event-count matrix per session, vocabulary from the train split (features.parquet)
+    dir: ml
+    cmds:
+      - uv run logad featurize
+
   ml:check-parse:
     desc: Compare our templates with Loghub's reference events, line by line (grouping accuracy)
     dir: ml

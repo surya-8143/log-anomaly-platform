@@ -166,7 +166,7 @@ log-anomaly-platform/
   - Drain3 with masking (block IDs, IPs, numbers) produces parquet files (timestamp, template_id, template).
   - Sanity-check the template count against Loghub's reference parsed file.
 - [x] 1.3 Group lines into sessions by BlockId, producing template-ID sequences with labels. Make a chronological train/validation/test split.
-- [ ] 1.4 Features: event-count matrix, with optional TF-IDF weighting.
+- [x] 1.4 Features: event-count matrix, with optional TF-IDF weighting.
 - [ ] 1.5 Models:
   - PCA (residual-error threshold) and Isolation Forest.
   - Supervised logistic regression **as a reference upper bound only**, clearly labeled as not used in production.
