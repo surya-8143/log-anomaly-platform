@@ -297,6 +297,7 @@ version = "0.1.0"
 source = { editable = "ml" }
 dependencies = [
     { name = "drain3" },
+    { name = "joblib" },
     { name = "numpy" },
     { name = "polars" },
     { name = "pyarrow" },
@@ -307,6 +308,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "drain3", specifier = ">=0.9.11" },
+    { name = "joblib", specifier = ">=1.6.0" },
     { name = "numpy", specifier = ">=2.5.5" },
     { name = "polars", specifier = ">=2.2.0" },
     { name = "pyarrow", specifier = ">=26.0.1" },

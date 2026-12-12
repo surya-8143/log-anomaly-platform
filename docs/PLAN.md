@@ -167,7 +167,7 @@ log-anomaly-platform/
   - Sanity-check the template count against Loghub's reference parsed file.
 - [x] 1.3 Group lines into sessions by BlockId, producing template-ID sequences with labels. Make a chronological train/validation/test split.
 - [x] 1.4 Features: event-count matrix, with optional TF-IDF weighting.
-- [ ] 1.5 Models:
+- [x] 1.5 Models:
   - PCA (residual-error threshold) and Isolation Forest.
   - Supervised logistic regression **as a reference upper bound only**, clearly labeled as not used in production.
 - [ ] 1.6 Evaluation module: precision/recall/F1, confusion matrix, PR curve. Thresholds are chosen on validation only.

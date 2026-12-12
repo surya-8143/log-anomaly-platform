@@ -49,6 +49,13 @@ def _build_parser() -> argparse.ArgumentParser:
         "--no-oov", action="store_true", help="drop templates unseen in training"
     )
 
+    train = commands.add_parser("train", help="fit the baseline models and score val/test")
+    train.add_argument(
+        "--features", type=Path, default=Path("data/processed/hdfs_v1/features.parquet")
+    )
+    train.add_argument("--model-dir", type=Path, default=Path("data/models/hdfs_v1"))
+    train.add_argument("--scores", type=Path, default=Path("data/processed/hdfs_v1/scores.parquet"))
+
     check = commands.add_parser(
         "check-parse", help="compare templates with Loghub's reference events"
     )
@@ -93,6 +100,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(
             json.dumps(featurize_hdfs(args.sessions, args.out_dir, oov=not args.no_oov), indent=2)
         )
+    elif args.command == "train":
+        from logad.train import train_hdfs
+
+        for r in train_hdfs(args.features, args.model_dir, args.scores):
+            kind = "SUPERVISED REFERENCE" if r.supervised else "unsupervised"
+            print(
+                f"{r.model:<17} {kind:<20} train={r.train_sessions:>7,} fit={r.fit_seconds:>6.1f}s"
+                f"  val AP={r.val_average_precision:.4f}"
+            )
     elif args.command == "check-parse":
         from logad.reference import check_hdfs_parsing
 
