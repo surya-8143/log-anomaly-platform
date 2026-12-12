@@ -1,0 +1,93 @@
+"""The ``logad`` command line. Paths are relative to the ``ml/`` folder, where DVC runs."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import logging
+from collections.abc import Sequence
+from dataclasses import asdict
+from pathlib import Path
+
+from logad.datasets import DATASETS, fetch
+
+
+def _build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="logad", description="Log anomaly detection toolkit.")
+    commands = parser.add_subparsers(dest="command", required=True)
+
+    download = commands.add_parser("download", help="download, verify and unpack a dataset")
+    download.add_argument("dataset", choices=sorted(DATASETS))
+    download.add_argument("--raw-dir", type=Path, default=Path("data/raw"))
+
+    parse = commands.add_parser("parse", help="parse a raw HDFS log into templates (Parquet)")
+    parse.add_argument("--log", type=Path, default=Path("data/raw/HDFS_v1/HDFS.log"))
+    parse.add_argument("--out-dir", type=Path, default=Path("data/interim/hdfs_v1"))
+    parse.add_argument("--max-lines", type=int, default=None, help="parse only the first N lines")
+    parse.add_argument("--sim-th", type=float, help="Drain similarity threshold (default: tuned)")
+    parse.add_argument("--depth", type=int, help="Drain parse-tree depth (default: tuned)")
+
+    sessionize = commands.add_parser("sessionize", help="group lines into labelled block sessions")
+    sessionize.add_argument(
+        "--events", type=Path, default=Path("data/interim/hdfs_v1/events.parquet")
+    )
+    sessionize.add_argument(
+        "--labels", type=Path, default=Path("data/raw/HDFS_v1/preprocessed/anomaly_label.csv")
+    )
+    sessionize.add_argument("--out-dir", type=Path, default=Path("data/processed/hdfs_v1"))
+    sessionize.add_argument(
+        "--train", type=float, default=0.6, help="fraction of sessions for training"
+    )
+    sessionize.add_argument("--val", type=float, default=0.2, help="fraction for validation")
+
+    check = commands.add_parser(
+        "check-parse", help="compare templates with Loghub's reference events"
+    )
+    check.add_argument(
+        "--sessions", type=Path, default=Path("data/processed/hdfs_v1/sessions.parquet")
+    )
+    check.add_argument(
+        "--templates", type=Path, default=Path("data/interim/hdfs_v1/templates.parquet")
+    )
+    check.add_argument("--reference", type=Path, default=Path("data/raw/HDFS_v1/preprocessed"))
+    check.add_argument("--out", type=Path, default=Path("data/processed/hdfs_v1/parse_check.json"))
+
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    args = _build_parser().parse_args(argv)
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+
+    # Heavy imports (Polars, Drain3) only for the commands that need them.
+    if args.command == "download":
+        print(fetch(DATASETS[args.dataset], args.raw_dir))
+    elif args.command == "parse":
+        from logad.hdfs import parse_log
+        from logad.parsing import DrainSettings, TemplateParser
+
+        overrides = {"sim_th": args.sim_th, "depth": args.depth}
+        settings = DrainSettings(**{k: v for k, v in overrides.items() if v is not None})
+        parser = TemplateParser(settings)
+        stats = parse_log(args.log, args.out_dir, parser, max_lines=args.max_lines)
+        print(json.dumps(asdict(stats), indent=2))
+    elif args.command == "sessionize":
+        from logad.sessionize import SplitFractions, sessionize_hdfs
+
+        summary = sessionize_hdfs(
+            args.events, args.labels, args.out_dir, SplitFractions(args.train, args.val)
+        )
+        print(json.dumps(summary, indent=2))
+    elif args.command == "check-parse":
+        from logad.reference import check_hdfs_parsing
+
+        result = check_hdfs_parsing(args.sessions, args.templates, args.reference, args.out)
+        print(
+            f"grouping accuracy {result.grouping_accuracy:.4f} over {result.lines_compared:,} lines"
+        )
+        print(f"{result.our_templates} templates vs {result.reference_events} reference events")
+        for merge in result.merges:
+            print(f"  MERGE template {merge.key} '{merge.text}': {merge.parts}")
+        for split in result.splits:
+            print(f"  split {split.key} '{split.text}': {split.parts}")
+    return 0

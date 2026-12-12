@@ -1,5 +1,6 @@
 # Runs on every pull request and on pushes to main.
-# Phase 0: lint only. Later phases add type checks, tests and image builds (Phase 9).
+# Jobs: lint (ruff, mypy, ESLint, Prettier, golangci-lint) and test (pytest, go test).
+# Phase 9 adds path filters, coverage and image builds.
 name: ci
 
 on:
@@ -60,3 +61,31 @@ jobs:
 
       - name: Lint
         run: task lint
+
+  test:
+    name: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v10.4.2
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.work
+          cache: false
+
+      - name: Install Task
+        uses: go-task/setup-task@v2
+        with:
+          version: 3.55.0
+
+      - name: Install Python dependencies (exactly as locked)
+        run: uv sync --all-packages --locked
+
+      # Uses the committed fixtures only: no dataset download, no network.
+      - name: Test
+        run: task test
