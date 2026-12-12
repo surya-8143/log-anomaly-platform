@@ -20,6 +20,7 @@ class _Spy(AnomalyScorer):
     """Records what fit() received; scores a row by its first feature."""
 
     name: ClassVar[str] = "spy"
+    title: ClassVar[str] = "Spy"
 
     def fit(self, x: Matrix, y: Labels | None = None) -> Self:
         self.fit_x, self.fit_y = x, y

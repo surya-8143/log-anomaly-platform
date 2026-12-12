@@ -26,12 +26,14 @@ class AnomalyScorer(ABC):
     Unsupervised models are fitted on normal sessions only and ignore ``y``.
     """
 
-    name: ClassVar[str]
+    name: ClassVar[str]  # short id: file names, score columns
+    title: ClassVar[str]  # for reports
     supervised: ClassVar[bool] = False
 
-    #: The threshold the method itself suggests without using labels (score units),
-    #: or None. Task 1.6 compares it with a threshold tuned on validation.
+    #: The threshold the method itself suggests (score units), or None, and its name.
+    #: The evaluation reports it next to the threshold chosen on validation.
     default_threshold: float | None = None
+    default_rule: ClassVar[str | None] = None
 
     @abstractmethod
     def fit(self, x: Matrix, y: Labels | None = None) -> Self: ...

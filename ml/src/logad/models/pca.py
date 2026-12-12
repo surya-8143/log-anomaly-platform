@@ -49,12 +49,16 @@ def q_statistic(residual_eigenvalues: npt.ArrayLike, c_alpha: float) -> float:
 
 class PCAResidual(AnomalyScorer):
     name = "pca"
+    title = "PCA residual"
+    default_rule = "Q-statistic at 99.95 %"
 
     def __init__(
         self, variance: float = 0.95, c_alpha: float = 3.2905, weighting: Weighting = "tfidf"
     ) -> None:
         self.variance = variance  # share of variance the normal subspace must explain
-        self.c_alpha = c_alpha  # normal deviate: 3.2905 ~ 99.9 % (He et al. / loglizer)
+        # Normal deviate. 3.2905 (loglizer's default) is the 99.95th percentile:
+        # 0.05 % false alarms if the residuals were Gaussian.
+        self.c_alpha = c_alpha
         self.weighting = weighting
 
     def fit(self, x: Matrix, y: Labels | None = None) -> Self:

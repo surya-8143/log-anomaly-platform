@@ -31,10 +31,12 @@ SCORED_SPLITS = ("val", "test")
 @dataclass(frozen=True)
 class TrainResult:
     model: str
+    title: str
     supervised: bool
     train_sessions: int
     fit_seconds: float
     default_threshold: float | None
+    default_rule: str | None
     val_average_precision: float  # threshold-free; 1.0 = every anomaly ranked above every normal
     params: dict[str, object]
 
@@ -72,10 +74,12 @@ def train_and_score(
         scores = scores.with_columns(pl.Series(score_column(model), model_scores))
         result = TrainResult(
             model=model.name,
+            title=model.title,
             supervised=model.supervised,
             train_sessions=n_train,
             fit_seconds=round(fit_seconds, 2),
             default_threshold=model.default_threshold,
+            default_rule=model.default_rule,
             val_average_precision=round(
                 float(average_precision_score(y_val, model_scores[is_val])), 4
             ),

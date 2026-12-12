@@ -1,0 +1,201 @@
+"""Tests for the evaluation: threshold choice, metrics, bootstrap and the report files."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import numpy as np
+import polars as pl
+import pytest
+
+from logad.evaluate import (
+    OperatingPoint,
+    SplitSize,
+    best_f1_threshold,
+    bootstrap_f1,
+    evaluate_hdfs,
+    evaluate_model,
+    render_benchmark,
+)
+
+PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+
+
+# ---------------------------------------------------------------- operating point
+
+
+def test_operating_point_counts_each_cell() -> None:
+    y = np.array([True, True, True, False, False, False, False])
+    scores = np.array([0.9, 0.8, 0.1, 0.7, 0.2, 0.1, 0.0])
+
+    p = OperatingPoint.at(y, scores, threshold=0.5)  # flags 0.9, 0.8 and 0.7
+
+    assert (p.tp, p.fp, p.fn, p.tn) == (2, 1, 1, 3)
+    assert p.precision == pytest.approx(2 / 3)
+    assert p.recall == pytest.approx(2 / 3)
+    assert p.f1 == pytest.approx(2 / 3)
+    assert p.false_alert_rate == pytest.approx(1 / 4)
+
+
+def test_a_score_equal_to_the_threshold_is_flagged() -> None:
+    p = OperatingPoint.at(np.array([True]), np.array([0.5]), threshold=0.5)
+
+    assert p.tp == 1
+
+
+def test_no_alerts_gives_zero_precision_not_an_error() -> None:
+    p = OperatingPoint.at(np.array([True, False]), np.array([0.1, 0.2]), threshold=1.0)
+
+    assert (p.precision, p.recall, p.f1) == (0.0, 0.0, 0.0)
+
+
+# ---------------------------------------------------------------- threshold choice
+
+
+def test_best_f1_threshold_by_hand() -> None:
+    # Ranked: 0.8 (anomaly), 0.4 (normal), 0.35 (anomaly), 0.1 (normal).
+    # Flag >= 0.8: F1 2/3. >= 0.4: 1/2. >= 0.35: 4/5 (best). >= 0.1: 2/3.
+    y = np.array([False, False, True, True])
+    scores = np.array([0.1, 0.4, 0.35, 0.8])
+
+    threshold = best_f1_threshold(y, scores)
+
+    assert threshold == pytest.approx((0.35 + 0.1) / 2)  # halfway down to the next score
+    assert OperatingPoint.at(y, scores, threshold).f1 == pytest.approx(0.8)
+
+
+def test_threshold_halfway_catches_a_slightly_lower_anomaly_elsewhere() -> None:
+    y = np.array([False, True])
+    threshold = best_f1_threshold(y, np.array([0.0, 1.0]))
+
+    assert threshold == pytest.approx(0.5)
+    assert OperatingPoint.at(np.array([True]), np.array([0.9]), threshold).tp == 1
+
+
+def test_best_f1_threshold_needs_anomalies() -> None:
+    with pytest.raises(ValueError, match="no anomalies"):
+        best_f1_threshold(np.array([False, False]), np.array([0.1, 0.2]))
+
+
+def test_the_test_split_never_moves_the_threshold() -> None:
+    rng = np.random.default_rng(0)
+    y_val = rng.random(500) < 0.1
+    val_scores = y_val + rng.normal(scale=0.5, size=500)
+    y_test = rng.random(500) < 0.1
+    test_scores = rng.normal(size=500)
+    model = {"model": "m"}
+
+    first = evaluate_model(model, y_val, val_scores, y_test, test_scores)
+    shuffled = evaluate_model(model, y_val, val_scores, ~y_test, -test_scores)
+
+    assert first.test.threshold == shuffled.test.threshold == first.val.threshold
+
+
+# ---------------------------------------------------------------- bootstrap
+
+
+def test_bootstrap_interval_contains_the_estimate_and_is_reproducible() -> None:
+    point = OperatingPoint.at(
+        np.array([True] * 200 + [False] * 9_800),
+        np.array([1.0] * 150 + [0.0] * 50 + [1.0] * 40 + [0.0] * 9_760),
+        threshold=0.5,
+    )
+
+    low, high = bootstrap_f1(point)
+
+    assert low < point.f1 < high
+    assert high - low < 0.15
+    assert bootstrap_f1(point) == (low, high)
+
+
+def test_bootstrap_of_a_perfect_model_is_a_point() -> None:
+    y = np.array([True, False] * 50)
+    point = OperatingPoint.at(y, y.astype(float), threshold=0.5)
+
+    assert bootstrap_f1(point) == (1.0, 1.0)
+
+
+def test_bootstrap_leaves_out_draws_without_an_f1() -> None:
+    # 1 caught anomaly + 1 normal: some draws hold only the normal session (F1 = 0 / 0).
+    point = OperatingPoint.at(np.array([True, False]), np.array([1.0, 0.0]), threshold=0.5)
+
+    assert bootstrap_f1(point) == (1.0, 1.0)  # every draw that has an F1 is perfect
+
+
+# ---------------------------------------------------------------- default rule
+
+
+def test_the_models_own_rule_is_reported_next_to_the_tuned_threshold() -> None:
+    y = np.array([False, False, True, True])
+    scores = np.array([0.1, 0.4, 0.35, 0.8])
+    model = {"model": "m", "default_threshold": 0.5, "default_rule": "half"}
+
+    report = evaluate_model(model, y, scores, y, scores)
+
+    assert report.default_rule == "half"
+    assert report.default_test is not None
+    assert (report.default_test.tp, report.default_test.fp) == (1, 0)
+    assert evaluate_model({"model": "m"}, y, scores, y, scores).default_test is None
+
+
+# ---------------------------------------------------------------- files
+
+
+def test_evaluate_hdfs_writes_metrics_figures_and_benchmark(tmp_path: Path) -> None:
+    rng = np.random.default_rng(1)
+    n = 400
+    split = ["val"] * 200 + ["test"] * 200
+    is_anomaly = rng.random(n) < 0.1
+    pl.DataFrame(
+        {
+            "session_id": [f"blk_{i}" for i in range(n)],
+            "split": split,
+            "is_anomaly": is_anomaly,
+            "score_good": is_anomaly + rng.normal(scale=0.3, size=n),
+            "score_random": rng.normal(size=n),
+        }
+    ).write_parquet(tmp_path / "scores.parquet")
+    summary = [
+        {"model": "good", "title": "Good model", "supervised": False},
+        {"model": "random", "title": "Random model", "supervised": True},
+    ]
+    (tmp_path / "train_summary.json").write_text(json.dumps(summary))
+    figure = tmp_path / "docs" / "img" / "pr.png"
+    benchmark = tmp_path / "docs" / "benchmark.md"
+
+    reports = evaluate_hdfs(
+        tmp_path / "scores.parquet",
+        tmp_path / "train_summary.json",
+        tmp_path / "reports",
+        benchmark,
+        figure,
+    )
+
+    assert [r.model for r in reports] == ["good", "random"]
+    assert reports[0].test.f1 > reports[1].test.f1
+    metrics = json.loads((tmp_path / "reports" / "metrics.json").read_text())
+    assert metrics["splits"]["test"]["sessions"] == 200
+    assert metrics["models"][0]["test"]["threshold"] == reports[0].val.threshold
+    for png in (figure, figure.with_name("pr-dark.png")):
+        assert png.read_bytes().startswith(PNG_SIGNATURE)
+    page = benchmark.read_text(encoding="utf-8")
+    assert "| Good model |" in page
+    assert 'srcset="img/pr-dark.png"' in page
+    assert 'src="img/pr.png"' in page
+    assert "never deployed" in page  # a supervised model is in the list
+
+
+def test_benchmark_page_has_no_trailing_spaces_and_ends_with_one_newline() -> None:
+    y = np.array([False, True, False, True])
+    scores = np.array([0.1, 0.9, 0.2, 0.8])
+    report = evaluate_model({"model": "m", "title": "M"}, y, scores, y, scores)
+
+    page = render_benchmark(
+        [report], {"val": SplitSize(4, 2), "test": SplitSize(4, 2)}, "a.png", "b.png"
+    )
+
+    assert page.endswith("\n")
+    assert not page.endswith("\n\n")
+    assert all(line == line.rstrip() for line in page.splitlines())
+    assert "never deployed" not in page  # no supervised model in the list
