@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+
 from logad.cli import main
 from logad.datasets import Dataset, DatasetError, download, extract, fetch, file_md5
 

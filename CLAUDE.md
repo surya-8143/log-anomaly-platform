@@ -52,6 +52,16 @@ Run everything through Task (`task --list` shows all tasks):
 | `task up`     | Start the local Docker stack (`task up PROFILES=shop,pipeline`) |
 | `task down`   | Stop the local stack                                            |
 
+ML (`logad`, run from the repo root):
+
+| Command               | What it does                                                       |
+| --------------------- | ------------------------------------------------------------------ |
+| `task ml:download`    | Download and verify Loghub HDFS_v1 into `ml/data/raw/` (178 MB)    |
+| `task ml:parse`       | Drain3-parse `HDFS.log` into `ml/data/interim/hdfs_v1/*.parquet`   |
+| `task ml:sessionize`  | Build labelled block sessions + chronological split (`processed/`) |
+| `task ml:check-parse` | Compare templates with Loghub's reference (grouping accuracy)      |
+| `task ml:test`        | Run the `logad` tests                                              |
+
 ## Repo layout
 
 | Path              | Contents                                                                    |
