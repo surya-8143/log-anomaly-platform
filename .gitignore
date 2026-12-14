@@ -44,7 +44,6 @@ ml/data/raw/
 ml/data/interim/
 ml/data/processed/
 ml/data/models/
-ml/data/reports/
 *.joblib
 mlruns/
 mlartifacts/
@@ -69,3 +68,6 @@ desktop.ini
 
 # --- Claude Code local settings ---
 .claude/settings.local.json
+
+# --- Local caches (uv cache on this drive, see .env) ---
+.cache/

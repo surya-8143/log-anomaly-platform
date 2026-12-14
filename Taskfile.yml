@@ -3,6 +3,10 @@
 # PowerShell, bash and CI. Run `task --list` to see everything.
 version: "3"
 
+# Local settings: .env (gitignored), made from .env.example by `task setup`.
+# A missing file is skipped, so CI runs without one.
+dotenv: [".env"]
+
 vars:
   # Discovered by marker file, so new packages are picked up automatically.
   PY_PROJECTS: # folders with a pyproject.toml
@@ -24,6 +28,15 @@ tasks:
       - for: { var: GO_MODULES }
         cmd: cd "{{.ITEM | toSlash}}" && go mod download
       - uv run pre-commit install
+      - task: env
+
+  env:
+    desc: Create .env from .env.example (only if .env does not exist yet)
+    status:
+      - test -f .env
+    cmds:
+      - uv run --no-project python -c "import shutil; shutil.copyfile('.env.example', '.env')"
+      - echo 'Created .env from .env.example. Review it before starting the stack (task up).'
 
   lint:
     desc: Run every linter and formatting check (what CI runs)
@@ -97,13 +110,25 @@ tasks:
     desc: Fit PCA, Isolation Forest and the supervised reference; score val/test
     dir: ml
     cmds:
-      - uv run logad train
+      - uv run logad train --params params.yaml
 
   ml:evaluate:
     desc: Thresholds from validation, test measured once; writes docs/results/hdfs-benchmark.md
     dir: ml
     cmds:
-      - uv run logad evaluate
+      - uv run logad evaluate --params params.yaml
+
+  ml:repro:
+    desc: Run the HDFS pipeline with DVC; only stages whose code, data or params changed re-run
+    dir: ml
+    cmds:
+      - uv run dvc repro
+
+  ml:metrics:
+    desc: Compare the pipeline's metrics with the last commit (dvc metrics diff)
+    dir: ml
+    cmds:
+      - uv run dvc metrics diff --all
 
   ml:check-parse:
     desc: Compare our templates with Loghub's reference events, line by line (grouping accuracy)

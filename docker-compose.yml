@@ -2,9 +2,75 @@
 #
 # Services are added phase by phase. Heavier parts go behind profiles, so the
 # default stack stays under ~6 GB of RAM (Docker is capped at 8 GB in .wslconfig):
-#   ml        MLflow tracking server (Phase 1)
+#   ml        MLflow tracking server (Phase 1)   task up PROFILES=ml
 #   shop      demo shop, Postgres, Toxiproxy, k6 traffic (Phase 3)
 #   pipeline  Redpanda, OpenTelemetry Collector, log-ingestor (Phase 4)
+#
+# Settings come from .env (made from .env.example by `task setup`).
 name: log-anomaly-platform
 
-services: {}
+services:
+  # ------------------------------------------------------------------ ml profile
+  # MLflow's own database: runs, parameters and metrics (ADR 0006).
+  mlflow-db:
+    image: postgres:17-alpine
+    profiles: [ml]
+    environment:
+      POSTGRES_USER: mlflow
+      POSTGRES_PASSWORD: ${MLFLOW_DB_PASSWORD:-mlflow-local}
+      POSTGRES_DB: mlflow
+    volumes:
+      - mlflow-db:/var/lib/postgresql/data
+    # No published port: only the mlflow service can reach the database.
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mlflow -d mlflow"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    mem_limit: 256m
+    restart: unless-stopped
+
+  # Tracking server and web UI: http://127.0.0.1:5000
+  mlflow:
+    build: deploy/mlflow
+    image: log-anomaly-platform/mlflow:3.18.1
+    profiles: [ml]
+    depends_on:
+      mlflow-db:
+        condition: service_healthy
+    environment:
+      # "+psycopg2" names the driver in the image; SQLAlchemy 2.1 would pick psycopg 3.
+      MLFLOW_BACKEND_STORE_URI: postgresql+psycopg2://mlflow:${MLFLOW_DB_PASSWORD:-mlflow-local}@mlflow-db:5432/mlflow
+      # Background jobs serve MLflow's GenAI features (online scoring, trace archival),
+      # which this project does not use; their extra processes pushed it past 1 GB.
+      MLFLOW_SERVER_ENABLE_JOB_EXECUTION: "false"
+    # --serve-artifacts: clients upload files (models, figures) through the server,
+    # which stores them in the mlflow-artifacts volume.
+    command:
+      - mlflow
+      - server
+      - --host=0.0.0.0
+      - --port=5000
+      - --workers=1 # one user; each worker costs ~250 MB
+      - --artifacts-destination=/mlartifacts
+      - --serve-artifacts
+    ports:
+      - "127.0.0.1:5000:5000" # reachable from this machine only
+    volumes:
+      - mlflow-artifacts:/mlartifacts
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request; urllib.request.urlopen('http://127.0.0.1:5000/health', timeout=3)
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+    mem_limit: 1g
+    restart: unless-stopped
+
+volumes:
+  mlflow-db:
+  mlflow-artifacts:

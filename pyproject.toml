@@ -7,6 +7,10 @@
 required-version = ">=0.13"
 # The uv cache (C:) and the repo (D:) are on different drives, so hardlinks fail; copy instead.
 link-mode = "copy"
+# drain3 0.9.11 (unmaintained since 2022) pins cachetools==4.2.1, but mlflow-skinny needs
+# >=5. drain3 only uses LRUCache and cachedmethod, which newer cachetools still has; the
+# parsing tests and the full-data parse check (docs/results/hdfs-parsing.md) cover it.
+override-dependencies = ["cachetools>=5,<8"]
 
 [tool.uv.workspace]
 members = ["libs/*", "services/*", "ml"]
@@ -16,10 +20,12 @@ exclude = ["services/shop-storefront", "services/shop-payments"]
 [dependency-groups]
 # Dev tools shared by every package. `uv sync` installs this group by default.
 dev = [
+    "dvc>=3.67.1",
     "mypy>=2.4.1",
     "pre-commit>=4.7.0",
     "pytest>=9.2.0",
     "ruff>=0.17.7",
+    "types-pyyaml>=6.0.12.20261206",
 ]
 
 # ---------------------------------------------------------------- ruff

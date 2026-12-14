@@ -1,0 +1,100 @@
+# The HDFS_v1 pipeline (ADR 0006). Run it with `task ml:repro` (`dvc repro` in ml/):
+# DVC re-runs only the stages whose code, data or settings (params.yaml) changed,
+# and records the hash of everything it used and made in dvc.lock.
+#
+# Data outputs use `cache: false`. This project has no DVC remote, so a cached
+# second copy of ~2 GB would only fill the disk. DVC still hashes every output,
+# so it knows when something changed.
+#
+# Code dependencies list the module each stage runs. Changes to cli.py or to
+# library versions (uv.lock) do not trigger a re-run on their own.
+
+stages:
+  download:
+    cmd: uv run logad download hdfs_v1
+    deps:
+      - src/logad/datasets.py
+    outs:
+      - data/raw/HDFS_v1:
+          cache: false
+          persist: true # never deleted before a re-run (re-downloading needs approval)
+
+  parse:
+    cmd: uv run logad parse --sim-th ${parse.sim_th} --depth ${parse.depth}
+    deps:
+      - data/raw/HDFS_v1/HDFS.log
+      - src/logad/files.py
+      - src/logad/hdfs.py
+      - src/logad/parsing.py
+    params:
+      - parse
+    outs:
+      - data/interim/hdfs_v1:
+          cache: false
+
+  sessionize:
+    cmd: uv run logad sessionize --train ${split.train} --val ${split.val}
+    deps:
+      - data/interim/hdfs_v1/events.parquet
+      - data/raw/HDFS_v1/preprocessed/anomaly_label.csv
+      - src/logad/files.py
+      - src/logad/sessionize.py
+    params:
+      - split
+    outs:
+      - data/processed/hdfs_v1/sessions.parquet:
+          cache: false
+      - data/processed/hdfs_v1/session_stats.json:
+          cache: false
+
+  featurize:
+    cmd: uv run logad featurize
+    deps:
+      - data/processed/hdfs_v1/sessions.parquet
+      - src/logad/features.py
+      - src/logad/files.py
+    outs:
+      - data/processed/hdfs_v1/features.parquet:
+          cache: false
+      - data/processed/hdfs_v1/feature_vocab.json:
+          cache: false
+      - data/processed/hdfs_v1/feature_stats.json:
+          cache: false
+
+  train:
+    cmd: uv run logad train --params params.yaml
+    deps:
+      - data/processed/hdfs_v1/features.parquet
+      - src/logad/features.py
+      - src/logad/files.py
+      - src/logad/models
+      - src/logad/train.py
+    params:
+      - models
+    outs:
+      - data/models/hdfs_v1:
+          cache: false
+      - data/processed/hdfs_v1/scores.parquet:
+          cache: false
+
+  evaluate:
+    cmd: uv run logad evaluate --params params.yaml
+    deps:
+      - data/models/hdfs_v1/train_summary.json
+      - data/processed/hdfs_v1/scores.parquet
+      - src/logad/evaluate.py
+      - src/logad/files.py
+      - src/logad/plots.py
+      - src/logad/tracking.py
+    outs:
+      - reports/hdfs_v1/evaluation.json:
+          cache: false
+      - ../docs/results/hdfs-benchmark.md:
+          cache: false
+      - ../docs/results/img/hdfs-pr-curves.png:
+          cache: false
+      - ../docs/results/img/hdfs-pr-curves-dark.png:
+          cache: false
+    metrics:
+      - reports/hdfs_v1/metrics.json:
+          cache: false

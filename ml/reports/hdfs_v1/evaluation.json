@@ -1,0 +1,182 @@
+{
+  "splits": {
+    "val": {
+      "sessions": 115012,
+      "anomalies": 4000
+    },
+    "test": {
+      "sessions": 115012,
+      "anomalies": 1680
+    }
+  },
+  "models": [
+    {
+      "model": "pca",
+      "title": "PCA residual",
+      "supervised": false,
+      "val_average_precision": 0.9480063619996426,
+      "test_average_precision": 0.9712936404066383,
+      "val": {
+        "threshold": 21.824718462562586,
+        "precision": 0.9738794894627486,
+        "recall": 0.82025,
+        "f1": 0.8904871760075994,
+        "false_alert_rate": 0.0007927070947284979,
+        "tp": 3281,
+        "fp": 88,
+        "fn": 719,
+        "tn": 110924
+      },
+      "test": {
+        "threshold": 21.824718462562586,
+        "precision": 0.9969173859432799,
+        "recall": 0.9625,
+        "f1": 0.9794064203513022,
+        "false_alert_rate": 4.411816609607172e-05,
+        "tp": 1617,
+        "fp": 5,
+        "fn": 63,
+        "tn": 113327
+      },
+      "test_f1_ci95": [
+        0.9742186412580996,
+        0.9842331073010272
+      ],
+      "default_rule": "Q-statistic at 99.95 %",
+      "default_val": {
+        "threshold": 17.60295408251707,
+        "precision": 0.9667059516794343,
+        "recall": 0.82025,
+        "f1": 0.8874763321612118,
+        "false_alert_rate": 0.0010179079739127302,
+        "tp": 3281,
+        "fp": 113,
+        "fn": 719,
+        "tn": 110899
+      },
+      "default_test": {
+        "threshold": 17.60295408251707,
+        "precision": 0.9859756097560975,
+        "recall": 0.9625,
+        "f1": 0.9740963855421687,
+        "false_alert_rate": 0.00020294356404192991,
+        "tp": 1617,
+        "fp": 23,
+        "fn": 63,
+        "tn": 113309
+      }
+    },
+    {
+      "model": "iforest",
+      "title": "Isolation Forest",
+      "supervised": false,
+      "val_average_precision": 0.6818863295441306,
+      "test_average_precision": 0.1695152457978643,
+      "val": {
+        "threshold": 0.47991678176203656,
+        "precision": 0.688626907073509,
+        "recall": 0.74475,
+        "f1": 0.7155897189526783,
+        "false_alert_rate": 0.012133823370446438,
+        "tp": 2979,
+        "fp": 1347,
+        "fn": 1021,
+        "tn": 109665
+      },
+      "test": {
+        "threshold": 0.47991678176203656,
+        "precision": 0.15822585718779492,
+        "recall": 0.2994047619047619,
+        "f1": 0.20703848528503807,
+        "false_alert_rate": 0.023612042494617583,
+        "tp": 503,
+        "fp": 2676,
+        "fn": 1177,
+        "tn": 110656
+      },
+      "test_f1_ci95": [
+        0.191832032215709,
+        0.22240271295404151
+      ],
+      "default_rule": "anomaly score 0.5 (the paper's rule)",
+      "default_val": {
+        "threshold": 0.5,
+        "precision": 0.5523429710867398,
+        "recall": 0.4155,
+        "f1": 0.47424739620487943,
+        "false_alert_rate": 0.012133823370446438,
+        "tp": 1662,
+        "fp": 1347,
+        "fn": 2338,
+        "tn": 109665
+      },
+      "default_test": {
+        "threshold": 0.5,
+        "precision": 0.10978043912175649,
+        "recall": 0.19642857142857142,
+        "f1": 0.14084507042253522,
+        "false_alert_rate": 0.023612042494617583,
+        "tp": 330,
+        "fp": 2676,
+        "fn": 1350,
+        "tn": 110656
+      }
+    },
+    {
+      "model": "logreg_reference",
+      "title": "Logistic regression (reference, uses labels)",
+      "supervised": true,
+      "val_average_precision": 0.9985421112084953,
+      "test_average_precision": 0.9933818774136889,
+      "val": {
+        "threshold": 0.5491466014891626,
+        "precision": 0.999000999000999,
+        "recall": 1.0,
+        "f1": 0.9995002498750625,
+        "false_alert_rate": 3.6032140669477175e-05,
+        "tp": 4000,
+        "fp": 4,
+        "fn": 0,
+        "tn": 111008
+      },
+      "test": {
+        "threshold": 0.5491466014891626,
+        "precision": 0.9988009592326139,
+        "recall": 0.9916666666666667,
+        "f1": 0.995221027479092,
+        "false_alert_rate": 1.764726643842869e-05,
+        "tp": 1666,
+        "fp": 2,
+        "fn": 14,
+        "tn": 113330
+      },
+      "test_f1_ci95": [
+        0.9926601590861857,
+        0.9974379374088037
+      ],
+      "default_rule": "probability 0.5",
+      "default_val": {
+        "threshold": 0.5,
+        "precision": 0.999000999000999,
+        "recall": 1.0,
+        "f1": 0.9995002498750625,
+        "false_alert_rate": 3.6032140669477175e-05,
+        "tp": 4000,
+        "fp": 4,
+        "fn": 0,
+        "tn": 111008
+      },
+      "default_test": {
+        "threshold": 0.5,
+        "precision": 0.998805256869773,
+        "recall": 0.9952380952380953,
+        "f1": 0.9970184853905785,
+        "false_alert_rate": 1.764726643842869e-05,
+        "tp": 1672,
+        "fp": 2,
+        "fn": 8,
+        "tn": 113330
+      }
+    }
+  ]
+}

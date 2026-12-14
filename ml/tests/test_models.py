@@ -143,3 +143,18 @@ def test_default_models_and_their_params() -> None:
     assert [m.name for m in models] == ["pca", "iforest", "logreg_reference"]
     assert [m.supervised for m in models] == [False, False, True]
     assert models[0].params() == {"variance": 0.95, "c_alpha": C_ALPHA, "weighting": "tfidf"}
+
+
+def test_settings_configure_each_model_and_keep_the_rest_default() -> None:
+    models = default_models({"iforest": {"n_estimators": 7}})
+
+    assert models[1].params()["n_estimators"] == 7
+    assert models[1].params()["max_samples"] == 1.0  # not given: default
+    assert models[0].params() == default_models()[0].params()
+
+
+def test_a_typo_in_the_settings_fails_loudly() -> None:
+    with pytest.raises(ValueError, match="unknown models"):
+        default_models({"isolation_forest": {"n_estimators": 7}})
+    with pytest.raises(TypeError, match="n_estimator"):
+        default_models({"iforest": {"n_estimator": 7}})

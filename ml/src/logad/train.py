@@ -10,17 +10,19 @@ Rules this module enforces:
 
 from __future__ import annotations
 
-import json
 import logging
 import time
+from collections.abc import Mapping
 from dataclasses import asdict, dataclass
 from pathlib import Path
+from typing import Any
 
 import joblib
 import polars as pl
 from sklearn.metrics import average_precision_score
 
 from logad.features import feature_matrix
+from logad.files import write_json
 from logad.models import AnomalyScorer, default_models
 
 log = logging.getLogger(__name__)
@@ -96,9 +98,17 @@ def train_and_score(
     return scores, results
 
 
-def train_hdfs(features_path: Path, model_dir: Path, scores_path: Path) -> list[TrainResult]:
-    """features.parquet -> one .joblib per model, scores.parquet and train_summary.json."""
-    models = default_models()
+def train_hdfs(
+    features_path: Path,
+    model_dir: Path,
+    scores_path: Path,
+    settings: Mapping[str, Mapping[str, Any]] | None = None,
+) -> list[TrainResult]:
+    """features.parquet -> one .joblib per model, scores.parquet and train_summary.json.
+
+    ``settings``: model name -> constructor arguments (params.yaml, section ``models``).
+    """
+    models = default_models(settings)
     scores, results = train_and_score(pl.read_parquet(features_path), models)
 
     model_dir.mkdir(parents=True, exist_ok=True)
@@ -108,5 +118,5 @@ def train_hdfs(features_path: Path, model_dir: Path, scores_path: Path) -> list[
     scores_path.parent.mkdir(parents=True, exist_ok=True)
     scores.write_parquet(scores_path, compression="zstd")
     summary = [asdict(r) for r in results]
-    (model_dir / "train_summary.json").write_text(json.dumps(summary, indent=2) + "\n")
+    write_json(model_dir / "train_summary.json", summary)
     return results

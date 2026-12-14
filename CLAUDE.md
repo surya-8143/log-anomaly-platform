@@ -45,14 +45,16 @@ Run everything through Task (`task --list` shows all tasks):
 
 | Command       | What it does                                                    |
 | ------------- | --------------------------------------------------------------- |
-| `task setup`  | Install Python, Node and Go dependencies and the git hooks      |
+| `task setup`  | Install Python, Node and Go dependencies, the git hooks, `.env` |
 | `task lint`   | ruff + mypy, ESLint + Prettier, golangci-lint                   |
 | `task format` | Auto-fix formatting (ruff format, Prettier, gofmt)              |
 | `task test`   | pytest, go test (Vitest is added with the first Node service)   |
 | `task up`     | Start the local Docker stack (`task up PROFILES=shop,pipeline`) |
 | `task down`   | Stop the local stack                                            |
 
-ML (`logad`, run from the repo root):
+Local settings live in `.env` (gitignored, made from `.env.example`); Task and Compose read it.
+
+ML (`logad`, run from the repo root). `task ml:repro` runs the whole pipeline (`ml/dvc.yaml`, settings in `ml/params.yaml`); the single steps below are for debugging. With `task up PROFILES=ml` running, evaluations are logged to MLflow at http://127.0.0.1:5000.
 
 | Command               | What it does                                                            |
 | --------------------- | ----------------------------------------------------------------------- |
@@ -62,6 +64,8 @@ ML (`logad`, run from the repo root):
 | `task ml:featurize`   | Event-count matrix per session (vocabulary from train only + OOV)       |
 | `task ml:train`       | Fit PCA, Isolation Forest + supervised reference; val AP only           |
 | `task ml:evaluate`    | Thresholds from val, test once; writes `docs/results/hdfs-benchmark.md` |
+| `task ml:repro`       | Run the pipeline with DVC; re-runs only stages whose inputs changed     |
+| `task ml:metrics`     | Compare metrics with the last commit (`dvc metrics diff`)               |
 | `task ml:check-parse` | Compare templates with Loghub's reference (grouping accuracy)           |
 | `task ml:test`        | Run the `logad` tests                                                   |
 
