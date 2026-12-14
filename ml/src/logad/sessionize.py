@@ -12,8 +12,7 @@ from pathlib import Path
 import polars as pl
 
 from logad.files import write_json
-
-SPLITS = pl.Enum(["train", "val", "test"])
+from logad.schemas import SESSIONS, SPLITS, validated
 
 
 class SessionError(ValueError):
@@ -112,6 +111,7 @@ def sessionize_hdfs(
     sessions = chronological_split(
         build_sessions(pl.scan_parquet(events_path), load_hdfs_labels(labels_path)), fractions
     )
+    validated(SESSIONS, sessions)
     out_dir.mkdir(parents=True, exist_ok=True)
     sessions.write_parquet(out_dir / "sessions.parquet", compression="zstd")
     summary = split_summary(sessions)

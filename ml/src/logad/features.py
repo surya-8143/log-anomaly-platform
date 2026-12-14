@@ -26,6 +26,7 @@ from sklearn.feature_extraction.text import TfidfTransformer
 from sklearn.preprocessing import FunctionTransformer
 
 from logad.files import write_json
+from logad.schemas import FEATURES, validated
 
 OOV = "OOV"
 Sequences = pl.Series | Sequence[Sequence[int]]
@@ -141,6 +142,7 @@ def oov_summary(features: pl.DataFrame) -> dict[str, dict[str, float | int]]:
 def featurize_hdfs(sessions_path: Path, out_dir: Path, *, oov: bool = True) -> dict[str, object]:
     """sessions.parquet -> features.parquet + feature_vocab.json. Returns a summary."""
     features, names = featurize_sessions(pl.read_parquet(sessions_path), oov=oov)
+    validated(FEATURES, features)
     out_dir.mkdir(parents=True, exist_ok=True)
     features.write_parquet(out_dir / "features.parquet", compression="zstd")
     write_json(out_dir / "feature_vocab.json", names)

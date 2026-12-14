@@ -35,7 +35,9 @@ DEFAULT_MASKS: tuple[MaskRule, ...] = (
     MaskRule("IP", r"\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?"),  # IPv4, optional :port
     # File paths with 2+ segments (after BLK, so ".../subdir51/<BLK>" is one path).
     # Unmasked, each distinct path needs Drain to generalise it; see docs/results/hdfs-parsing.md.
-    MaskRule("PATH", r"(?<![\w/<>])(?:/[\w.\-$<>]+){2,}/?"),
+    # Segments may contain "+", like the numbers NUM masks: without it, "/data/+1" became
+    # "/data/<NUM>" while "/data/2" became "<PATH>" (found by a Hypothesis property test).
+    MaskRule("PATH", r"(?<![\w/<>])(?:/[\w.\-+$<>]+){2,}/?"),
     # A number that is a whole token or part of punctuation, not part of a word
     # ("size 67108864" yes, "job_200811092030" no: Drain generalises those).
     MaskRule("NUM", r"(?<![A-Za-z0-9_])[-+]?\d+(?:\.\d+)?(?![A-Za-z0-9_])"),

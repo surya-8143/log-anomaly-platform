@@ -32,7 +32,7 @@ def _events(rows: list[tuple[int, int, int, list[str]]]) -> pl.DataFrame:
         },
         schema={
             "line_id": pl.UInt32,
-            "timestamp": pl.Datetime("us"),
+            "timestamp": pl.Datetime("ms"),  # as events.parquet reads back (schemas.EVENTS)
             "template_id": pl.UInt32,
             "block_ids": pl.List(pl.String),
         },
