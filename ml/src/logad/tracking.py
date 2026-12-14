@@ -7,7 +7,7 @@ experiment named after the dataset:
 
 - parent: every pipeline setting (params.yaml), the git commit, the benchmark
   page, its figures and the metrics files;
-- child: the model's settings, its validation and test metrics, and the model file.
+- child: the model's settings, its validation and test metrics, and the model files.
 """
 
 from __future__ import annotations
@@ -98,6 +98,13 @@ def model_metrics(report: ModelReport, trained: Mapping[str, Any]) -> dict[str, 
     return metrics
 
 
+def model_files(model_dirs: Iterable[Path], model: str) -> list[Path]:
+    """The files named ``<model>.<extension>`` in these folders, sorted."""
+    return sorted(
+        path for folder in model_dirs for path in folder.glob(f"{model}.*") if path.is_file()
+    )
+
+
 def log_evaluation(
     reports: list[ModelReport],
     trained: Iterable[Mapping[str, Any]],
@@ -106,12 +113,17 @@ def log_evaluation(
     experiment: str,
     params: Mapping[str, Any],
     files: Iterable[Path],
-    model_dir: Path | None = None,
+    model_dirs: Iterable[Path] = (),
 ) -> str:
-    """Log one evaluation to MLflow. Returns the parent run's id."""
+    """Log one evaluation to MLflow. Returns the parent run's id.
+
+    A model's files are the ones named after it in ``model_dirs``
+    (``pca.joblib``; ``deeplog.pt`` and ``deeplog.json``).
+    """
     import mlflow  # heavy: only when tracking is on
 
     by_name = {t["model"]: t for t in trained}
+    model_dirs = list(model_dirs)
     mlflow.set_tracking_uri(uri)
     mlflow.set_experiment(experiment)
     with mlflow.start_run(run_name=f"{experiment} pipeline") as parent:
@@ -132,8 +144,7 @@ def log_evaluation(
                 )
                 mlflow.log_params(dict(info.get("params", {})))
                 mlflow.log_metrics(model_metrics(report, info))
-                model_file = model_dir / f"{report.model}.joblib" if model_dir else None
-                if model_file is not None and model_file.is_file():
+                for model_file in model_files(model_dirs, report.model):
                     mlflow.log_artifact(str(model_file), artifact_path="model")
         run_id: str = parent.info.run_id
     log.info("logged run %s to %s (experiment %s)", run_id, uri, experiment)

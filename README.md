@@ -2,7 +2,7 @@
 
 > Real-time log anomaly detection with self-trained ML models: a mini "Datadog with ML".
 
-**Status:** 🚧 early development (Phase 0: setup). See the [plan](docs/PLAN.md).
+**Status:** 🚧 in development (Phase 2: deep models). Results so far: the [HDFS benchmark](docs/results/hdfs-benchmark.md). See the [plan](docs/PLAN.md).
 
 ## What it does
 

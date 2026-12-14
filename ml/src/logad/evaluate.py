@@ -15,7 +15,7 @@ from __future__ import annotations
 import json
 import logging
 import os
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
@@ -34,6 +34,10 @@ Scores = npt.NDArray[np.float64]
 Labels = npt.NDArray[np.bool_]
 
 BOOTSTRAP_ROUNDS = 1_000
+
+#: Each model's colour slot in the figures. A model keeps its colour when others are
+#: added; a model not listed here takes the lowest free slot.
+SERIES_SLOTS = {"pca": 0, "iforest": 1, "logreg_reference": 2, "deeplog": 3}
 
 
 @dataclass(frozen=True)
@@ -165,20 +169,65 @@ class SplitSize:
         return _ratio(self.anomalies, self.sessions)
 
 
+def series_slots(models: Sequence[str]) -> dict[str, int]:
+    """Colour slot per model: its slot in ``SERIES_SLOTS``, else the lowest free one."""
+    slots = {m: SERIES_SLOTS[m] for m in models if m in SERIES_SLOTS}
+    free = (i for i in range(len(SERIES_SLOTS) + len(models)) if i not in slots.values())
+    return {m: slots[m] if m in slots else next(free) for m in models}
+
+
+def load_scores(paths: Sequence[Path]) -> pl.DataFrame:
+    """The score files of every training stage, joined on the session.
+
+    Each file must hold the same sessions with the same split and label, and no two
+    files may score the same model.
+    """
+    keys = ["session_id", "split", "is_anomaly"]
+    merged = pl.read_parquet(paths[0])
+    for path in paths[1:]:
+        frame = pl.read_parquet(path)
+        shared = (set(frame.columns) & set(merged.columns)) - set(keys)
+        if shared:
+            raise ValueError(f"{path}: scores {sorted(shared)} are already in another file")
+        if not frame.select(keys).sort("session_id").equals(merged.select(keys).sort("session_id")):
+            raise ValueError(f"{path}: different sessions, splits or labels than {paths[0]}")
+        merged = merged.join(
+            frame.drop("split", "is_anomaly"), on="session_id", how="left", maintain_order="left"
+        )
+    return merged
+
+
+def load_summaries(paths: Sequence[Path]) -> list[dict[str, Any]]:
+    """Every stage's train summary in one list: unsupervised models first, in file order.
+
+    The supervised reference goes last, so it never sits among the models it is
+    compared with. Model names must be unique.
+    """
+    models: list[dict[str, Any]] = [
+        m for path in paths for m in json.loads(path.read_text(encoding="utf-8"))
+    ]
+    names = [m["model"] for m in models]
+    duplicates = sorted({n for n in names if names.count(n) > 1})
+    if duplicates:
+        raise ValueError(f"models trained by more than one stage: {duplicates}")
+    return sorted(models, key=lambda m: bool(m.get("supervised", False)))
+
+
 def evaluate_hdfs(
-    scores_path: Path,
-    summary_path: Path,
+    scores_paths: Sequence[Path],
+    summary_paths: Sequence[Path],
     out_dir: Path,
     benchmark_path: Path,
     figure_path: Path,
 ) -> list[ModelReport]:
-    """scores.parquet + train_summary.json -> metrics, PR-curve figures, benchmark page.
+    """Scores + train summaries of every stage -> metrics, PR-curve figures, benchmark page.
 
     Writes ``out_dir/evaluation.json`` (everything) and ``out_dir/metrics.json``
     (the headline numbers, compared by ``dvc metrics diff``).
     """
-    scores = pl.read_parquet(scores_path)
-    models: list[dict[str, Any]] = json.loads(summary_path.read_text())
+    scores = load_scores(scores_paths)
+    models = load_summaries(summary_paths)
+    slots = series_slots([m["model"] for m in models])
     val = scores.filter(pl.col("split") == "val")
     test = scores.filter(pl.col("split") == "test")
     y_val = val["is_anomaly"].to_numpy()
@@ -205,7 +254,13 @@ def evaluate_hdfs(
         ):
             precision, recall, _ = precision_recall_curve(y, s)
             panel.curves.append(
-                PRCurve(report.title, recall, precision, (point.recall, point.precision))
+                PRCurve(
+                    report.title,
+                    recall,
+                    precision,
+                    (point.recall, point.precision),
+                    slots[report.model],
+                )
             )
         log.info(
             "%s: threshold %.4g, test F1 %.3f (val F1 %.3f)",
@@ -289,7 +344,7 @@ def render_benchmark(
         "Each model's alert threshold was chosen on the validation split (best F1), then "
         "applied once to the test split. No choice was made by looking at the test split. "
         "Protocol: [ADR 0005](../adr/0005-evaluation-protocol.md). Models and training: "
-        "[hdfs-baselines.md](hdfs-baselines.md).",
+        "[hdfs-baselines.md](hdfs-baselines.md) and [hdfs-deeplog.md](hdfs-deeplog.md).",
         "",
         "| Split | Sessions | Anomalies | Share |",
         "| --- | ---: | ---: | ---: |",

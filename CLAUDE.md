@@ -63,6 +63,7 @@ ML (`logad`, run from the repo root). `task ml:repro` runs the whole pipeline (`
 | `task ml:sessionize`  | Build labelled block sessions + chronological split (`processed/`)      |
 | `task ml:featurize`   | Event-count matrix per session (vocabulary from train only + OOV)       |
 | `task ml:train`       | Fit PCA, Isolation Forest + supervised reference; val AP only           |
+| `task ml:train-deep`  | Train DeepLog (PyTorch, CPU, ~80 s); scores val/test like `ml:train`    |
 | `task ml:evaluate`    | Thresholds from val, test once; writes `docs/results/hdfs-benchmark.md` |
 | `task ml:repro`       | Run the pipeline with DVC; re-runs only stages whose inputs changed     |
 | `task ml:metrics`     | Compare metrics with the last commit (`dvc metrics diff`)               |

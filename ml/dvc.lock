@@ -176,44 +176,102 @@ stages:
       hash: md5
       md5: d99fecc8f93b9d69025d33435f672571
       size: 1121
+    - path: data/models/hdfs_v1_deeplog/train_summary.json
+      hash: md5
+      md5: 8398715e9c8795db6dd8d70f4fec307f
+      size: 535
     - path: data/processed/hdfs_v1/scores.parquet
       hash: md5
       md5: 7d91760ab1128ff8630037ca125cba4c
       size: 2713338
+    - path: data/processed/hdfs_v1/scores_deeplog.parquet
+      hash: md5
+      md5: b44b9f7130d1e6c2a55a44fdf89415ef
+      size: 2678499
     - path: src/logad/evaluate.py
       hash: md5
-      md5: 045f144916ace584d0afcecc2de6f798
-      size: 14101
+      md5: 2138ef0c95efc9733a4cdea6532cb601
+      size: 16592
     - path: src/logad/files.py
       hash: md5
       md5: 59be5a90cefc936f03cd191137a24602
       size: 696
     - path: src/logad/plots.py
       hash: md5
-      md5: 7385e5f90521433dc98cf8af877d65d8
-      size: 6244
+      md5: d6dac2755d653b1f8ccc1a06a9dca40a
+      size: 6406
     - path: src/logad/tracking.py
       hash: md5
-      md5: 6157007914139fac3e05571962fef3cd
-      size: 5176
+      md5: 55f86a645187910d126ffac7e01f2d1b
+      size: 5528
     outs:
     - path: ../docs/results/hdfs-benchmark.md
       hash: md5
-      md5: 68a1eb687c10b7be1fda9f72bbd8552b
-      size: 2930
+      md5: 7af552222ca7aebe3d67111f68fe389b
+      size: 3270
     - path: ../docs/results/img/hdfs-pr-curves-dark.png
       hash: md5
-      md5: 7a394a317d25c0bf3c75130e64f460ad
-      size: 66928
+      md5: 60864d845fe766e46ebe1de60ab1288e
+      size: 71118
     - path: ../docs/results/img/hdfs-pr-curves.png
       hash: md5
-      md5: 6ff5573cfab5afcf869cae78122af040
-      size: 68285
+      md5: 75f05298f3ef042652853809f2f635c2
+      size: 72616
     - path: reports/hdfs_v1/evaluation.json
       hash: md5
-      md5: 927a26483fb8885933d616977f7f546e
-      size: 4808
+      md5: 18aa23633b82ec99932377518976733d
+      size: 6308
     - path: reports/hdfs_v1/metrics.json
       hash: md5
-      md5: dde455178c2e746ae13c43b0a76fdda5
-      size: 812
+      md5: 647ef63c90975a1c8077d2d2bf770439
+      size: 1074
+  train_deep:
+    cmd: uv run logad train-deep --params params.yaml
+    deps:
+    - path: data/processed/hdfs_v1/sessions.parquet
+      hash: md5
+      md5: 8b0903a2b892b77a4bde8bc3e2d0b182
+      size: 10934662
+    - path: src/logad/deeplog.py
+      hash: md5
+      md5: 58891fcbeb670a6b96d5fc7275aa7ade
+      size: 12396
+    - path: src/logad/files.py
+      hash: md5
+      md5: 59be5a90cefc936f03cd191137a24602
+      size: 696
+    - path: src/logad/schemas.py
+      hash: md5
+      md5: 78bba25af0f40cb038f1598fcbeef337
+      size: 4687
+    - path: src/logad/sequences.py
+      hash: md5
+      md5: 3a63cb653faa2366321cbd4c0451bc01
+      size: 6500
+    - path: src/logad/train.py
+      hash: md5
+      md5: ea55ee40f339542e9ef505abf55e54ad
+      size: 4192
+    params:
+      params.yaml:
+        deeplog:
+          window: 10
+          top_g: 9
+          end_token: true
+          embedding_dim: 16
+          hidden_size: 64
+          num_layers: 2
+          epochs: 30
+          batch_size: 2048
+          learning_rate: 0.003
+          seed: 0
+    outs:
+    - path: data/models/hdfs_v1_deeplog
+      hash: md5
+      md5: 7c669fadca43e34d1a491b19214151a9.dir
+      size: 229678
+      nfiles: 3
+    - path: data/processed/hdfs_v1/scores_deeplog.parquet
+      hash: md5
+      md5: b44b9f7130d1e6c2a55a44fdf89415ef
+      size: 2678499

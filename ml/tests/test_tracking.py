@@ -16,7 +16,14 @@ import pytest
 
 from logad.cli import main
 from logad.evaluate import ModelReport, evaluate_model
-from logad.tracking import flatten, git_commit, log_evaluation, server_is_up, tracking_uri
+from logad.tracking import (
+    flatten,
+    git_commit,
+    log_evaluation,
+    model_files,
+    server_is_up,
+    tracking_uri,
+)
 
 
 @pytest.fixture
@@ -117,7 +124,7 @@ def test_one_parent_run_and_one_child_run_per_model(store: str, tmp_path: Path) 
         experiment="exp",
         params={"models": {"a": {"k": 1}}},
         files=[page],
-        model_dir=model_dir,
+        model_dirs=[tmp_path / "empty", model_dir],
     )
 
     mlflow.set_tracking_uri(store)
@@ -140,6 +147,21 @@ def test_one_parent_run_and_one_child_run_per_model(store: str, tmp_path: Path) 
     assert [f.path for f in client.list_artifacts(run_id)] == ["benchmark.md"]
     assert [f.path for f in client.list_artifacts(a.info.run_id, "model")] == ["model/a.joblib"]
     assert client.list_artifacts(b.info.run_id) == []  # b has no model file
+
+
+def test_a_models_files_are_the_ones_named_after_it(tmp_path: Path) -> None:
+    baselines, deep = tmp_path / "baselines", tmp_path / "deep"
+    for folder, names in (
+        (baselines, ["pca.joblib", "iforest.joblib", "train_summary.json"]),
+        (deep, ["deeplog.pt", "deeplog.json", "train_summary.json"]),
+    ):
+        folder.mkdir()
+        for name in names:
+            (folder / name).write_bytes(b"x")
+
+    assert model_files([baselines, deep], "pca") == [baselines / "pca.joblib"]
+    assert model_files([baselines, deep], "deeplog") == [deep / "deeplog.json", deep / "deeplog.pt"]
+    assert model_files([baselines, deep], "unknown") == []
 
 
 # ---------------------------------------------------------------- command line

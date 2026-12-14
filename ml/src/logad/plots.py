@@ -1,7 +1,7 @@
 """Report figures, drawn without pyplot (no global state), in a light and a dark theme.
 
-Colours are a fixed, colour-blind-checked categorical order: model N always gets
-slot N, so a model keeps its colour in every figure. Text stays in the ink colours.
+Colours are a fixed, colour-blind-checked categorical order. Each curve names its
+slot, so a model keeps its colour in every figure. Text stays in the ink colours.
 
 Sizes are in display pixels (96 per inch); files are rendered at 2x for sharp
 text on high-density screens.
@@ -73,6 +73,7 @@ class PRCurve:
     recall: npt.NDArray[np.float64]
     precision: npt.NDArray[np.float64]
     point: tuple[float, float]  # (recall, precision) at the chosen threshold
+    slot: int  # colour slot: the same model gets the same slot in every figure
 
 
 @dataclass(frozen=True)
@@ -85,9 +86,9 @@ class PRPanel:
 def plot_pr_curves(panels: list[PRPanel], path: Path, theme: ThemeName = "light") -> Path:
     """Precision-recall curves, one panel per split, side by side on the same 0-1 axes."""
     t = THEMES[theme]
-    n_series = max(len(p.curves) for p in panels)
-    if n_series > len(t.series):
-        raise ValueError(f"at most {len(t.series)} models fit one figure, got {n_series}")
+    highest = max((c.slot for p in panels for c in p.curves), default=0)
+    if highest >= len(t.series):
+        raise ValueError(f"colour slots run 0-{len(t.series) - 1}, got {highest}")
 
     fig = Figure(figsize=(960 / DISPLAY_DPI, 440 / DISPLAY_DPI), facecolor=t.surface)
     axes: list[Axes] = list(fig.subplots(1, len(panels), sharey=True, squeeze=False)[0])
@@ -106,8 +107,8 @@ def plot_pr_curves(panels: list[PRPanel], path: Path, theme: ThemeName = "light"
             fontsize=8,
             fontfamily=FONT,
         )
-        for slot, curve in enumerate(panel.curves):
-            colour = t.series[slot]
+        for curve in panel.curves:
+            colour = t.series[curve.slot]
             ax.plot(
                 curve.recall,
                 curve.precision,
@@ -118,7 +119,8 @@ def plot_pr_curves(panels: list[PRPanel], path: Path, theme: ThemeName = "light"
                 solid_capstyle="round",
                 zorder=3,
             )
-            ax.plot(*curve.point, **_dot(colour, t), zorder=4)
+            # Not clipped: a dot at recall 1.0 sits on the panel's edge.
+            ax.plot(*curve.point, **_dot(colour, t), zorder=4, clip_on=False)
     axes[0].set_ylabel(
         "Precision: share of alerts that are real",
         color=t.ink_secondary,
@@ -127,8 +129,8 @@ def plot_pr_curves(panels: list[PRPanel], path: Path, theme: ThemeName = "light"
     )
 
     handles = [
-        Line2D([], [], color=t.series[i], linewidth=2 * PX, label=c.label)
-        for i, c in enumerate(panels[0].curves)
+        Line2D([], [], color=t.series[c.slot], linewidth=2 * PX, label=c.label)
+        for c in panels[0].curves
     ]
     handles.append(
         Line2D([], [], linestyle="none", label="chosen threshold", **_dot(t.ink_secondary, t))

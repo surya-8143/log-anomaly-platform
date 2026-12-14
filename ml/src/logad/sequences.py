@@ -1,0 +1,155 @@
+"""Template sequences for next-template models (DeepLog): tokens, windows and ranks.
+
+Plain NumPy, no PyTorch, so the same code serves training, the ONNX export check
+and a detector that runs ONNX Runtime only.
+
+A session's templates become **tokens**: 0 is padding, 1 is a template the model
+never saw in normal training (UNK), and the templates seen there follow in template
+ID order. With the end token on, one more token means "the session ends here".
+
+At every position the model reads the ``window`` tokens before it (padded on the
+left at the start of a session) and guesses the next one. The **rank** of the token
+that really came next is 1 when it was the model's first guess.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
+from functools import cached_property
+
+import numpy as np
+import numpy.typing as npt
+from numpy.lib.stride_tricks import sliding_window_view
+
+Tokens = npt.NDArray[np.int64]
+Floats = npt.NDArray[np.float64]
+
+PAD = 0
+UNK = 1
+FIRST_TEMPLATE = 2  # the first template's token; PAD and UNK come before it
+
+
+@dataclass(frozen=True)
+class Vocabulary:
+    """Template ID <-> token. Built from normal training sessions only."""
+
+    templates: tuple[int, ...]  # template IDs, sorted; token = FIRST_TEMPLATE + index
+    end_token: bool
+
+    @classmethod
+    def from_sequences(cls, sequences: Iterable[Sequence[int]], *, end_token: bool) -> Vocabulary:
+        return cls(tuple(sorted({t for sequence in sequences for t in sequence})), end_token)
+
+    @property
+    def end(self) -> int | None:
+        """The "session ends here" token, or None when it is off."""
+        return FIRST_TEMPLATE + len(self.templates) if self.end_token else None
+
+    @property
+    def size(self) -> int:
+        """Number of tokens, PAD and UNK included: the model's input and output size."""
+        return FIRST_TEMPLATE + len(self.templates) + int(self.end_token)
+
+    @property
+    def candidates(self) -> int:
+        """Tokens the model can guess: the templates, and the end token. Ranks run 1 to this."""
+        return self.size - FIRST_TEMPLATE
+
+    @cached_property
+    def _token(self) -> dict[int, int]:
+        return {t: FIRST_TEMPLATE + i for i, t in enumerate(self.templates)}
+
+    def encode(self, template_ids: Sequence[int]) -> Tokens:
+        lookup = self._token
+        return np.array([lookup.get(t, UNK) for t in template_ids], dtype=np.int64)
+
+
+def windows(tokens: Tokens, window: int, end: int | None) -> tuple[Tokens, Tokens]:
+    """One (previous ``window`` tokens, next token) pair per position of one session.
+
+    ``contexts[i]`` holds the tokens before position ``i``, left-padded with PAD, so
+    the first template is predicted from padding alone. With an ``end`` token, the
+    last pair asks the model to predict that the session ends.
+    """
+    targets = tokens if end is None else np.append(tokens, np.int64(end))
+    padded = np.concatenate([np.full(window, PAD, dtype=np.int64), tokens])
+    contexts = sliding_window_view(padded, window)[: len(targets)]
+    return contexts, targets
+
+
+def stack_windows(
+    sequences: Sequence[Tokens], window: int, end: int | None
+) -> tuple[Tokens, Tokens, Tokens]:
+    """Windows of many sessions in one array, and the index of the session each came from."""
+    contexts, targets, owners = [], [], []
+    for index, tokens in enumerate(sequences):
+        c, t = windows(tokens, window, end)
+        contexts.append(c)
+        targets.append(t)
+        owners.append(np.full(len(t), index, dtype=np.int64))
+    return np.concatenate(contexts), np.concatenate(targets), np.concatenate(owners)
+
+
+@dataclass(frozen=True)
+class TrainingPairs:
+    """The distinct (window, next token) pairs of the training sessions, with counts.
+
+    Training on each distinct pair weighted by its count gives the same loss as
+    training on every window, in a fraction of the time: HDFS sessions repeat a lot.
+    """
+
+    contexts: Tokens  # (pairs, window)
+    targets: Tokens  # (pairs,)
+    counts: Floats  # how often each pair occurs
+    windows: int  # all windows, repeats included
+
+    def entropy_floor(self) -> float:
+        """The lowest mean loss any model can reach: entropy of the next token given the window.
+
+        Where one window is followed by different tokens, no model can be sure which
+        comes next. A model's training loss can only approach this number.
+        """
+        _, window_of = np.unique(self.contexts, axis=0, return_inverse=True)
+        window_of = window_of.ravel()
+        per_window = np.bincount(window_of, weights=self.counts)
+        share = self.counts / per_window[window_of]
+        return float(-(self.counts * np.log(share)).sum() / self.counts.sum())
+
+
+def training_pairs(
+    sequences: Sequence[Tokens], counts: Sequence[int], window: int, end: int | None
+) -> TrainingPairs:
+    """``sequences``: distinct training sessions; ``counts``: how many sessions had each."""
+    contexts, targets, owners = stack_windows(sequences, window, end)
+    weights = np.asarray(counts, dtype=np.float64)[owners]
+    rows = np.concatenate([contexts, targets[:, None]], axis=1)
+    distinct, pair_of = np.unique(rows, axis=0, return_inverse=True)
+    pair_counts = np.bincount(pair_of.ravel(), weights=weights)
+    return TrainingPairs(
+        contexts=np.ascontiguousarray(distinct[:, :window]),
+        targets=np.ascontiguousarray(distinct[:, window]),
+        counts=pair_counts,
+        windows=int(weights.sum()),
+    )
+
+
+def ranks(logits: npt.NDArray[np.floating], targets: Tokens, vocab: Vocabulary) -> Tokens:
+    """Where each true next token ranks among the model's guesses: 1 = its first guess.
+
+    ``logits``: (windows, vocab.size) model outputs. PAD and UNK are never guesses.
+    A template the vocabulary does not know (UNK) ranks ``vocab.candidates + 1``:
+    worse than any guess, because the model has never seen it in a normal session.
+    Ties count in the token's favour.
+    """
+    guesses = logits[:, FIRST_TEMPLATE:]
+    true = np.take_along_axis(logits, targets[:, None], axis=1)
+    rank = 1 + (guesses > true).sum(axis=1)
+    return np.where(targets == UNK, vocab.candidates + 1, rank).astype(np.int64)
+
+
+def worst_rank(ranks_: Tokens, owners: Tokens, sessions: int) -> Floats:
+    """Each session's score: the highest rank at any of its positions."""
+    scores = np.zeros(sessions, dtype=np.float64)
+    np.maximum.at(scores, owners, ranks_.astype(np.float64))
+    return scores

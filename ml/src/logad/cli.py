@@ -62,14 +62,29 @@ def _build_parser() -> argparse.ArgumentParser:
         "--params", type=Path, help="settings file; its `models` section configures the models"
     )
 
+    train_deep = commands.add_parser(
+        "train-deep", help="train DeepLog (needs PyTorch: ml[train]) and score val/test"
+    )
+    train_deep.add_argument(
+        "--sessions", type=Path, default=Path("data/processed/hdfs_v1/sessions.parquet")
+    )
+    train_deep.add_argument("--model-dir", type=Path, default=Path("data/models/hdfs_v1_deeplog"))
+    train_deep.add_argument(
+        "--scores", type=Path, default=Path("data/processed/hdfs_v1/scores_deeplog.parquet")
+    )
+    train_deep.add_argument(
+        "--params", type=Path, help="settings file; its `deeplog` section configures the model"
+    )
+
     evaluate = commands.add_parser(
         "evaluate", help="choose thresholds on val, measure test once, write the benchmark"
     )
+    # Repeatable: one --scores, --summary and --model-dir per training stage.
     evaluate.add_argument(
-        "--scores", type=Path, default=Path("data/processed/hdfs_v1/scores.parquet")
+        "--scores", type=Path, action="append", help="scores file (default: every stage's)"
     )
     evaluate.add_argument(
-        "--summary", type=Path, default=Path("data/models/hdfs_v1/train_summary.json")
+        "--summary", type=Path, action="append", help="train summary (default: every stage's)"
     )
     evaluate.add_argument("--out-dir", type=Path, default=Path("reports/hdfs_v1"))
     evaluate.add_argument(
@@ -78,7 +93,12 @@ def _build_parser() -> argparse.ArgumentParser:
     evaluate.add_argument(
         "--figure", type=Path, default=Path("../docs/results/img/hdfs-pr-curves.png")
     )
-    evaluate.add_argument("--model-dir", type=Path, default=Path("data/models/hdfs_v1"))
+    evaluate.add_argument(
+        "--model-dir",
+        type=Path,
+        action="append",
+        help="model files to log (default: every stage's)",
+    )
     evaluate.add_argument("--params", type=Path, help="settings file, logged with the run")
     evaluate.add_argument(
         "--no-track", action="store_true", help="do not log to MLflow even if it is configured"
@@ -99,6 +119,30 @@ def _build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+#: What each training stage writes, in benchmark order (dvc.yaml: train, train_deep).
+STAGE_OUTPUTS = {
+    "scores": [
+        Path("data/processed/hdfs_v1/scores.parquet"),
+        Path("data/processed/hdfs_v1/scores_deeplog.parquet"),
+    ],
+    "summary": [
+        Path("data/models/hdfs_v1/train_summary.json"),
+        Path("data/models/hdfs_v1_deeplog/train_summary.json"),
+    ],
+    "model_dir": [Path("data/models/hdfs_v1"), Path("data/models/hdfs_v1_deeplog")],
+}
+
+
+def _default_stage_outputs(args: argparse.Namespace) -> None:
+    """Fill the repeatable evaluate options that were not given with every stage's files.
+
+    argparse's ``append`` adds to a list default instead of replacing it, hence this.
+    """
+    for name, paths in STAGE_OUTPUTS.items():
+        if getattr(args, name) is None:
+            setattr(args, name, list(paths))
+
+
 def _track(args: argparse.Namespace, reports: list[Any]) -> None:
     """Log the evaluation to MLflow when a server is configured and answering.
 
@@ -116,9 +160,10 @@ def _track(args: argparse.Namespace, reports: list[Any]) -> None:
         log.warning("MLflow at %s is not answering; start it with `task up PROFILES=ml`", uri)
         return
     figure: Path = args.figure
+    trained = [m for path in args.summary for m in json.loads(path.read_text(encoding="utf-8"))]
     run_id = log_evaluation(
         reports,
-        json.loads(args.summary.read_text()),
+        trained,
         uri=uri,
         experiment="hdfs_v1",
         params=load_params(args.params),
@@ -129,7 +174,7 @@ def _track(args: argparse.Namespace, reports: list[Any]) -> None:
             args.out_dir / "metrics.json",
             args.out_dir / "evaluation.json",
         ],
-        model_dir=args.model_dir,
+        model_dirs=args.model_dir,
     )
     print(f"logged to MLflow: {uri} (run {run_id})")
 
@@ -186,9 +231,21 @@ def main(argv: Sequence[str] | None = None) -> int:
                 f"{r.model:<17} {kind:<20} train={r.train_sessions:>7,} fit={r.fit_seconds:>6.1f}s"
                 f"  val AP={r.val_average_precision:.4f}"
             )
+    elif args.command == "train-deep":
+        from logad.deeplog import train_deep_hdfs  # PyTorch: install with ml[train]
+        from logad.params import load_params
+
+        r = train_deep_hdfs(
+            args.sessions, args.model_dir, args.scores, load_params(args.params).get("deeplog")
+        )
+        print(
+            f"{r.model:<17} {'unsupervised':<20} train={r.train_sessions:>7,}"
+            f" fit={r.fit_seconds:>6.1f}s  val AP={r.val_average_precision:.4f}"
+        )
     elif args.command == "evaluate":
         from logad.evaluate import evaluate_hdfs
 
+        _default_stage_outputs(args)
         reports = evaluate_hdfs(
             args.scores, args.summary, args.out_dir, args.benchmark, args.figure
         )

@@ -24,3 +24,15 @@ models: # constructor arguments, per model (ADR 0004, docs/results/hdfs-baseline
   logreg_reference: # supervised: a reference upper bound only, never deployed
     alpha: 1.0
     weighting: tfidf
+
+deeplog: # next-template LSTM (ADR 0009, docs/results/hdfs-deeplog.md); needs ml[train]
+  window: 10 # h: templates read before guessing the next one (paper: 10)
+  top_g: 9 # the paper's rule: alert when the real next template is not in the top g
+  end_token: true # also predict "the session ends here", so cut-off sessions are caught
+  embedding_dim: 16
+  hidden_size: 64 # paper: 64
+  num_layers: 2 # paper: 2
+  epochs: 30
+  batch_size: 2048
+  learning_rate: 0.003 # Adam, decayed to 0 along a cosine over the epochs
+  seed: 0

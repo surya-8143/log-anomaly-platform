@@ -189,7 +189,7 @@ log-anomaly-platform/
 
 ### Phase 2: Deep models: DeepLog (CPU) + LogBERT-lite (Kaggle GPU)
 
-- [ ] 2.1 DeepLog in PyTorch:
+- [x] 2.1 DeepLog in PyTorch:
   - An LSTM predicts the next template from a window of 10.
   - A line is an anomaly if the real next template is not in the top-g predictions.
   - Train on normal sessions on the CPU; tune g on validation.
