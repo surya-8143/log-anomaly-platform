@@ -89,3 +89,5 @@ jobs:
       # Uses the committed fixtures only: no dataset download, no network.
       - name: Test
         run: task test
+        env:
+          HYPOTHESIS_PROFILE: ci # same generated examples on every run (ml/tests/conftest.py)

@@ -32,6 +32,7 @@ def parser() -> TemplateParser:
             "Deleting block <BLK> file <PATH>",
         ),
         ("served to /10.0.0.1:50010", "served to /<IP>"),  # a lone /<IP> is not a path
+        ("/data/+1/x and /data/2/x", "<PATH> and <PATH>"),  # a signed number inside a path
     ],
 )
 def test_masking(parser: TemplateParser, message: str, masked: str) -> None:

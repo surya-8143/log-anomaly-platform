@@ -174,7 +174,7 @@ log-anomaly-platform/
 - [x] 1.7 Tracking and reproducibility:
   - MLflow server in Compose (`ml` profile, Postgres backend).
   - DVC pipeline `dvc.yaml`: download → parse → sessionize → featurize → train → evaluate, driven by `params.yaml`.
-- [ ] 1.8 Tests:
+- [x] 1.8 Tests:
   - Unit tests for masking, parsing and sessionizing.
   - Hypothesis property tests for the parser.
   - pandera schemas for the parquet outputs.

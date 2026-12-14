@@ -26,6 +26,7 @@ stages:
       - src/logad/files.py
       - src/logad/hdfs.py
       - src/logad/parsing.py
+      - src/logad/schemas.py
     params:
       - parse
     outs:
@@ -38,6 +39,7 @@ stages:
       - data/interim/hdfs_v1/events.parquet
       - data/raw/HDFS_v1/preprocessed/anomaly_label.csv
       - src/logad/files.py
+      - src/logad/schemas.py
       - src/logad/sessionize.py
     params:
       - split
@@ -53,6 +55,7 @@ stages:
       - data/processed/hdfs_v1/sessions.parquet
       - src/logad/features.py
       - src/logad/files.py
+      - src/logad/schemas.py
     outs:
       - data/processed/hdfs_v1/features.parquet:
           cache: false
@@ -68,6 +71,7 @@ stages:
       - src/logad/features.py
       - src/logad/files.py
       - src/logad/models
+      - src/logad/schemas.py
       - src/logad/train.py
     params:
       - models
