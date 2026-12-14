@@ -4,22 +4,27 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import polars as pl
 import pytest
 
 from logad.evaluate import (
+    Cost,
     OperatingPoint,
     SplitSize,
     best_f1_threshold,
     bootstrap_f1,
     evaluate_hdfs,
     evaluate_model,
+    load_latency,
     load_scores,
     load_summaries,
+    model_costs,
     render_benchmark,
     series_slots,
+    trained_on,
 )
 
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
@@ -295,3 +300,81 @@ def test_a_model_keeps_its_colour_whatever_else_is_plotted() -> None:
     assert series_slots(["deeplog"]) == {"deeplog": 3}
     # Unknown models take the lowest free slots, in order.
     assert series_slots(["new", "pca", "other"]) == {"new": 1, "pca": 0, "other": 2}
+
+
+# ---------------------------------------------------------------- cost table (task 2.6)
+
+LATENCY = {
+    "timings": [
+        {"model": "pca", "runtime": "scikit-learn", "case": "one session", "p50_ms": 0.2,
+         "p95_ms": 0.4},
+        {"model": "pca", "runtime": "ONNX Runtime", "case": "one session", "p50_ms": 0.02,
+         "p95_ms": 0.03},
+        {"model": "pca", "runtime": "ONNX Runtime", "case": "batch of 1,024 sessions",
+         "p50_ms": 0.3, "p95_ms": 0.6},
+        {"model": "iforest", "runtime": "scikit-learn", "case": "one session", "p50_ms": 5.0,
+         "p95_ms": 6.0},
+        {"model": "deeplog", "runtime": "ONNX Runtime", "case": "one session (20 windows)",
+         "p50_ms": 0.47, "p95_ms": 0.79},
+    ],
+    "sizes_bytes": {
+        "pca.joblib": 7917, "pca.onnx": 5070, "iforest.joblib": 3_587_229,
+        "deeplog.pt": 227_970, "deeplog.onnx": 234_029,
+    },
+}  # fmt: skip
+MODELS: list[dict[str, Any]] = [
+    {"model": "pca", "fit_seconds": 1.34},
+    {"model": "iforest", "fit_seconds": 9.22},
+    {"model": "deeplog", "fit_seconds": 66.66},
+    {"model": "logbert"},
+]
+
+
+def test_costs_prefer_onnx_runtime_and_the_onnx_file() -> None:
+    costs = {c.model: c for c in model_costs(MODELS, LATENCY)}
+
+    assert (costs["pca"].served_with, costs["pca"].session_p50_ms) == ("ONNX Runtime", 0.02)
+    assert costs["pca"].size_bytes == 5070  # the ONNX file, not pca.joblib
+    assert (costs["iforest"].served_with, costs["iforest"].size_bytes) == (
+        "scikit-learn",
+        3_587_229,
+    )
+    assert costs["deeplog"].session_p95_ms == 0.79  # "one session (20 windows)" counts
+    assert costs["deeplog"].fit_seconds == 66.66
+    assert costs["logbert"] == Cost("logbert", "CPU", None, None, None, None, None)
+
+
+def test_an_imported_model_shows_where_it_was_trained(tmp_path: Path) -> None:
+    imported = tmp_path / "hdfs_v1_logbert"
+    imported.mkdir()
+    record = {"model": "logbert", "environment": {"device": "cuda", "gpu": "Tesla T4"}}
+    (imported / "import.json").write_text(json.dumps(record), encoding="utf-8")
+
+    assert trained_on("logbert", [tmp_path / "hdfs_v1", imported]) == "GPU (Tesla T4)"
+    assert trained_on("pca", [imported]) == "CPU"
+
+
+def test_the_page_shows_the_cost_table_only_with_timings(tmp_path: Path) -> None:
+    y = np.array([False, True, False, True])
+    scores = np.array([0.1, 0.9, 0.2, 0.8])
+    report = evaluate_model({"model": "pca", "title": "PCA residual"}, y, scores, y, scores)
+    sizes = {"val": SplitSize(4, 2), "test": SplitSize(4, 2)}
+    costs = model_costs([{"model": "pca", "fit_seconds": 1.34}], LATENCY)
+
+    page = render_benchmark([report], sizes, "a.png", "b.png", costs=costs)
+
+    assert "| PCA residual | CPU | 1.34 s | ONNX Runtime | 5.07 kB | 0.02 / 0.03 |" in page
+    assert "## Cost" not in render_benchmark([report], sizes, "a.png", "b.png")
+    assert load_latency(tmp_path / "missing.json") is None
+
+
+def test_missing_numbers_say_so() -> None:
+    y = np.array([False, True, False, True])
+    report = evaluate_model({"model": "x", "title": "X"}, y, y * 1.0, y, y * 1.0)
+    cost = Cost("x", "CPU", None, None, None, None, None)
+
+    page = render_benchmark(
+        [report], {"val": SplitSize(4, 2), "test": SplitSize(4, 2)}, "a", "b", costs=[cost]
+    )
+
+    assert "| X | CPU | not recorded | not measured | not measured | not measured |" in page

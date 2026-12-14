@@ -37,7 +37,7 @@ BOOTSTRAP_ROUNDS = 1_000
 
 #: Each model's colour slot in the figures. A model keeps its colour when others are
 #: added; a model not listed here takes the lowest free slot.
-SERIES_SLOTS = {"pca": 0, "iforest": 1, "logreg_reference": 2, "deeplog": 3}
+SERIES_SLOTS = {"pca": 0, "iforest": 1, "logreg_reference": 2, "deeplog": 3, "logbert": 4}
 
 
 @dataclass(frozen=True)
@@ -213,20 +213,97 @@ def load_summaries(paths: Sequence[Path]) -> list[dict[str, Any]]:
     return sorted(models, key=lambda m: bool(m.get("supervised", False)))
 
 
+@dataclass(frozen=True)
+class Cost:
+    """What a model costs to train, store and run (task 2.6). None: not measured."""
+
+    model: str
+    trained_on: str  # "CPU", or "GPU (<name>)" for a model imported from Kaggle
+    fit_seconds: float | None
+    served_with: str | None  # the runtime of the latency below
+    size_bytes: int | None  # the file that would be served: the ONNX file if exported
+    session_p50_ms: float | None  # one session, one CPU thread
+    session_p95_ms: float | None
+
+
+def trained_on(model: str, model_dirs: Sequence[Path]) -> str:
+    """ "CPU" for the local stages; an import (ADR 0013) records where it was trained."""
+    for folder in model_dirs:
+        path = folder / "import.json"
+        if path.is_file():
+            record = json.loads(path.read_text(encoding="utf-8"))
+            if record.get("model") == model:
+                gpu = record.get("environment", {}).get("gpu", "none")
+                return "CPU" if gpu == "none" else f"GPU ({gpu})"
+    return "CPU"
+
+
+def model_costs(
+    models: Sequence[Mapping[str, Any]],
+    latency: Mapping[str, Any] | None,
+    model_dirs: Sequence[Path] = (),
+) -> list[Cost]:
+    """Training time from the train summaries; size and latency from ``latency.json``.
+
+    The latency is the one-session case, from ONNX Runtime when the model is
+    exported; the size is that of the ONNX file when there is one.
+    """
+    timings = (latency or {}).get("timings", [])
+    sizes: Mapping[str, int] = (latency or {}).get("sizes_bytes", {})
+    costs = []
+    for m in models:
+        name = m["model"]
+        sessions = [
+            t for t in timings if t["model"] == name and t["case"].startswith("one session")
+        ]
+        sessions.sort(key=lambda t: t["runtime"] != "ONNX Runtime")  # ONNX first
+        timing = sessions[0] if sessions else None
+        size = next(
+            (sizes[f] for f in (f"{name}.onnx", f"{name}.joblib", f"{name}.pt") if f in sizes),
+            None,
+        )
+        fit = m.get("fit_seconds")
+        costs.append(
+            Cost(
+                model=name,
+                trained_on=trained_on(name, model_dirs),
+                fit_seconds=None if fit is None else float(fit),
+                served_with=None if timing is None else timing["runtime"],
+                size_bytes=size,
+                session_p50_ms=None if timing is None else float(timing["p50_ms"]),
+                session_p95_ms=None if timing is None else float(timing["p95_ms"]),
+            )
+        )
+    return costs
+
+
+def load_latency(path: Path | None) -> dict[str, Any] | None:
+    """``latency.json`` from ``task ml:bench``, or None when there is none."""
+    if path is None or not path.is_file():
+        return None
+    data: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
+    return data
+
+
 def evaluate_hdfs(
     scores_paths: Sequence[Path],
     summary_paths: Sequence[Path],
     out_dir: Path,
     benchmark_path: Path,
     figure_path: Path,
+    latency_path: Path | None = None,
+    model_dirs: Sequence[Path] = (),
 ) -> list[ModelReport]:
     """Scores + train summaries of every stage -> metrics, PR-curve figures, benchmark page.
 
     Writes ``out_dir/evaluation.json`` (everything) and ``out_dir/metrics.json``
-    (the headline numbers, compared by ``dvc metrics diff``).
+    (the headline numbers, compared by ``dvc metrics diff``). With ``latency_path``
+    (``task ml:bench``), the page also shows what each model costs.
     """
     scores = load_scores(scores_paths)
     models = load_summaries(summary_paths)
+    latency = load_latency(latency_path)
+    costs = model_costs(models, latency, model_dirs) if latency is not None else []
     slots = series_slots([m["model"] for m in models])
     val = scores.filter(pl.col("split") == "val")
     test = scores.filter(pl.col("split") == "test")
@@ -274,6 +351,7 @@ def evaluate_hdfs(
     evaluation: dict[str, Any] = {
         "splits": {k: asdict(v) for k, v in sizes.items()},
         "models": [asdict(r) for r in reports],
+        "costs": [asdict(c) for c in costs],
     }
     write_json(out_dir / "evaluation.json", evaluation)
     write_json(out_dir / "metrics.json", headline_metrics(reports))
@@ -289,6 +367,7 @@ def evaluate_hdfs(
             sizes,
             light_figure=_relative(figure_path, benchmark_path.parent),
             dark_figure=_relative(dark_path, benchmark_path.parent),
+            costs=costs,
         ),
         encoding="utf-8",
         newline="\n",
@@ -328,11 +407,34 @@ def _pct(value: float) -> str:
     return f"{100 * value:.2f} %"
 
 
+def _bytes(size: int | None) -> str:
+    """Decimal units: 5,070 -> "5.07 kB"; 3,587,229 -> "3.59 MB"."""
+    if size is None:
+        return "not measured"
+    for unit, scale in (("MB", 1e6), ("kB", 1e3)):
+        if size >= scale:
+            return f"{size / scale:.3g} {unit}"
+    return f"{size} B"
+
+
+def _cost_row(title: str, c: Cost) -> str:
+    fit = "not recorded" if c.fit_seconds is None else f"{c.fit_seconds:.3g} s"
+    if c.session_p50_ms is None or c.session_p95_ms is None:
+        speed = "not measured"
+    else:
+        speed = f"{c.session_p50_ms:.3g} / {c.session_p95_ms:.3g}"
+    return (
+        f"| {title} | {c.trained_on} | {fit} | {c.served_with or 'not measured'} "
+        f"| {_bytes(c.size_bytes)} | {speed} |"
+    )
+
+
 def render_benchmark(
     reports: list[ModelReport],
     sizes: Mapping[str, SplitSize],
     light_figure: str,
     dark_figure: str,
+    costs: Sequence[Cost] = (),
 ) -> str:
     """The benchmark page (Markdown). Generated: edit this function, not the page."""
     rounds = f"{BOOTSTRAP_ROUNDS:,}"
@@ -421,6 +523,23 @@ def render_benchmark(
                 f"| {r.title} | {r.default_rule or 'none'} | {d.threshold:.4g} "
                 f"| {d.precision:.3f} | {d.recall:.3f} | {d.f1:.3f} |"
             )
+
+    if costs:
+        titles = {r.model: r.title for r in reports}
+        lines += [
+            "",
+            "## Cost: training time, size and speed",
+            "",
+            "Training time is the fit alone, on the hardware shown. The file is what a "
+            "service would load: the ONNX file where the model is exported (ADR 0010). "
+            "Latency is one median validation session scored on one CPU thread, in "
+            "milliseconds (p50 / p95), measured by `task ml:bench`; details in "
+            "[hdfs-onnx.md](hdfs-onnx.md) and `ml/reports/hdfs_v1/latency.json`.",
+            "",
+            "| Model | Trained on | Training time | Runtime | File size | One session, ms |",
+            "| --- | --- | ---: | --- | ---: | ---: |",
+        ]
+        lines += [_cost_row(titles.get(c.model, c.model), c) for c in costs]
 
     lines += [
         "",

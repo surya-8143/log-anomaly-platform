@@ -16,6 +16,8 @@ pytest.importorskip("onnxscript")
 from logad import export, latency  # noqa: E402 (after the PyTorch check)
 from logad.deeplog import DeepLogSettings, fit, load, logits_of, save, score_sequences  # noqa: E402
 from logad.features import feature_matrix, featurize_sessions  # noqa: E402
+from logad.models.iforest import IsolationForestScorer  # noqa: E402
+from logad.models.logreg import LogisticRegressionReference  # noqa: E402
 from logad.models.pca import PCAResidual  # noqa: E402
 from logad.runtime import DeepLogRuntime  # noqa: E402
 from logad.schemas import SPLITS  # noqa: E402
@@ -236,6 +238,41 @@ def test_the_benchmark_times_both_runtimes_for_every_case(
     assert set(result["sizes_bytes"]) == {"deeplog.pt", "deeplog.onnx", "pca.joblib", "pca.onnx"}
     assert json.loads((tmp_path / "l.json").read_text(encoding="utf-8")) == result
     assert torch.get_num_threads() > 0  # the thread setting was restored, not left at 1
+
+
+def test_models_that_are_not_exported_are_timed_with_scikit_learn(
+    pipeline: dict[str, Path],
+    exported: dict[str, Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(latency, "_calls_for", lambda items: 3)
+    monkeypatch.setattr(latency, "WARMUP_CALLS", 1)
+    models = tmp_path / "hdfs_v1"
+    models.mkdir()
+    (models / "pca.joblib").write_bytes(pipeline["pca"].read_bytes())
+    features = pl.read_parquet(pipeline["features"])
+    x, y = feature_matrix(features.filter(pl.col("split") == "train"))
+    joblib.dump(IsolationForestScorer(n_estimators=10).fit(x), models / "iforest.joblib")
+    joblib.dump(LogisticRegressionReference().fit(x, y), models / "logreg_reference.joblib")
+
+    result = latency.bench_hdfs(
+        models / "pca.joblib",
+        pipeline["deeplog"],
+        exported["onnx"],
+        pipeline["sessions"],
+        tmp_path / "l.json",
+        logbert_dir=tmp_path / "no_logbert_yet",  # not imported: skipped
+    )
+
+    extra = [t for t in result["timings"] if t["model"] in latency.SKLEARN_ONLY]
+    assert {(t["model"], t["runtime"], t["case"]) for t in extra} == {
+        (m, "scikit-learn", case)
+        for m in latency.SKLEARN_ONLY
+        for case in ("one session", "batch of 1,024 sessions")
+    }
+    assert {"iforest.joblib", "logreg_reference.joblib"} <= set(result["sizes_bytes"])
+    assert not [t for t in result["timings"] if t["model"] == "logbert"]
 
 
 def test_windows_of_the_benchmark_session_match_its_length() -> None:
