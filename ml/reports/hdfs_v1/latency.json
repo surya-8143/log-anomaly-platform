@@ -1,0 +1,122 @@
+{
+  "setup": {
+    "threads": 1,
+    "processor": "Intel64 Family 6 Model 154 Stepping 4, GenuineIntel",
+    "system": "Windows 11",
+    "python": "3.12.16",
+    "versions": {
+      "torch": "2.15.0",
+      "onnxruntime": "1.32.0",
+      "scikit-learn": "1.10.0",
+      "numpy": "2.5.5"
+    }
+  },
+  "timings": [
+    {
+      "model": "deeplog",
+      "runtime": "PyTorch",
+      "case": "one window (a new log line)",
+      "items": 1,
+      "calls": 2000,
+      "p50_ms": 0.315,
+      "p95_ms": 0.629,
+      "per_item_us": 315.0
+    },
+    {
+      "model": "deeplog",
+      "runtime": "ONNX Runtime",
+      "case": "one window (a new log line)",
+      "items": 1,
+      "calls": 2000,
+      "p50_ms": 0.0935,
+      "p95_ms": 0.136,
+      "per_item_us": 93.5
+    },
+    {
+      "model": "deeplog",
+      "runtime": "PyTorch",
+      "case": "one session (20 windows)",
+      "items": 20,
+      "calls": 2000,
+      "p50_ms": 0.817,
+      "p95_ms": 1.75,
+      "per_item_us": 40.9
+    },
+    {
+      "model": "deeplog",
+      "runtime": "ONNX Runtime",
+      "case": "one session (20 windows)",
+      "items": 20,
+      "calls": 2000,
+      "p50_ms": 0.474,
+      "p95_ms": 0.794,
+      "per_item_us": 23.7
+    },
+    {
+      "model": "deeplog",
+      "runtime": "PyTorch",
+      "case": "batch of 1,024 windows",
+      "items": 1024,
+      "calls": 200,
+      "p50_ms": 29.6,
+      "p95_ms": 36.2,
+      "per_item_us": 28.9
+    },
+    {
+      "model": "deeplog",
+      "runtime": "ONNX Runtime",
+      "case": "batch of 1,024 windows",
+      "items": 1024,
+      "calls": 200,
+      "p50_ms": 24.9,
+      "p95_ms": 30.0,
+      "per_item_us": 24.3
+    },
+    {
+      "model": "pca",
+      "runtime": "scikit-learn",
+      "case": "one session",
+      "items": 1,
+      "calls": 2000,
+      "p50_ms": 0.181,
+      "p95_ms": 0.358,
+      "per_item_us": 181.0
+    },
+    {
+      "model": "pca",
+      "runtime": "ONNX Runtime",
+      "case": "one session",
+      "items": 1,
+      "calls": 2000,
+      "p50_ms": 0.0175,
+      "p95_ms": 0.0244,
+      "per_item_us": 17.5
+    },
+    {
+      "model": "pca",
+      "runtime": "scikit-learn",
+      "case": "batch of 1,024 sessions",
+      "items": 1024,
+      "calls": 200,
+      "p50_ms": 0.887,
+      "p95_ms": 1.64,
+      "per_item_us": 0.866
+    },
+    {
+      "model": "pca",
+      "runtime": "ONNX Runtime",
+      "case": "batch of 1,024 sessions",
+      "items": 1024,
+      "calls": 200,
+      "p50_ms": 0.259,
+      "p95_ms": 0.599,
+      "per_item_us": 0.253
+    }
+  ],
+  "sizes_bytes": {
+    "deeplog.pt": 227970,
+    "deeplog.onnx": 234029,
+    "pca.joblib": 7917,
+    "pca.onnx": 5070
+  }
+}

@@ -126,6 +126,18 @@ tasks:
     cmds:
       - uv run logad train-deep --params params.yaml
 
+  ml:export:
+    desc: Export PCA and DeepLog to ONNX; fails if ONNX Runtime disagrees with the originals
+    dir: ml
+    cmds:
+      - uv run logad export-onnx
+
+  ml:bench:
+    desc: Time PyTorch / scikit-learn against ONNX Runtime (one thread); writes reports/hdfs_v1/latency.json
+    dir: ml
+    cmds:
+      - uv run logad bench
+
   ml:evaluate:
     desc: Thresholds from validation, test measured once; writes docs/results/hdfs-benchmark.md
     dir: ml

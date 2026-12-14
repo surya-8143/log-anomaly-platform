@@ -98,6 +98,24 @@ stages:
       - data/processed/hdfs_v1/scores_deeplog.parquet:
           cache: false
 
+  export_onnx: # ADR 0010: what services run; fails if ONNX Runtime disagrees with the originals
+    cmd: uv run logad export-onnx
+    deps:
+      - data/models/hdfs_v1/pca.joblib
+      - data/models/hdfs_v1_deeplog/deeplog.json
+      - data/models/hdfs_v1_deeplog/deeplog.pt
+      - data/processed/hdfs_v1/features.parquet
+      - data/processed/hdfs_v1/sessions.parquet
+      - src/logad/export.py
+      - src/logad/runtime.py
+      - src/logad/sequences.py
+    outs:
+      - data/models/hdfs_v1_onnx:
+          cache: false
+    metrics:
+      - reports/hdfs_v1/onnx_parity.json:
+          cache: false
+
   evaluate:
     cmd: uv run logad evaluate --params params.yaml
     deps:

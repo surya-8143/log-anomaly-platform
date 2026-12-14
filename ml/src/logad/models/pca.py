@@ -75,6 +75,19 @@ class PCAResidual(AnomalyScorer):
         )
         return self
 
+    def residual_parts(self) -> tuple[Matrix | None, Matrix, Matrix]:
+        """What ``score`` computes with, to rebuild it elsewhere (the ONNX export).
+
+        ``(weights, mean, axes)``: score(x) = |c - (c @ axes.T) @ axes|^2 with
+        c = x * weights - mean (``weights`` is None without TF-IDF weighting).
+        """
+        weights = getattr(self._weight, "idf_", None)
+        return (
+            None if weights is None else np.asarray(weights, dtype=np.float64),
+            np.asarray(self._pca.mean_, dtype=np.float64),
+            np.asarray(self._normal_axes, dtype=np.float64),
+        )
+
     def score(self, x: Matrix) -> Matrix:
         z = dense(self._weight.transform(x)) - self._pca.mean_
         residual = z - (z @ self._normal_axes.T) @ self._normal_axes

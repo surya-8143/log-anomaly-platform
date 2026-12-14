@@ -31,6 +31,7 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
+import numpy.typing as npt
 import polars as pl
 import torch
 from sklearn.metrics import average_precision_score
@@ -41,13 +42,13 @@ from logad.files import write_json
 from logad.schemas import SCORES, validated
 from logad.sequences import (
     PAD,
+    SCORE_BATCH,
     Floats,
+    Tokens,
     TrainingPairs,
     Vocabulary,
-    ranks,
-    stack_windows,
+    score_sessions,
     training_pairs,
-    worst_rank,
 )
 from logad.train import SCORED_SPLITS, TrainResult
 
@@ -55,7 +56,6 @@ log = logging.getLogger(__name__)
 
 NAME = "deeplog"
 TITLE = "DeepLog (LSTM)"
-SCORE_BATCH = 8192  # windows per forward pass when scoring
 MODEL_FILE = f"{NAME}.pt"
 META_FILE = f"{NAME}.json"
 
@@ -168,28 +168,24 @@ def fit(
     return model, losses
 
 
-def logits_of(model: DeepLogNet, contexts: Tensor) -> Tensor:
-    """The model's outputs for many windows, in batches, without gradients."""
+def logits_of(model: DeepLogNet, contexts: Tokens) -> npt.NDArray[np.float32]:
+    """The model's outputs for these windows, in batches, without gradients."""
     model.eval()
+    tensor = torch.from_numpy(np.ascontiguousarray(contexts))
     with torch.inference_mode():
         parts: list[Tensor] = [
-            model(contexts[start : start + SCORE_BATCH])
-            for start in range(0, len(contexts), SCORE_BATCH)
+            model(tensor[start : start + SCORE_BATCH])
+            for start in range(0, len(tensor), SCORE_BATCH)
         ]
-    return torch.cat(parts) if parts else torch.empty(0, model.head.out_features)
+    out = torch.cat(parts) if parts else torch.empty(0, model.head.out_features)
+    return out.numpy()
 
 
 def score_sequences(
     model: DeepLogNet, vocab: Vocabulary, sequences: Sequence[Sequence[int]], window: int
 ) -> Floats:
     """Each session's score: the worst rank of a token that really came next."""
-    if not sequences:
-        return np.zeros(0, dtype=np.float64)
-    contexts, targets, owners = stack_windows(
-        [vocab.encode(s) for s in sequences], window, vocab.end
-    )
-    logits = logits_of(model, torch.from_numpy(np.ascontiguousarray(contexts))).numpy()
-    return worst_rank(ranks(logits, targets, vocab), owners, len(sequences))
+    return score_sessions(lambda c: logits_of(model, c), vocab, sequences, window)
 
 
 def save(

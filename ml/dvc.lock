@@ -133,8 +133,8 @@ stages:
       size: 696
     - path: src/logad/models
       hash: md5
-      md5: 824ba5f7daee6ba75d7fc5dc28f3fda2.dir
-      size: 10830
+      md5: 361f4897a4ea4670f730562d956afa4b.dir
+      size: 11437
       nfiles: 5
     - path: src/logad/schemas.py
       hash: md5
@@ -162,7 +162,7 @@ stages:
     outs:
     - path: data/models/hdfs_v1
       hash: md5
-      md5: 4788117d5595e9ad9d8541142856a719.dir
+      md5: a9905b5156e0f5614b8ef19ae0cb310d.dir
       size: 3598865
       nfiles: 4
     - path: data/processed/hdfs_v1/scores.parquet
@@ -174,11 +174,11 @@ stages:
     deps:
     - path: data/models/hdfs_v1/train_summary.json
       hash: md5
-      md5: d99fecc8f93b9d69025d33435f672571
+      md5: 88ab830f54242cf92002dfc4a573881a
       size: 1121
     - path: data/models/hdfs_v1_deeplog/train_summary.json
       hash: md5
-      md5: 8398715e9c8795db6dd8d70f4fec307f
+      md5: 10920ef9aae7eee9f9f78167c07c2ac2
       size: 535
     - path: data/processed/hdfs_v1/scores.parquet
       hash: md5
@@ -234,8 +234,8 @@ stages:
       size: 10934662
     - path: src/logad/deeplog.py
       hash: md5
-      md5: 58891fcbeb670a6b96d5fc7275aa7ade
-      size: 12396
+      md5: 54f1a12b485baaa3e84c5721a30ed985
+      size: 12198
     - path: src/logad/files.py
       hash: md5
       md5: 59be5a90cefc936f03cd191137a24602
@@ -246,8 +246,8 @@ stages:
       size: 4687
     - path: src/logad/sequences.py
       hash: md5
-      md5: 3a63cb653faa2366321cbd4c0451bc01
-      size: 6500
+      md5: 5e05c661b243f9deca65a47bcc9eb4b4
+      size: 7593
     - path: src/logad/train.py
       hash: md5
       md5: ea55ee40f339542e9ef505abf55e54ad
@@ -268,10 +268,55 @@ stages:
     outs:
     - path: data/models/hdfs_v1_deeplog
       hash: md5
-      md5: 7c669fadca43e34d1a491b19214151a9.dir
+      md5: 6df3d94334c67a68d3d03db9182296b5.dir
       size: 229678
       nfiles: 3
     - path: data/processed/hdfs_v1/scores_deeplog.parquet
       hash: md5
       md5: b44b9f7130d1e6c2a55a44fdf89415ef
       size: 2678499
+  export_onnx:
+    cmd: uv run logad export-onnx
+    deps:
+    - path: data/models/hdfs_v1/pca.joblib
+      hash: md5
+      md5: 69412dc3be81dbded001668a8e0837a9
+      size: 7917
+    - path: data/models/hdfs_v1_deeplog/deeplog.json
+      hash: md5
+      md5: 926588cda03acfe071ccc7e89a8c1a17
+      size: 1173
+    - path: data/models/hdfs_v1_deeplog/deeplog.pt
+      hash: md5
+      md5: fe21033826cc6b8095a25eb5300bbdf2
+      size: 227970
+    - path: data/processed/hdfs_v1/features.parquet
+      hash: md5
+      md5: c760d8921efc8b98b38150f1b92d7edd
+      size: 6801429
+    - path: data/processed/hdfs_v1/sessions.parquet
+      hash: md5
+      md5: 8b0903a2b892b77a4bde8bc3e2d0b182
+      size: 10934662
+    - path: src/logad/export.py
+      hash: md5
+      md5: 94df5ee14bdc6935649583552132434b
+      size: 13560
+    - path: src/logad/runtime.py
+      hash: md5
+      md5: c6ce31b3caaf41a82260f869a71600c8
+      size: 4761
+    - path: src/logad/sequences.py
+      hash: md5
+      md5: 5e05c661b243f9deca65a47bcc9eb4b4
+      size: 7593
+    outs:
+    - path: data/models/hdfs_v1_onnx
+      hash: md5
+      md5: 15a14c474a29fa7b6fabd5e3f2641df4.dir
+      size: 239099
+      nfiles: 2
+    - path: reports/hdfs_v1/onnx_parity.json
+      hash: md5
+      md5: c23ffabae36288e5883beeb905299cd9
+      size: 503

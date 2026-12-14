@@ -14,7 +14,7 @@ that really came next is 1 when it was the model's first guess.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from functools import cached_property
 
@@ -24,10 +24,13 @@ from numpy.lib.stride_tricks import sliding_window_view
 
 Tokens = npt.NDArray[np.int64]
 Floats = npt.NDArray[np.float64]
+#: A model as the scoring code sees it: (windows, window) tokens -> (windows, vocab size) logits.
+LogitsFn = Callable[[Tokens], npt.NDArray[np.floating]]
 
 PAD = 0
 UNK = 1
 FIRST_TEMPLATE = 2  # the first template's token; PAD and UNK come before it
+SCORE_BATCH = 8192  # windows per model call when scoring
 
 
 @dataclass(frozen=True)
@@ -153,3 +156,27 @@ def worst_rank(ranks_: Tokens, owners: Tokens, sessions: int) -> Floats:
     scores = np.zeros(sessions, dtype=np.float64)
     np.maximum.at(scores, owners, ranks_.astype(np.float64))
     return scores
+
+
+def score_sessions(
+    logits: LogitsFn,
+    vocab: Vocabulary,
+    sequences: Sequence[Sequence[int]],
+    window: int,
+    batch: int = SCORE_BATCH,
+) -> Floats:
+    """Each session's score, the worst rank of a token that really came next, from any model.
+
+    ``logits`` is called on at most ``batch`` windows at a time: PyTorch during
+    training, ONNX Runtime when serving. Both share this code, so they rank alike.
+    """
+    if not sequences:
+        return np.zeros(0, dtype=np.float64)
+    contexts, targets, owners = stack_windows(
+        [vocab.encode(s) for s in sequences], window, vocab.end
+    )
+    contexts = np.ascontiguousarray(contexts)
+    outputs = np.concatenate(
+        [logits(contexts[start : start + batch]) for start in range(0, len(contexts), batch)]
+    )
+    return worst_rank(ranks(outputs, targets, vocab), owners, len(sequences))
