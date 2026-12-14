@@ -51,6 +51,17 @@ What the method's textbook threshold gives, without any tuning on labels.
 | DeepLog (LSTM) | real next template outside the top 9 guesses | 9.5 | 0.686 | 0.724 | 0.705 |
 | Logistic regression (reference, uses labels) | probability 0.5 | 0.5 | 0.999 | 0.995 | 0.997 |
 
+## Cost: training time, size and speed
+
+Training time is the fit alone, on the hardware shown. The file is what a service would load: the ONNX file where the model is exported (ADR 0010). Latency is one median validation session scored on one CPU thread, in milliseconds (p50 / p95), measured by `task ml:bench`; details in [hdfs-onnx.md](hdfs-onnx.md) and `ml/reports/hdfs_v1/latency.json`.
+
+| Model | Trained on | Training time | Runtime | File size | One session, ms |
+| --- | --- | ---: | --- | ---: | ---: |
+| PCA residual | CPU | 1.34 s | ONNX Runtime | 5.07 kB | 0.0457 / 0.0736 |
+| Isolation Forest | CPU | 9.22 s | scikit-learn | 3.59 MB | 39.2 / 51.1 |
+| DeepLog (LSTM) | CPU | 98.3 s | ONNX Runtime | 234 kB | 1.23 / 2.28 |
+| Logistic regression (reference, uses labels) | CPU | 4.64 s | scikit-learn | 2.6 kB | 1.07 / 1.84 |
+
 ## Precision-recall curves
 
 <picture>

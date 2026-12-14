@@ -204,7 +204,8 @@ log-anomaly-platform/
   - Writes the ONNX model and `metrics.json` to the output.
   - A path-switch cell makes it run on Colab too.
 - [x] 2.5 `task ml:import-external` logs the downloaded Kaggle output into local MLflow.
-- [ ] 2.6 Extend the benchmark table with training time, inference latency and model size.
+- [x] 2.6 Extend the benchmark table with training time, inference latency and model size.
+- [ ] 2.7 After the Kaggle run: an `import_logbert` DVC stage with the zip as its input, LogBERT in the evaluation (its one test measurement), the latency benchmark, the registry and the model card.
 - **User steps:**
   - Create a Kaggle account and verify a phone number (unlocks the GPU).
   - Upload the dataset.

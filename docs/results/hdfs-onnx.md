@@ -41,17 +41,29 @@ PCA's difference is rounding error at float64 precision. DeepLog's comes from fl
 
 | Model   | Call                        | Original p50 / p95 | ONNX Runtime p50 / p95 | Speed-up | ONNX per item |
 | ------- | --------------------------- | -----------------: | ---------------------: | -------: | ------------: |
-| DeepLog | one window (a new log line) |      0.315 / 0.629 |          0.094 / 0.136 |     3.4× |         94 µs |
-| DeepLog | one session (20 windows)    |       0.817 / 1.75 |          0.474 / 0.794 |     1.7× |         24 µs |
-| DeepLog | batch of 1,024 windows      |        29.6 / 36.2 |            24.9 / 30.0 |     1.2× |         24 µs |
-| PCA     | one session                 |      0.181 / 0.358 |          0.018 / 0.024 |      10× |         18 µs |
-| PCA     | batch of 1,024 sessions     |       0.887 / 1.64 |          0.259 / 0.599 |     3.4× |        0.3 µs |
+| DeepLog | one window (a new log line) |       0.673 / 1.17 |          0.209 / 0.347 |     3.2× |        209 µs |
+| DeepLog | one session (20 windows)    |        2.79 / 3.82 |            1.23 / 2.28 |     2.3× |         62 µs |
+| DeepLog | batch of 1,024 windows      |         83.1 / 102 |            55.5 / 63.5 |     1.5× |         54 µs |
+| PCA     | one session                 |      0.453 / 0.893 |        0.0457 / 0.0736 |     9.9× |         46 µs |
+| PCA     | batch of 1,024 sessions     |        1.66 / 2.53 |          0.386 / 0.602 |     4.3× |        0.4 µs |
 
-The original is PyTorch for DeepLog and scikit-learn for PCA. Exact numbers are in `ml/reports/hdfs_v1/latency.json`. A second run moved the medians by up to about 30 % (most for the smallest PCA calls). Every speed-up kept its direction and rough size.
+The original is PyTorch for DeepLog and scikit-learn for PCA. The two models that are not exported were timed with scikit-learn only:
+
+| Model                         | Call                    | scikit-learn p50 / p95 | Per session |
+| ----------------------------- | ----------------------- | ---------------------: | ----------: |
+| Isolation Forest              | one session             |            39.2 / 51.1 |     39.2 ms |
+| Isolation Forest              | batch of 1,024 sessions |              120 / 141 |      117 µs |
+| Logistic regression reference | one session             |            1.07 / 1.84 |     1.07 ms |
+| Logistic regression reference | batch of 1,024 sessions |            2.55 / 3.81 |      2.5 µs |
+
+Exact numbers are in `ml/reports/hdfs_v1/latency.json`.
+
+**These numbers are from a re-run in task 2.6**, which added the two scikit-learn models. Other software was using about a fifth of the CPU at the time. Every call took about twice as long as in the first run in task 2.2: for example 0.094 ms for one DeepLog window with ONNX Runtime, and 0.018 ms for one PCA session. A second run a few minutes later agreed with this one within about 15 %. Every speed-up kept its direction and rough size, so the conclusions below hold; the absolute times depend on what else the machine is doing.
 
 What to read from it:
 
-- **The win is a fixed cost per call.** The gap is largest for single calls and shrinks as batches grow (1.2× for DeepLog at 1,024 windows). So ONNX Runtime does not compute faster. It spends less time around each call: input checks and Python-side dispatch of each operation.
-- **A streaming detector scores one window per new line.** That is exactly where ONNX Runtime is 3.4× faster: about 10,000 lines per second on one thread, against about 3,000 for PyTorch.
-- **PCA is cheap either way.** At 18 µs per session, the cost of scoring is negligible next to parsing the log line.
+- **The win is a fixed cost per call.** The gap is largest for single calls and shrinks as batches grow (1.5× for DeepLog at 1,024 windows). So ONNX Runtime does not compute faster. It spends less time around each call: input checks and Python-side dispatch of each operation.
+- **A streaming detector scores one window per new line.** That is exactly where ONNX Runtime is 3.2× faster: about 4,800 lines per second on one thread in this run, against about 1,500 for PyTorch (about 10,000 and 3,000 on the quieter machine of the first run).
+- **PCA is cheap either way.** At about 46 µs per session (18 µs in the first run), the cost of scoring is negligible next to parsing the log line.
+- **Isolation Forest is the slowest to score:** 39 ms for one session, because scikit-learn walks its 300 trees one after another on every call. It is neither exported nor deployed.
 - **Size matters as much as speed.** The services need onnxruntime (49 MB installed), not PyTorch (519 MB) or scikit-learn with SciPy (133 MB).

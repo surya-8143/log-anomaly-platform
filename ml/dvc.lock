@@ -178,7 +178,7 @@ stages:
       size: 1121
     - path: data/models/hdfs_v1_deeplog/train_summary.json
       hash: md5
-      md5: 10920ef9aae7eee9f9f78167c07c2ac2
+      md5: c1fee3289528b1cac0e3f2cb4f24d5e1
       size: 535
     - path: data/processed/hdfs_v1/scores.parquet
       hash: md5
@@ -188,10 +188,14 @@ stages:
       hash: md5
       md5: b44b9f7130d1e6c2a55a44fdf89415ef
       size: 2678499
+    - path: reports/hdfs_v1/latency.json
+      hash: md5
+      md5: a004baa3700783b84e2d2d90ee9394be
+      size: 3603
     - path: src/logad/evaluate.py
       hash: md5
-      md5: 2138ef0c95efc9733a4cdea6532cb601
-      size: 16592
+      md5: eb1e3151fefcf710cb9a5c382d44f5b4
+      size: 21427
     - path: src/logad/files.py
       hash: md5
       md5: 59be5a90cefc936f03cd191137a24602
@@ -207,8 +211,8 @@ stages:
     outs:
     - path: ../docs/results/hdfs-benchmark.md
       hash: md5
-      md5: 7af552222ca7aebe3d67111f68fe389b
-      size: 3270
+      md5: bbeef4bcbab44434ede50331281125df
+      size: 4108
     - path: ../docs/results/img/hdfs-pr-curves-dark.png
       hash: md5
       md5: 60864d845fe766e46ebe1de60ab1288e
@@ -219,8 +223,8 @@ stages:
       size: 72616
     - path: reports/hdfs_v1/evaluation.json
       hash: md5
-      md5: 18aa23633b82ec99932377518976733d
-      size: 6308
+      md5: 753e199594fa322ea6b7e69aad0295cf
+      size: 7200
     - path: reports/hdfs_v1/metrics.json
       hash: md5
       md5: 647ef63c90975a1c8077d2d2bf770439
@@ -246,8 +250,8 @@ stages:
       size: 4687
     - path: src/logad/sequences.py
       hash: md5
-      md5: 5e05c661b243f9deca65a47bcc9eb4b4
-      size: 7593
+      md5: 52e3803a6da88b4304fbbaad627758ab
+      size: 10891
     - path: src/logad/train.py
       hash: md5
       md5: ea55ee40f339542e9ef505abf55e54ad
@@ -268,7 +272,7 @@ stages:
     outs:
     - path: data/models/hdfs_v1_deeplog
       hash: md5
-      md5: 6df3d94334c67a68d3d03db9182296b5.dir
+      md5: e05aad0c10926b557116f1bdb0a34850.dir
       size: 229678
       nfiles: 3
     - path: data/processed/hdfs_v1/scores_deeplog.parquet
@@ -300,16 +304,16 @@ stages:
       size: 10934662
     - path: src/logad/export.py
       hash: md5
-      md5: 94df5ee14bdc6935649583552132434b
-      size: 13560
+      md5: 9806cfaf22f83ee81fdf63550377dc05
+      size: 17222
     - path: src/logad/runtime.py
       hash: md5
-      md5: cb74a9caf97bf634884e1da782597b4b
-      size: 5485
+      md5: 9c20f87f78dba8e6e0efb0e2b302d2ee
+      size: 7136
     - path: src/logad/sequences.py
       hash: md5
-      md5: 5e05c661b243f9deca65a47bcc9eb4b4
-      size: 7593
+      md5: 52e3803a6da88b4304fbbaad627758ab
+      size: 10891
     outs:
     - path: data/models/hdfs_v1_onnx
       hash: md5

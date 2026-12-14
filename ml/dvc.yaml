@@ -123,6 +123,7 @@ stages:
       - data/models/hdfs_v1_deeplog/train_summary.json
       - data/processed/hdfs_v1/scores.parquet
       - data/processed/hdfs_v1/scores_deeplog.parquet
+      - reports/hdfs_v1/latency.json # `task ml:bench`, outside DVC (ADR 0010): the cost table
       - src/logad/evaluate.py
       - src/logad/files.py
       - src/logad/plots.py

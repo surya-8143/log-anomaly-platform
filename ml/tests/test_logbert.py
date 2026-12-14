@@ -329,3 +329,24 @@ def test_parity_notices_a_different_model(stage: dict[str, Path], tmp_path: Path
     assert not parity.passed
     assert parity.max_abs_logit_diff > export.LOGIT_TOLERANCE
     assert parity.hidden_positions == 11  # 5 + 6: every position, end token included
+
+
+def test_the_benchmark_times_one_session_of_masked_inputs(
+    stage: dict[str, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from logad import latency
+
+    monkeypatch.setattr(latency, "_calls_for", lambda items: 3)
+    monkeypatch.setattr(latency, "WARMUP_CALLS", 1)
+
+    timings = latency.bench_logbert(stage["out"], stage["out"] / "logbert.onnx", [1, 2, 3, 4])
+
+    assert [(t.runtime, t.case, t.items) for t in timings] == [
+        ("PyTorch", "one session (5 masked inputs)", 5),
+        ("ONNX Runtime", "one session (5 masked inputs)", 5),
+    ]
+    assert latency.masked_inputs(np.array([2, 3, 4]), 9).tolist() == [
+        [9, 3, 4],
+        [2, 9, 4],
+        [2, 3, 9],
+    ]

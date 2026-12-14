@@ -122,6 +122,12 @@ def _build_parser() -> argparse.ArgumentParser:
         action="append",
         help="model files to log (default: every stage's)",
     )
+    evaluate.add_argument(
+        "--latency",
+        type=Path,
+        default=Path("reports/hdfs_v1/latency.json"),
+        help="timings and sizes from `logad bench`, for the cost table (skipped if missing)",
+    )
     evaluate.add_argument("--params", type=Path, help="settings file, logged with the run")
     evaluate.add_argument(
         "--no-track", action="store_true", help="do not log to MLflow even if it is configured"
@@ -142,13 +148,19 @@ def _build_parser() -> argparse.ArgumentParser:
     export.add_argument("--report", type=Path, default=Path("reports/hdfs_v1/onnx_parity.json"))
 
     bench = commands.add_parser(
-        "bench", help="time PyTorch / scikit-learn against ONNX Runtime (run export-onnx first)"
+        "bench", help="time every model's inference, original and ONNX (run export-onnx first)"
     )
     bench.add_argument("--pca", type=Path, default=Path("data/models/hdfs_v1/pca.joblib"))
     bench.add_argument("--deeplog-dir", type=Path, default=Path("data/models/hdfs_v1_deeplog"))
     bench.add_argument("--onnx-dir", type=Path, default=Path("data/models/hdfs_v1_onnx"))
     bench.add_argument(
         "--sessions", type=Path, default=Path("data/processed/hdfs_v1/sessions.parquet")
+    )
+    bench.add_argument(
+        "--logbert-dir",
+        type=Path,
+        default=Path("data/models/hdfs_v1_logbert"),
+        help="the imported LogBERT model; timed if it is there",
     )
     bench.add_argument("--out", type=Path, default=Path("reports/hdfs_v1/latency.json"))
 
@@ -356,7 +368,13 @@ def main(argv: Sequence[str] | None = None) -> int:
 
         _default_stage_outputs(args)
         reports = evaluate_hdfs(
-            args.scores, args.summary, args.out_dir, args.benchmark, args.figure
+            args.scores,
+            args.summary,
+            args.out_dir,
+            args.benchmark,
+            args.figure,
+            latency_path=args.latency,
+            model_dirs=args.model_dir,
         )
         for e in reports:
             low, high = e.test_f1_ci95
@@ -380,7 +398,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     elif args.command == "bench":
         from logad.latency import bench_hdfs  # PyTorch: install with ml[train]
 
-        timings = bench_hdfs(args.pca, args.deeplog_dir, args.onnx_dir, args.sessions, args.out)
+        timings = bench_hdfs(
+            args.pca,
+            args.deeplog_dir,
+            args.onnx_dir,
+            args.sessions,
+            args.out,
+            logbert_dir=args.logbert_dir,
+        )
         for t in timings["timings"]:
             print(
                 f"{t['model']:<8} {t['runtime']:<13} {t['case']:<32}"
