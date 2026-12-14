@@ -10,6 +10,7 @@ dependencies = [
     "matplotlib>=3.11.2",
     "mlflow-skinny>=3.18.1",
     "numpy>=2.5.5",
+    "pandera[polars]>=0.36.0",
     "polars>=2.2.0",
     "pyarrow>=26.0.1",
     "pyyaml>=6",

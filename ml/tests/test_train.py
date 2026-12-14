@@ -13,6 +13,7 @@ import pytest
 
 from logad.models import AnomalyScorer
 from logad.models.base import Labels, Matrix
+from logad.schemas import SPLITS
 from logad.train import train_and_score, train_hdfs
 
 
@@ -93,7 +94,8 @@ def test_train_hdfs_saves_models_scores_and_summary(tmp_path: Path) -> None:
             "split": ["train"] * 400 + ["val"] * 100 + ["test"] * 100,
             "is_anomaly": is_anomaly,
             **{f"T{j}": counts[:, j].astype(np.uint32) for j in range(4)},
-        }
+        },
+        schema_overrides={"split": SPLITS},
     )
     features.write_parquet(tmp_path / "features.parquet")
 

@@ -21,6 +21,7 @@ exclude = ["services/shop-storefront", "services/shop-payments"]
 # Dev tools shared by every package. `uv sync` installs this group by default.
 dev = [
     "dvc>=3.67.1",
+    "hypothesis>=6.173.3",
     "mypy>=2.4.1",
     "pre-commit>=4.7.0",
     "pytest>=9.2.0",

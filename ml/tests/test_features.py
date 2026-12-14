@@ -20,6 +20,7 @@ from logad.features import (
     make_weighting,
     oov_summary,
 )
+from logad.schemas import SPLITS
 
 
 def test_counts_each_template_per_session() -> None:
@@ -105,7 +106,7 @@ def sessions() -> pl.DataFrame:
             "is_anomaly": [False, True, True, False],
             "split": ["train", "train", "test", "val"],
         },
-        schema_overrides={"template_ids": pl.List(pl.UInt32)},
+        schema_overrides={"template_ids": pl.List(pl.UInt32), "split": SPLITS},
     )
 
 

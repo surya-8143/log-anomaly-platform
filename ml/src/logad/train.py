@@ -24,6 +24,7 @@ from sklearn.metrics import average_precision_score
 from logad.features import feature_matrix
 from logad.files import write_json
 from logad.models import AnomalyScorer, default_models
+from logad.schemas import SCORES, validated
 
 log = logging.getLogger(__name__)
 
@@ -115,6 +116,7 @@ def train_hdfs(
     for model in models:
         # joblib is pickle: load only files this pipeline wrote. The detector serves ONNX instead.
         joblib.dump(model, model_dir / f"{model.name}.joblib", compress=3)
+    validated(SCORES, scores)
     scores_path.parent.mkdir(parents=True, exist_ok=True)
     scores.write_parquet(scores_path, compression="zstd")
     summary = [asdict(r) for r in results]

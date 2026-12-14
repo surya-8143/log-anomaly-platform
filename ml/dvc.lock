@@ -26,12 +26,16 @@ stages:
       size: 696
     - path: src/logad/hdfs.py
       hash: md5
-      md5: bd25d584d542c2ff6a1fa5d0fb4dc06b
-      size: 6295
+      md5: 05fdc59f694c76ea4ad4d29bd2288402
+      size: 6478
     - path: src/logad/parsing.py
       hash: md5
-      md5: afa4e984dc822a540b2149b48f260891
-      size: 4185
+      md5: 23b1c619851e0bebc3927d4247ec220a
+      size: 4367
+    - path: src/logad/schemas.py
+      hash: md5
+      md5: 78bba25af0f40cb038f1598fcbeef337
+      size: 4687
     params:
       params.yaml:
         parse:
@@ -40,7 +44,7 @@ stages:
     outs:
     - path: data/interim/hdfs_v1
       hash: md5
-      md5: f79e6e7540519e0230f8d343eaab462d.dir
+      md5: fe990c7f9e0e15c35dad1103dc6a5d49.dir
       size: 98520062
       nfiles: 3
   sessionize:
@@ -58,10 +62,14 @@ stages:
       hash: md5
       md5: 59be5a90cefc936f03cd191137a24602
       size: 696
+    - path: src/logad/schemas.py
+      hash: md5
+      md5: 78bba25af0f40cb038f1598fcbeef337
+      size: 4687
     - path: src/logad/sessionize.py
       hash: md5
-      md5: 8cc8daa5e1b5a306edc5c5bed824cae7
-      size: 4633
+      md5: 07c89c317d7e1185912e69b036f02e6d
+      size: 4677
     params:
       params.yaml:
         split:
@@ -85,12 +93,16 @@ stages:
       size: 10934662
     - path: src/logad/features.py
       hash: md5
-      md5: 9b74fffcbeed1f50b5db426653f7d199
-      size: 6796
+      md5: 18acce1e2549e34f8350570a0a5af5ca
+      size: 6876
     - path: src/logad/files.py
       hash: md5
       md5: 59be5a90cefc936f03cd191137a24602
       size: 696
+    - path: src/logad/schemas.py
+      hash: md5
+      md5: 78bba25af0f40cb038f1598fcbeef337
+      size: 4687
     outs:
     - path: data/processed/hdfs_v1/feature_stats.json
       hash: md5
@@ -113,8 +125,8 @@ stages:
       size: 6801429
     - path: src/logad/features.py
       hash: md5
-      md5: 9b74fffcbeed1f50b5db426653f7d199
-      size: 6796
+      md5: 18acce1e2549e34f8350570a0a5af5ca
+      size: 6876
     - path: src/logad/files.py
       hash: md5
       md5: 59be5a90cefc936f03cd191137a24602
@@ -124,10 +136,14 @@ stages:
       md5: 824ba5f7daee6ba75d7fc5dc28f3fda2.dir
       size: 10830
       nfiles: 5
+    - path: src/logad/schemas.py
+      hash: md5
+      md5: 78bba25af0f40cb038f1598fcbeef337
+      size: 4687
     - path: src/logad/train.py
       hash: md5
-      md5: b686d89863ee1f093f8ee6c8d19a5ae6
-      size: 4118
+      md5: ea55ee40f339542e9ef505abf55e54ad
+      size: 4192
     params:
       params.yaml:
         models:
@@ -146,8 +162,8 @@ stages:
     outs:
     - path: data/models/hdfs_v1
       hash: md5
-      md5: ad3154c4c8227ebd86312d6aa906b976.dir
-      size: 3598866
+      md5: 4788117d5595e9ad9d8541142856a719.dir
+      size: 3598865
       nfiles: 4
     - path: data/processed/hdfs_v1/scores.parquet
       hash: md5
@@ -158,8 +174,8 @@ stages:
     deps:
     - path: data/models/hdfs_v1/train_summary.json
       hash: md5
-      md5: 56828efc92481433faca58571e8cd7d1
-      size: 1122
+      md5: d99fecc8f93b9d69025d33435f672571
+      size: 1121
     - path: data/processed/hdfs_v1/scores.parquet
       hash: md5
       md5: 7d91760ab1128ff8630037ca125cba4c

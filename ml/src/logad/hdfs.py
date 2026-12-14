@@ -29,6 +29,7 @@ import pyarrow.parquet as pq
 
 from logad.files import write_json
 from logad.parsing import TemplateParser
+from logad.schemas import EVENTS, TEMPLATES, validated
 
 log = logging.getLogger(__name__)
 
@@ -126,7 +127,9 @@ class _BatchWriter:
             pl.Datetime("us"), "%y%m%d%H%M%S"
         )
         columns = {**self.rows, "timestamp": timestamps.to_arrow()}
-        self._writer.write_table(pa.table(columns, schema=EVENTS_SCHEMA))
+        table = pa.table(columns, schema=EVENTS_SCHEMA)
+        validated(EVENTS, pl.DataFrame(table))  # line_id is unique per batch; it only grows
+        self._writer.write_table(table)
         self._reset()
 
     def close(self) -> None:
@@ -176,17 +179,16 @@ def parse_log(
         writer.close()
 
     templates = parser.templates()
-    pq.write_table(
-        pa.table(
-            {
-                "template_id": [t.template_id for t in templates],
-                "template": [t.template for t in templates],
-                "occurrences": [t.occurrences for t in templates],
-            },
-            schema=TEMPLATES_SCHEMA,
-        ),
-        out_dir / "templates.parquet",
+    table = pa.table(
+        {
+            "template_id": [t.template_id for t in templates],
+            "template": [t.template for t in templates],
+            "occurrences": [t.occurrences for t in templates],
+        },
+        schema=TEMPLATES_SCHEMA,
     )
+    validated(TEMPLATES, pl.DataFrame(table))
+    pq.write_table(table, out_dir / "templates.parquet")
 
     seconds = time.perf_counter() - started
     stats = ParseStats(
