@@ -66,6 +66,8 @@ ML (`logad`, run from the repo root). `task ml:repro` runs the whole pipeline (`
 | `task ml:train-deep`  | Train DeepLog (PyTorch, CPU, ~80 s); scores val/test like `ml:train`    |
 | `task ml:export`      | Export PCA + DeepLog to ONNX; fails if ONNX Runtime disagrees           |
 | `task ml:bench`       | Time PyTorch / scikit-learn against ONNX Runtime (`latency.json`)       |
+| `task ml:register`    | Register ONNX models in MLflow; champion = best validation AP           |
+| `task ml:fetch`       | Download a model by alias (`MODEL_ALIAS=challenger`); show threshold    |
 | `task ml:evaluate`    | Thresholds from val, test once; writes `docs/results/hdfs-benchmark.md` |
 | `task ml:repro`       | Run the pipeline with DVC; re-runs only stages whose inputs changed     |
 | `task ml:metrics`     | Compare metrics with the last commit (`dvc metrics diff`)               |

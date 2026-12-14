@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 from collections.abc import Mapping, Sequence
 from pathlib import Path
+from typing import Protocol
 
 import numpy as np
 import numpy.typing as npt
@@ -103,3 +104,23 @@ class PCARuntime:
 
     def score(self, sequences: Sequence[Sequence[int]]) -> Floats:
         return self.score_counts(self.counts(sequences))
+
+
+class Detector(Protocol):
+    """What a service needs from any exported model: template sequences in, scores out."""
+
+    default_threshold: float
+
+    def score(self, sequences: Sequence[Sequence[int]]) -> Floats: ...
+
+
+def load_detector(path: Path, threads: int = 1) -> Detector:
+    """Load any exported model; its metadata says which kind it is."""
+    kind = read_metadata(inference_session(path, threads))["model"]
+    loaders: dict[str, type[DeepLogRuntime] | type[PCARuntime]] = {
+        "deeplog": DeepLogRuntime,
+        "pca": PCARuntime,
+    }
+    if kind not in loaders:
+        raise ValueError(f"{path}: no runtime for a {kind!r} model")
+    return loaders[kind](path, threads)

@@ -138,6 +138,18 @@ tasks:
     cmds:
       - uv run logad bench
 
+  ml:register:
+    desc: Register the ONNX models in MLflow; champion = best validation AP (needs `task up PROFILES=ml`)
+    dir: ml
+    cmds:
+      - uv run logad register
+
+  ml:fetch:
+    desc: Download a registered model by alias and show it (task ml:fetch MODEL_ALIAS=challenger)
+    dir: ml
+    cmds:
+      - uv run logad fetch-model --alias {{.MODEL_ALIAS | default "champion"}}
+
   ml:evaluate:
     desc: Thresholds from validation, test measured once; writes docs/results/hdfs-benchmark.md
     dir: ml

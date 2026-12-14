@@ -304,8 +304,8 @@ stages:
       size: 13560
     - path: src/logad/runtime.py
       hash: md5
-      md5: c6ce31b3caaf41a82260f869a71600c8
-      size: 4761
+      md5: cb74a9caf97bf634884e1da782597b4b
+      size: 5485
     - path: src/logad/sequences.py
       hash: md5
       md5: 5e05c661b243f9deca65a47bcc9eb4b4
