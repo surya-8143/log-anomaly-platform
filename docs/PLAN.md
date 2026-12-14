@@ -203,7 +203,7 @@ log-anomaly-platform/
   - Trains on the GPU.
   - Writes the ONNX model and `metrics.json` to the output.
   - A path-switch cell makes it run on Colab too.
-- [ ] 2.5 `task ml:import-external` logs the downloaded Kaggle output into local MLflow.
+- [x] 2.5 `task ml:import-external` logs the downloaded Kaggle output into local MLflow.
 - [ ] 2.6 Extend the benchmark table with training time, inference latency and model size.
 - **User steps:**
   - Create a Kaggle account and verify a phone number (unlocks the GPU).

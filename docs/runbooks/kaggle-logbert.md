@@ -66,7 +66,28 @@ The zip holds:
 - `scores_logbert.parquet`: the validation and test scores, without labels.
 - `train_summary.json`.
 
-Task 2.5 (`task ml:import-external`) reads the zip on the laptop. It joins the local labels, measures test once, and logs the result to MLflow.
+## 7. Import it (laptop)
+
+Start MLflow, then import:
+
+```powershell
+task up PROFILES=ml
+task ml:import-external
+```
+
+For a zip saved somewhere else: `task ml:import-external KAGGLE_ZIP=path/to/logbert_output.zip`.
+
+The import checks the zip before trusting it (ADR 0013):
+
+- the six expected files, and nothing else;
+- the notebook's ONNX check passed;
+- the same validation and test sessions as on the laptop, in the same splits;
+- ONNX Runtime on the laptop gives every session the notebook's score (the slowest check);
+- the local labels give the validation AP the notebook reported.
+
+It then writes the model to `ml/data/models/hdfs_v1_logbert/` and the labelled scores to `ml/data/processed/hdfs_v1/scores_logbert.parquet`. It logs one run to the MLflow experiment `hdfs_v1_external`. Running it again with the same zip logs nothing new.
+
+It prints `import refused: ...` with the reason if a check fails; nothing is replaced then. No test number is shown yet: LogBERT's test split is measured once, when it joins the benchmark (task 2.6).
 
 ## Colab instead (fallback)
 

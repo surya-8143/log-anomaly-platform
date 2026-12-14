@@ -56,25 +56,26 @@ Local settings live in `.env` (gitignored, made from `.env.example`); Task and C
 
 ML (`logad`, run from the repo root). `task ml:repro` runs the whole pipeline (`ml/dvc.yaml`, settings in `ml/params.yaml`); the single steps below are for debugging. With `task up PROFILES=ml` running, evaluations are logged to MLflow at http://127.0.0.1:5000.
 
-| Command                 | What it does                                                            |
-| ----------------------- | ----------------------------------------------------------------------- |
-| `task ml:download`      | Download and verify Loghub HDFS_v1 into `ml/data/raw/` (178 MB)         |
-| `task ml:parse`         | Drain3-parse `HDFS.log` into `ml/data/interim/hdfs_v1/*.parquet`        |
-| `task ml:sessionize`    | Build labelled block sessions + chronological split (`processed/`)      |
-| `task ml:featurize`     | Event-count matrix per session (vocabulary from train only + OOV)       |
-| `task ml:train`         | Fit PCA, Isolation Forest + supervised reference; val AP only           |
-| `task ml:train-deep`    | Train DeepLog (PyTorch, CPU, ~80 s); scores val/test like `ml:train`    |
-| `task ml:kaggle-bundle` | Write the LogBERT upload file for Kaggle (no test labels; see runbook)  |
-| `task ml:export`        | Export PCA + DeepLog to ONNX; fails if ONNX Runtime disagrees           |
-| `task ml:bench`         | Time PyTorch / scikit-learn against ONNX Runtime (`latency.json`)       |
-| `task ml:register`      | Register ONNX models in MLflow; champion = best validation AP           |
-| `task ml:fetch`         | Download a model by alias (`MODEL_ALIAS=challenger`); show threshold    |
-| `task ml:evaluate`      | Thresholds from val, test once; writes `docs/results/hdfs-benchmark.md` |
-| `task ml:repro`         | Run the pipeline with DVC; re-runs only stages whose inputs changed     |
-| `task ml:metrics`       | Compare metrics with the last commit (`dvc metrics diff`)               |
-| `task ml:check-parse`   | Compare templates with Loghub's reference (grouping accuracy)           |
-| `task ml:eda`           | Re-run the EDA notebook (`ml/notebooks/`) and save its outputs          |
-| `task ml:test`          | Run the `logad` tests                                                   |
+| Command                   | What it does                                                            |
+| ------------------------- | ----------------------------------------------------------------------- |
+| `task ml:download`        | Download and verify Loghub HDFS_v1 into `ml/data/raw/` (178 MB)         |
+| `task ml:parse`           | Drain3-parse `HDFS.log` into `ml/data/interim/hdfs_v1/*.parquet`        |
+| `task ml:sessionize`      | Build labelled block sessions + chronological split (`processed/`)      |
+| `task ml:featurize`       | Event-count matrix per session (vocabulary from train only + OOV)       |
+| `task ml:train`           | Fit PCA, Isolation Forest + supervised reference; val AP only           |
+| `task ml:train-deep`      | Train DeepLog (PyTorch, CPU, ~80 s); scores val/test like `ml:train`    |
+| `task ml:kaggle-bundle`   | Write the LogBERT upload file for Kaggle (no test labels; see runbook)  |
+| `task ml:import-external` | Check the Kaggle LogBERT zip against local data; log it to MLflow       |
+| `task ml:export`          | Export PCA + DeepLog to ONNX; fails if ONNX Runtime disagrees           |
+| `task ml:bench`           | Time PyTorch / scikit-learn against ONNX Runtime (`latency.json`)       |
+| `task ml:register`        | Register ONNX models in MLflow; champion = best validation AP           |
+| `task ml:fetch`           | Download a model by alias (`MODEL_ALIAS=challenger`); show threshold    |
+| `task ml:evaluate`        | Thresholds from val, test once; writes `docs/results/hdfs-benchmark.md` |
+| `task ml:repro`           | Run the pipeline with DVC; re-runs only stages whose inputs changed     |
+| `task ml:metrics`         | Compare metrics with the last commit (`dvc metrics diff`)               |
+| `task ml:check-parse`     | Compare templates with Loghub's reference (grouping accuracy)           |
+| `task ml:eda`             | Re-run the EDA notebook (`ml/notebooks/`) and save its outputs          |
+| `task ml:test`            | Run the `logad` tests                                                   |
 
 ## Repo layout
 

@@ -85,6 +85,20 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     bundle.add_argument("--out", type=Path, default=Path("data/kaggle/hdfs_v1_sessions.parquet"))
 
+    imported = commands.add_parser(
+        "import-external",
+        help="check the Kaggle notebook's zip against the local data and log it to MLflow",
+    )
+    imported.add_argument("--zip", type=Path, default=Path("data/kaggle/logbert_output.zip"))
+    imported.add_argument(
+        "--sessions", type=Path, default=Path("data/processed/hdfs_v1/sessions.parquet")
+    )
+    imported.add_argument("--model-dir", type=Path, default=Path("data/models/hdfs_v1_logbert"))
+    imported.add_argument(
+        "--scores", type=Path, default=Path("data/processed/hdfs_v1/scores_logbert.parquet")
+    )
+    imported.add_argument("--no-track", action="store_true", help="import without MLflow")
+
     evaluate = commands.add_parser(
         "evaluate", help="choose thresholds on val, measure test once, write the benchmark"
     )
@@ -229,6 +243,42 @@ def _track(args: argparse.Namespace, reports: list[Any]) -> None:
     print(f"logged to MLflow: {uri} (run {run_id})")
 
 
+def _import_external(args: argparse.Namespace) -> int:
+    """Check and import the notebook's zip, then log it to MLflow (ADR 0013)."""
+    from logad.external import ImportCheckError, import_logbert, log_import
+    from logad.tracking import server_is_up, tracking_uri
+
+    if not args.zip.is_file():
+        print(f"no {args.zip}: run the Kaggle notebook (docs/runbooks/kaggle-logbert.md) first")
+        return 1
+    try:
+        report = import_logbert(args.zip, args.sessions, args.model_dir, args.scores)
+    except ImportCheckError as error:
+        print(f"import refused: {error}")
+        return 1
+    gpu = report.environment.get("gpu", "none")
+    where = report.environment.get("device", "?") + (f", {gpu}" if gpu != "none" else "")
+    print(
+        f"imported {report.model} (trained on {where}):"
+        f" {report.sessions:,} sessions, {report.distinct_sequences:,} distinct re-scored here,"
+        f" {report.scores_differing} differ; val AP {report.val_average_precision:.4f}"
+        f" at g = {report.top_g}"
+    )
+    print(f"wrote {args.model_dir} and {args.scores}")
+    uri = tracking_uri()
+    if args.no_track:
+        return 0
+    if uri is None or not server_is_up(uri):
+        print(
+            "not logged: MLflow is not reachable. Start it with `task up PROFILES=ml` and run"
+            " this again (the same zip is logged once)."
+        )
+        return 1
+    run_id, existed = log_import(report, args.model_dir, uri=uri)
+    print(f"{'already logged' if existed else 'logged'} to MLflow: {uri} (run {run_id})")
+    return 0
+
+
 def _use_utf8_output() -> None:
     """Write stdout and stderr as UTF-8, and never crash on a character a stream can't take.
 
@@ -299,6 +349,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"wrote {info['path']}: {info['sessions']:,} sessions, {info['bytes']:,} bytes")
         print(f"labelled sessions per split: {info['labelled']} (test: none, by design)")
         print(f"sha256 {info['sha256']}")
+    elif args.command == "import-external":
+        return _import_external(args)
     elif args.command == "evaluate":
         from logad.evaluate import evaluate_hdfs
 
