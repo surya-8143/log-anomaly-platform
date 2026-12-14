@@ -156,6 +156,12 @@ tasks:
     cmds:
       - uv run logad kaggle-bundle
 
+  ml:import-external:
+    desc: Check the Kaggle LogBERT zip against the local data and log it to MLflow (KAGGLE_ZIP=...)
+    dir: ml
+    cmds:
+      - uv run logad import-external --zip "{{.KAGGLE_ZIP | default "data/kaggle/logbert_output.zip"}}"
+
   ml:evaluate:
     desc: Thresholds from validation, test measured once; writes docs/results/hdfs-benchmark.md
     dir: ml
