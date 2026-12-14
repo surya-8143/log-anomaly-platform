@@ -172,10 +172,15 @@ def _dot(colour: str, t: Theme) -> _DotStyle:
 
 
 def _style_axes(ax: Axes, t: Theme) -> None:
-    ax.set_facecolor(t.surface)
     ax.set_xlim(0, 1.0)
     ax.set_ylim(0, 1.04)
-    ax.grid(True, color=t.grid, linewidth=1 * PX, linestyle="-")
+    style_axes(ax, t)
+
+
+def style_axes(ax: Axes, t: Theme, *, grid_axis: Literal["both", "x", "y"] = "both") -> None:
+    """Recessive axes: surface background, light grid behind the data, no top/right frame."""
+    ax.set_facecolor(t.surface)
+    ax.grid(True, axis=grid_axis, color=t.grid, linewidth=1 * PX, linestyle="-")
     ax.set_axisbelow(True)
     for side in ("top", "right"):
         ax.spines[side].set_visible(False)

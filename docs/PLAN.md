@@ -179,7 +179,7 @@ log-anomaly-platform/
   - Hypothesis property tests for the parser.
   - pandera schemas for the parquet outputs.
   - A tiny fixture dataset (~200 lines) committed to the repo, for CI.
-- [ ] 1.9 EDA notebook `ml/notebooks/01-hdfs-eda.ipynb`: template frequency, session lengths, anomaly ratio.
+- [x] 1.9 EDA notebook `ml/notebooks/01-hdfs-eda.ipynb`: template frequency, session lengths, anomaly ratio.
 - **Done when:**
   - `dvc repro` writes `docs/results/hdfs-benchmark.md`.
   - The runs are visible in the MLflow UI.

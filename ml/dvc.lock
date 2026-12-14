@@ -190,8 +190,8 @@ stages:
       size: 696
     - path: src/logad/plots.py
       hash: md5
-      md5: d170393b2a3236d6b70f258af8164c06
-      size: 6016
+      md5: 7385e5f90521433dc98cf8af877d65d8
+      size: 6244
     - path: src/logad/tracking.py
       hash: md5
       md5: 6157007914139fac3e05571962fef3cd
