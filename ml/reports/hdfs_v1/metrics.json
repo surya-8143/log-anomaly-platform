@@ -27,6 +27,20 @@
       "f1": 0.207
     }
   },
+  "deeplog": {
+    "val": {
+      "average_precision": 0.9226,
+      "precision": 0.8871,
+      "recall": 1.0,
+      "f1": 0.9402
+    },
+    "test": {
+      "average_precision": 0.8623,
+      "precision": 0.7095,
+      "recall": 1.0,
+      "f1": 0.83
+    }
+  },
   "logreg_reference": {
     "val": {
       "average_precision": 0.9985,

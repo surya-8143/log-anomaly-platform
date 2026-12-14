@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -31,3 +32,25 @@ def test_cp1252_alone_would_crash() -> None:
     stream = io.TextIOWrapper(io.BytesIO(), encoding="cp1252")
     with pytest.raises(UnicodeEncodeError):
         stream.write("\N{RUNNER}")
+
+
+def test_evaluate_reads_every_training_stage_by_default() -> None:
+    args = cli._build_parser().parse_args(["evaluate"])
+
+    cli._default_stage_outputs(args)
+
+    assert args.scores == cli.STAGE_OUTPUTS["scores"]
+    assert args.summary == cli.STAGE_OUTPUTS["summary"]
+    assert len(args.model_dir) == 2
+
+
+def test_evaluate_inputs_given_on_the_command_line_replace_the_defaults() -> None:
+    args = cli._build_parser().parse_args(
+        ["evaluate", "--scores", "a.parquet", "--scores", "b.parquet", "--summary", "a.json"]
+    )
+
+    cli._default_stage_outputs(args)
+
+    assert args.scores == [Path("a.parquet"), Path("b.parquet")]
+    assert args.summary == [Path("a.json")]
+    assert args.model_dir == cli.STAGE_OUTPUTS["model_dir"]  # not given: every stage's

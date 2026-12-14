@@ -123,6 +123,62 @@
       }
     },
     {
+      "model": "deeplog",
+      "title": "DeepLog (LSTM)",
+      "supervised": false,
+      "val_average_precision": 0.9226497648822437,
+      "test_average_precision": 0.8623282713232869,
+      "val": {
+        "threshold": 7.5,
+        "precision": 0.8871146595697494,
+        "recall": 1.0,
+        "f1": 0.9401809848395816,
+        "false_alert_rate": 0.00458508990019097,
+        "tp": 4000,
+        "fp": 509,
+        "fn": 0,
+        "tn": 110503
+      },
+      "test": {
+        "threshold": 7.5,
+        "precision": 0.7094594594594594,
+        "recall": 1.0,
+        "f1": 0.8300395256916996,
+        "false_alert_rate": 0.0060706596548194686,
+        "tp": 1680,
+        "fp": 688,
+        "fn": 0,
+        "tn": 112644
+      },
+      "test_f1_ci95": [
+        0.8188406521910008,
+        0.8427363706353578
+      ],
+      "default_rule": "real next template outside the top 9 guesses",
+      "default_val": {
+        "threshold": 9.5,
+        "precision": 0.897429435483871,
+        "recall": 0.89025,
+        "f1": 0.8938253012048193,
+        "false_alert_rate": 0.0036662703131193023,
+        "tp": 3561,
+        "fp": 407,
+        "fn": 439,
+        "tn": 110605
+      },
+      "default_test": {
+        "threshold": 9.5,
+        "precision": 0.6864072194021432,
+        "recall": 0.7244047619047619,
+        "f1": 0.7048942948161019,
+        "false_alert_rate": 0.004905940069883175,
+        "tp": 1217,
+        "fp": 556,
+        "fn": 463,
+        "tn": 112776
+      }
+    },
+    {
       "model": "logreg_reference",
       "title": "Logistic regression (reference, uses labels)",
       "supervised": true,

@@ -81,11 +81,30 @@ stages:
       - data/processed/hdfs_v1/scores.parquet:
           cache: false
 
+  train_deep: # DeepLog; PyTorch comes from ml[train] (`task setup` installs it)
+    cmd: uv run logad train-deep --params params.yaml
+    deps:
+      - data/processed/hdfs_v1/sessions.parquet
+      - src/logad/deeplog.py
+      - src/logad/files.py
+      - src/logad/schemas.py
+      - src/logad/sequences.py
+      - src/logad/train.py
+    params:
+      - deeplog
+    outs:
+      - data/models/hdfs_v1_deeplog:
+          cache: false
+      - data/processed/hdfs_v1/scores_deeplog.parquet:
+          cache: false
+
   evaluate:
     cmd: uv run logad evaluate --params params.yaml
     deps:
       - data/models/hdfs_v1/train_summary.json
+      - data/models/hdfs_v1_deeplog/train_summary.json
       - data/processed/hdfs_v1/scores.parquet
+      - data/processed/hdfs_v1/scores_deeplog.parquet
       - src/logad/evaluate.py
       - src/logad/files.py
       - src/logad/plots.py

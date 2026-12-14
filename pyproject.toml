@@ -5,12 +5,23 @@
 [tool.uv]
 # Python is pinned in .python-version; uv downloads it if missing.
 required-version = ">=0.13"
-# The uv cache (C:) and the repo (D:) are on different drives, so hardlinks fail; copy instead.
+# The default uv cache (on C:) and the repo can be on different drives, where hardlinks
+# fail; copy instead.
 link-mode = "copy"
 # drain3 0.9.11 (unmaintained since 2022) pins cachetools==4.2.1, but mlflow-skinny needs
 # >=5. drain3 only uses LRUCache and cachedmethod, which newer cachetools still has; the
 # parsing tests and the full-data parse check (docs/results/hdfs-parsing.md) cover it.
 override-dependencies = ["cachetools>=5,<8"]
+
+# PyTorch (logad[train]) is CPU-only everywhere. PyPI's Windows and macOS wheels already
+# are; its Linux wheels pull ~2 GB of CUDA libraries, so Linux (CI) uses PyTorch's CPU index.
+[tool.uv.sources]
+torch = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true # only for packages that name it above
 
 [tool.uv.workspace]
 members = ["libs/*", "services/*", "ml"]
@@ -70,8 +81,9 @@ python_version = "3.12"
 strict = true
 warn_unreachable = true
 pretty = true
-# nbformat ships type information but leaves read/writes unannotated; calls into it are allowed.
-untyped_calls_exclude = ["nbformat"]
+# These ship type information but leave a few functions unannotated; calls into them are
+# allowed: nbformat's read/writes, and PyTorch's Tensor.backward.
+untyped_calls_exclude = ["nbformat", "torch._tensor.Tensor.backward"]
 
 [[tool.mypy.overrides]]
 # These ship no type hints. logad wraps them behind typed functions.

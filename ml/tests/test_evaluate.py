@@ -16,7 +16,10 @@ from logad.evaluate import (
     bootstrap_f1,
     evaluate_hdfs,
     evaluate_model,
+    load_scores,
+    load_summaries,
     render_benchmark,
+    series_slots,
 )
 
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
@@ -165,8 +168,8 @@ def test_evaluate_hdfs_writes_metrics_figures_and_benchmark(tmp_path: Path) -> N
     benchmark = tmp_path / "docs" / "benchmark.md"
 
     reports = evaluate_hdfs(
-        tmp_path / "scores.parquet",
-        tmp_path / "train_summary.json",
+        [tmp_path / "scores.parquet"],
+        [tmp_path / "train_summary.json"],
         tmp_path / "reports",
         benchmark,
         figure,
@@ -204,3 +207,91 @@ def test_benchmark_page_has_no_trailing_spaces_and_ends_with_one_newline() -> No
     assert not page.endswith("\n\n")
     assert all(line == line.rstrip() for line in page.splitlines())
     assert "never deployed" not in page  # no supervised model in the list
+
+
+# ---------------------------------------------------------------- several training stages
+
+
+def _stage_scores(path: Path, column: str, ids: list[str], labels: list[bool]) -> Path:
+    pl.DataFrame(
+        {
+            "session_id": ids,
+            "split": ["val", "test"] * (len(ids) // 2),
+            "is_anomaly": labels,
+            column: np.arange(len(ids), dtype=np.float64),
+        }
+    ).write_parquet(path)
+    return path
+
+
+def test_score_files_of_two_stages_join_on_the_session(tmp_path: Path) -> None:
+    labels = [True, False, False, True]
+    first = _stage_scores(
+        tmp_path / "a.parquet", "score_a", ["blk_1", "blk_2", "blk_3", "blk_4"], labels
+    )
+    # Same sessions in another order: the join must follow the session, not the row.
+    second = pl.read_parquet(first).rename({"score_a": "score_b"}).reverse()
+    second.with_columns(pl.col("score_b") * 10).write_parquet(tmp_path / "b.parquet")
+
+    merged = load_scores([first, tmp_path / "b.parquet"])
+
+    assert merged.columns == ["session_id", "split", "is_anomaly", "score_a", "score_b"]
+    assert merged["session_id"].to_list() == ["blk_1", "blk_2", "blk_3", "blk_4"]
+    assert merged["score_b"].to_list() == [0.0, 10.0, 20.0, 30.0]
+
+
+def test_score_files_with_different_sessions_are_refused(tmp_path: Path) -> None:
+    labels = [True, True, False, False]  # reversed, the labels differ
+    first = _stage_scores(
+        tmp_path / "a.parquet", "score_a", ["blk_1", "blk_2", "blk_3", "blk_4"], labels
+    )
+    other = _stage_scores(
+        tmp_path / "b.parquet", "score_b", ["blk_1", "blk_2", "blk_3", "blk_9"], labels
+    )
+    relabelled = _stage_scores(
+        tmp_path / "c.parquet", "score_c", ["blk_1", "blk_2", "blk_3", "blk_4"], labels[::-1]
+    )
+
+    for path in (other, relabelled):
+        with pytest.raises(ValueError, match="different sessions"):
+            load_scores([first, path])
+
+
+def test_the_same_model_in_two_score_files_is_refused(tmp_path: Path) -> None:
+    ids, labels = ["blk_1", "blk_2"], [True, False]
+    first = _stage_scores(tmp_path / "a.parquet", "score_a", ids, labels)
+    again = _stage_scores(tmp_path / "b.parquet", "score_a", ids, labels)
+
+    with pytest.raises(ValueError, match="score_a"):
+        load_scores([first, again])
+
+
+def test_summaries_put_the_supervised_reference_last(tmp_path: Path) -> None:
+    (tmp_path / "a.json").write_text(
+        json.dumps([{"model": "pca"}, {"model": "ref", "supervised": True}, {"model": "if"}])
+    )
+    (tmp_path / "b.json").write_text(json.dumps([{"model": "deeplog", "supervised": False}]))
+
+    models = load_summaries([tmp_path / "a.json", tmp_path / "b.json"])
+
+    assert [m["model"] for m in models] == ["pca", "if", "deeplog", "ref"]
+
+
+def test_a_model_trained_by_two_stages_is_refused(tmp_path: Path) -> None:
+    for name in ("a.json", "b.json"):
+        (tmp_path / name).write_text(json.dumps([{"model": "pca"}]))
+
+    with pytest.raises(ValueError, match="pca"):
+        load_summaries([tmp_path / "a.json", tmp_path / "b.json"])
+
+
+def test_a_model_keeps_its_colour_whatever_else_is_plotted() -> None:
+    assert series_slots(["pca", "iforest", "deeplog", "logreg_reference"]) == {
+        "pca": 0,
+        "iforest": 1,
+        "deeplog": 3,
+        "logreg_reference": 2,
+    }
+    assert series_slots(["deeplog"]) == {"deeplog": 3}
+    # Unknown models take the lowest free slots, in order.
+    assert series_slots(["new", "pca", "other"]) == {"new": 1, "pca": 0, "other": 2}

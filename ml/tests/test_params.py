@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import asdict
 from pathlib import Path
 
 import pytest
@@ -64,3 +65,10 @@ def test_pipeline_model_settings_match_the_code_defaults() -> None:
     assert set(models) == set(MODELS)
     for name, cls in MODELS.items():
         assert models[name] == cls().params(), name
+
+
+def test_pipeline_deeplog_settings_match_the_code_defaults() -> None:
+    pytest.importorskip("torch")
+    from logad.deeplog import DeepLogSettings
+
+    assert load_params(PARAMS_FILE)["deeplog"] == asdict(DeepLogSettings())

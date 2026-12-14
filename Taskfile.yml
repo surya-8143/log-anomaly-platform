@@ -31,7 +31,7 @@ tasks:
   setup:
     desc: Install the locked Python, Node and Go dependencies, and the git hooks
     cmds:
-      - uv sync --all-packages --locked
+      - uv sync --all-packages --all-extras --locked # extras: PyTorch for ml[train]
       - npm ci
       - for: { var: GO_MODULES }
         cmd: cd "{{.ITEM | toSlash}}" && go mod download
@@ -119,6 +119,12 @@ tasks:
     dir: ml
     cmds:
       - uv run logad train --params params.yaml
+
+  ml:train-deep:
+    desc: Train DeepLog (PyTorch, CPU) on normal training sessions; score val/test
+    dir: ml
+    cmds:
+      - uv run logad train-deep --params params.yaml
 
   ml:evaluate:
     desc: Thresholds from validation, test measured once; writes docs/results/hdfs-benchmark.md
