@@ -10,6 +10,7 @@ dependencies = [
     "matplotlib>=3.11.2",
     "mlflow-skinny>=3.18.1",
     "numpy>=2.5.5",
+    "onnxruntime>=1.32.0", # runs the exported models; what services use instead of PyTorch
     "pandera[polars]>=0.36.0",
     "polars>=2.2.0",
     "pyarrow>=26.0.1",
@@ -23,6 +24,8 @@ logad = "logad.cli:main"
 
 [project.optional-dependencies]
 train = [
+    "onnx>=1.23.2", # build and check ONNX files (export only)
+    "onnxscript>=0.7.0", # PyTorch's ONNX exporter needs it
     "torch>=2.15.0",
 ]
 

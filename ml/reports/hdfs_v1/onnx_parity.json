@@ -1,0 +1,23 @@
+{
+  "pca": {
+    "passed": true,
+    "sessions": 230024,
+    "max_abs_score_diff": 9.09e-13,
+    "max_rel_score_diff": 4.06e-16,
+    "tolerance_rel": 1e-09,
+    "counts_match": true,
+    "alerts_differing": 0,
+    "source_bytes": 7917,
+    "onnx_bytes": 5070
+  },
+  "deeplog": {
+    "passed": true,
+    "distinct_sessions": 2458,
+    "windows": 57090,
+    "max_abs_logit_diff": 3.34e-06,
+    "tolerance_abs": 0.0001,
+    "scores_differing": 0,
+    "source_bytes": 227970,
+    "onnx_bytes": 234029
+  }
+}

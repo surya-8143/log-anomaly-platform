@@ -104,6 +104,31 @@ def _build_parser() -> argparse.ArgumentParser:
         "--no-track", action="store_true", help="do not log to MLflow even if it is configured"
     )
 
+    export = commands.add_parser(
+        "export-onnx", help="export PCA and DeepLog to ONNX and check them against the originals"
+    )
+    export.add_argument("--pca", type=Path, default=Path("data/models/hdfs_v1/pca.joblib"))
+    export.add_argument("--deeplog-dir", type=Path, default=Path("data/models/hdfs_v1_deeplog"))
+    export.add_argument(
+        "--features", type=Path, default=Path("data/processed/hdfs_v1/features.parquet")
+    )
+    export.add_argument(
+        "--sessions", type=Path, default=Path("data/processed/hdfs_v1/sessions.parquet")
+    )
+    export.add_argument("--out-dir", type=Path, default=Path("data/models/hdfs_v1_onnx"))
+    export.add_argument("--report", type=Path, default=Path("reports/hdfs_v1/onnx_parity.json"))
+
+    bench = commands.add_parser(
+        "bench", help="time PyTorch / scikit-learn against ONNX Runtime (run export-onnx first)"
+    )
+    bench.add_argument("--pca", type=Path, default=Path("data/models/hdfs_v1/pca.joblib"))
+    bench.add_argument("--deeplog-dir", type=Path, default=Path("data/models/hdfs_v1_deeplog"))
+    bench.add_argument("--onnx-dir", type=Path, default=Path("data/models/hdfs_v1_onnx"))
+    bench.add_argument(
+        "--sessions", type=Path, default=Path("data/processed/hdfs_v1/sessions.parquet")
+    )
+    bench.add_argument("--out", type=Path, default=Path("reports/hdfs_v1/latency.json"))
+
     check = commands.add_parser(
         "check-parse", help="compare templates with Loghub's reference events"
     )
@@ -259,6 +284,26 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
         _track(args, reports)
         print(f"wrote {args.benchmark}")
+    elif args.command == "export-onnx":
+        from logad.export import export_hdfs  # PyTorch and onnx: install with ml[train]
+
+        report = export_hdfs(
+            args.pca, args.deeplog_dir, args.features, args.sessions, args.out_dir, args.report
+        )
+        for name, parity in report.items():
+            verdict = "same answers" if parity["passed"] else "DIFFERENT"
+            print(f"{name:<8} {verdict}: {parity['onnx_bytes']:,} bytes of ONNX")
+    elif args.command == "bench":
+        from logad.latency import bench_hdfs  # PyTorch: install with ml[train]
+
+        timings = bench_hdfs(args.pca, args.deeplog_dir, args.onnx_dir, args.sessions, args.out)
+        for t in timings["timings"]:
+            print(
+                f"{t['model']:<8} {t['runtime']:<13} {t['case']:<32}"
+                f" p50={t['p50_ms']:>8.3f} ms  p95={t['p95_ms']:>8.3f} ms"
+                f"  {t['per_item_us']:>8.2f} us/item"
+            )
+        print(f"wrote {args.out}")
     elif args.command == "check-parse":
         from logad.reference import check_hdfs_parsing
 

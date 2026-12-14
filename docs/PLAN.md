@@ -193,7 +193,7 @@ log-anomaly-platform/
   - An LSTM predicts the next template from a window of 10.
   - A line is an anomaly if the real next template is not in the top-g predictions.
   - Train on normal sessions on the CPU; tune g on validation.
-- [ ] 2.2 Export to ONNX:
+- [x] 2.2 Export to ONNX:
   - A parity test checks that PyTorch and ONNX Runtime outputs match within tolerance.
   - A latency benchmark measures inference time.
 - [ ] 2.3 MLflow model registry: register the models, use the aliases `champion` and `challenger`, and add a model card in `docs/`.

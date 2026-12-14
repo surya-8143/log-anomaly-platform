@@ -2,7 +2,7 @@
 
 A sequence model next to the count-based baselines: how it was built and tuned on the validation split, and what the one-time test evaluation showed. The numbers for every model are in the generated [benchmark](hdfs-benchmark.md); the design choices are in ADR [0009](../adr/0009-deeplog.md).
 
-Reproduce (from the repo root): `task ml:repro` runs the whole pipeline, including the `train_deep` stage. `task ml:train-deep` runs only this model.
+Reproduce (from the repo root): `task ml:repro` runs the whole pipeline, including the `train_deep` stage. `task ml:train-deep` runs only this model. The model is served as ONNX; its export and parity check are in [hdfs-onnx.md](hdfs-onnx.md).
 
 ## How it works
 
