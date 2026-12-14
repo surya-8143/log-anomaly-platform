@@ -1,4 +1,4 @@
-"""Template sequences for next-template models (DeepLog): tokens, windows and ranks.
+"""Template sequences for DeepLog and LogBERT-lite: tokens, windows, masks and ranks.
 
 Plain NumPy, no PyTorch, so the same code serves training, the ONNX export check
 and a detector that runs ONNX Runtime only.
@@ -10,6 +10,9 @@ ID order. With the end token on, one more token means "the session ends here".
 At every position the model reads the ``window`` tokens before it (padded on the
 left at the start of a session) and guesses the next one. The **rank** of the token
 that really came next is 1 when it was the model's first guess.
+
+A masked model (LogBERT-lite) instead sees the whole session with one position
+hidden, and ranks the hidden token the same way (``masked_ranks``).
 """
 
 from __future__ import annotations
@@ -180,3 +183,80 @@ def score_sessions(
         [logits(contexts[start : start + batch]) for start in range(0, len(contexts), batch)]
     )
     return worst_rank(ranks(outputs, targets, vocab), owners, len(sequences))
+
+
+# ---------------------------------------------------------------- masked-template models (LogBERT)
+
+#: A masked model as the scoring code sees it: (sessions, length) tokens -> (sessions, length,
+#: vocab size) logits, one guess for every position.
+MaskedLogitsFn = Callable[[Tokens], npt.NDArray[np.floating]]
+MASKED_BUDGET = 65_536  # tokens per model call when scoring (rows x length)
+
+
+def with_end(tokens: Tokens, end: int | None, max_len: int) -> Tokens:
+    """A session's tokens with the end token appended, cut to ``max_len`` (end token kept)."""
+    if end is None:
+        return tokens[:max_len]
+    return np.append(tokens[: max_len - 1], np.int64(end))
+
+
+def masked_ranks(
+    logits: MaskedLogitsFn,
+    vocab: Vocabulary,
+    sequences: Sequence[Sequence[int]],
+    mask: int,
+    max_len: int,
+    budget: int = MASKED_BUDGET,
+) -> tuple[Tokens, Tokens]:
+    """Hide each position of each session in turn; rank the hidden token among the guesses.
+
+    Every position is hidden once (no randomness), so a session always gets the same
+    score. Returns the rank of every position and the index of its session.
+    Sessions are grouped by length, so little of each call is padding.
+    """
+    encoded = [with_end(vocab.encode(s), vocab.end, max_len) for s in sequences]
+    order = sorted(range(len(encoded)), key=lambda i: len(encoded[i]))
+    all_ranks: list[Tokens] = []
+    all_owners: list[Tokens] = []
+
+    def flush(group: list[int]) -> None:
+        length = len(encoded[group[-1]])  # the longest: sorted by length
+        rows = sum(len(encoded[i]) for i in group)
+        batch = np.full((rows, length), PAD, dtype=np.int64)
+        targets = np.empty(rows, dtype=np.int64)
+        positions = np.empty(rows, dtype=np.int64)
+        owners = np.empty(rows, dtype=np.int64)
+        row = 0
+        for i in group:
+            tokens = encoded[i]
+            n = len(tokens)
+            batch[row : row + n, :n] = tokens
+            batch[np.arange(row, row + n), np.arange(n)] = mask  # row k hides position k
+            targets[row : row + n] = tokens
+            positions[row : row + n] = np.arange(n)
+            owners[row : row + n] = i
+            row += n
+        out = logits(batch)
+        hidden = out[np.arange(rows), positions]  # the guess at the hidden position
+        all_ranks.append(ranks(hidden, targets, vocab))
+        all_owners.append(owners)
+
+    group: list[int] = []
+    group_rows = 0
+    for i in order:
+        length = len(encoded[i])
+        if group and (group_rows + length) * length > budget:
+            flush(group)
+            group, group_rows = [], 0
+        group.append(i)
+        group_rows += length
+    if group:
+        flush(group)
+    if not all_ranks:
+        return np.zeros(0, dtype=np.int64), np.zeros(0, dtype=np.int64)
+    return np.concatenate(all_ranks), np.concatenate(all_owners)
+
+
+def count_misses(ranks_: Tokens, owners: Tokens, sessions: int, top_g: int) -> Floats:
+    """Each session's score: how many hidden tokens were not among the top ``top_g`` guesses."""
+    return np.bincount(owners, weights=(ranks_ > top_g).astype(np.float64), minlength=sessions)

@@ -44,6 +44,7 @@ ml/data/raw/
 ml/data/interim/
 ml/data/processed/
 ml/data/models/
+ml/data/kaggle/
 *.joblib
 mlruns/
 mlartifacts/

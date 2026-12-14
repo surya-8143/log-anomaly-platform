@@ -76,6 +76,15 @@ def _build_parser() -> argparse.ArgumentParser:
         "--params", type=Path, help="settings file; its `deeplog` section configures the model"
     )
 
+    bundle = commands.add_parser(
+        "kaggle-bundle",
+        help="write the sessions file to upload to Kaggle for GPU training (no test labels)",
+    )
+    bundle.add_argument(
+        "--sessions", type=Path, default=Path("data/processed/hdfs_v1/sessions.parquet")
+    )
+    bundle.add_argument("--out", type=Path, default=Path("data/kaggle/hdfs_v1_sessions.parquet"))
+
     evaluate = commands.add_parser(
         "evaluate", help="choose thresholds on val, measure test once, write the benchmark"
     )
@@ -283,6 +292,13 @@ def main(argv: Sequence[str] | None = None) -> int:
             f"{r.model:<17} {'unsupervised':<20} train={r.train_sessions:>7,}"
             f" fit={r.fit_seconds:>6.1f}s  val AP={r.val_average_precision:.4f}"
         )
+    elif args.command == "kaggle-bundle":
+        from logad.kaggle import bundle_sessions
+
+        info = bundle_sessions(args.sessions, args.out)
+        print(f"wrote {info['path']}: {info['sessions']:,} sessions, {info['bytes']:,} bytes")
+        print(f"labelled sessions per split: {info['labelled']} (test: none, by design)")
+        print(f"sha256 {info['sha256']}")
     elif args.command == "evaluate":
         from logad.evaluate import evaluate_hdfs
 

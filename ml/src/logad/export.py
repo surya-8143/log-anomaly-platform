@@ -2,6 +2,8 @@
 
 - **DeepLog**: PyTorch's exporter (``torch.onnx.export``, the ``torch.export``-based
   path) turns the LSTM into a graph with ONNX's own ``LSTM`` operator.
+- **LogBERT-lite**: the same exporter; the transformer becomes plain matrix products,
+  softmax and layer norms. Both the number of sessions and their length vary per call.
 - **PCA residual**: its score is four matrix steps (weight, centre, project out the
   normal subspace, squared length), so the graph is written by hand with
   ``onnx.helper``. It works in float64, like the NumPy code it replaces.
@@ -30,6 +32,7 @@ from typing import Any
 
 import joblib
 import numpy as np
+import numpy.typing as npt
 import onnx
 import polars as pl
 from onnx import TensorProto, helper, numpy_helper
@@ -37,8 +40,8 @@ from onnx import TensorProto, helper, numpy_helper
 from logad.features import feature_matrix
 from logad.files import write_json
 from logad.models.pca import PCAResidual
-from logad.runtime import FORMAT, PREFIX, DeepLogRuntime, PCARuntime
-from logad.sequences import Floats
+from logad.runtime import FORMAT, PREFIX, DeepLogRuntime, LogBERTRuntime, PCARuntime
+from logad.sequences import Floats, Tokens
 from logad.train import SCORED_SPLITS
 
 log = logging.getLogger(__name__)
@@ -175,6 +178,103 @@ def deeplog_parity(model_dir: Path, onnx_path: Path, sequences: list[list[int]])
         sessions=len(sequences),
         windows=len(contexts),
         max_abs_logit_diff=float(np.abs(torch_logits - onnx_logits).max(initial=0.0)),
+        scores_differing=int(np.sum(torch_scores != onnx_scores)),
+    )
+
+
+# ---------------------------------------------------------------- LogBERT-lite
+
+
+def export_logbert(model_dir: Path, path: Path) -> None:
+    """``logbert.pt`` + ``logbert.json`` -> ``logbert.onnx``.
+
+    Any number of sessions per call, each up to ``max_len`` tokens long.
+    """
+    import torch
+
+    from logad.logbert import NAME, TITLE, load
+
+    model, vocab, settings, top_g = load(model_dir)
+    example = torch.full((3, 7), 2, dtype=torch.int64)  # different sizes: neither is fixed
+    with _quiet_exporter():
+        program = torch.onnx.export(
+            model,
+            (example,),
+            dynamo=True,
+            verbose=False,
+            input_names=["tokens"],
+            output_names=["logits"],
+            dynamic_shapes={
+                "tokens": {
+                    0: torch.export.Dim("sessions"),
+                    1: torch.export.Dim("length", max=settings.max_len),
+                }
+            },
+        )
+    if program is None:  # only for the old exporter, which writes to a file itself
+        raise RuntimeError("torch.onnx.export returned no program")
+    proto = program.model_proto
+    _strip_node_metadata(proto)
+    _set_metadata(
+        proto,
+        {
+            "model": NAME,
+            "title": TITLE,
+            "top_g": top_g,
+            "max_len": settings.max_len,
+            "mask_token": model.mask_token,
+            "default_threshold": 0.5,
+            "end_token": vocab.end_token,
+            "templates": list(vocab.templates),
+        },
+    )
+    _save(proto, path)
+
+
+@dataclass(frozen=True)
+class LogBERTParity:
+    sessions: int
+    hidden_positions: int  # model inputs compared: one per position of each session
+    max_abs_logit_diff: float
+    scores_differing: int  # sessions whose score (misses) is not the same
+
+    @property
+    def passed(self) -> bool:
+        return self.max_abs_logit_diff <= LOGIT_TOLERANCE and self.scores_differing == 0
+
+    def report(self) -> dict[str, Any]:
+        return {
+            "passed": self.passed,
+            "distinct_sessions": self.sessions,
+            "hidden_positions": self.hidden_positions,
+            "max_abs_logit_diff": _significant(self.max_abs_logit_diff),
+            "tolerance_abs": LOGIT_TOLERANCE,
+            "scores_differing": self.scores_differing,
+        }
+
+
+def logbert_parity(model_dir: Path, onnx_path: Path, sequences: list[list[int]]) -> LogBERTParity:
+    """Compare PyTorch (CPU) and ONNX Runtime on every masked input of these sessions."""
+    from logad.logbert import load, logits_of
+    from logad.sequences import count_misses, masked_ranks
+
+    model, vocab, settings, top_g = load(model_dir)
+    runtime = LogBERTRuntime(onnx_path, threads=0)  # all cores: this is a batch job
+    worst = 0.0
+
+    def both(tokens: Tokens) -> npt.NDArray[np.float32]:
+        nonlocal worst
+        torch_logits = logits_of(model, tokens)
+        worst = max(worst, float(np.abs(torch_logits - runtime.logits(tokens)).max(initial=0.0)))
+        return torch_logits
+
+    ranks_, owners = masked_ranks(both, vocab, sequences, model.mask_token, settings.max_len)
+    torch_scores = count_misses(ranks_, owners, len(sequences), top_g)
+    onnx_scores = runtime.score(sequences)
+    return LogBERTParity(
+        sessions=len(sequences),
+        hidden_positions=len(ranks_),
+        max_abs_logit_diff=worst,
         scores_differing=int(np.sum(torch_scores != onnx_scores)),
     )
 

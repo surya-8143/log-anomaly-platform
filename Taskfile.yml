@@ -150,6 +150,12 @@ tasks:
     cmds:
       - uv run logad fetch-model --alias {{.MODEL_ALIAS | default "champion"}}
 
+  ml:kaggle-bundle:
+    desc: Write the sessions file to upload as a private Kaggle Dataset (train/val labels only)
+    dir: ml
+    cmds:
+      - uv run logad kaggle-bundle
+
   ml:evaluate:
     desc: Thresholds from validation, test measured once; writes docs/results/hdfs-benchmark.md
     dir: ml

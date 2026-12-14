@@ -17,7 +17,14 @@ import numpy as np
 import numpy.typing as npt
 import onnxruntime as ort
 
-from logad.sequences import Floats, Tokens, Vocabulary, score_sessions
+from logad.sequences import (
+    Floats,
+    Tokens,
+    Vocabulary,
+    count_misses,
+    masked_ranks,
+    score_sessions,
+)
 
 FORMAT = "1"  # version of the logad.* metadata layout
 PREFIX = "logad."
@@ -69,6 +76,36 @@ class DeepLogRuntime:
         return score_sessions(self.logits, self.vocab, sequences, self.window)
 
 
+class LogBERTRuntime:
+    """LogBERT-lite from ``logbert.onnx``: the same scores as the PyTorch model."""
+
+    def __init__(self, path: Path, threads: int = 1) -> None:
+        self.session = inference_session(path, threads)
+        meta = read_metadata(self.session)
+        if meta["model"] != "logbert":
+            raise ValueError(f"{path}: a {meta['model']} model, not logbert")
+        self.top_g = int(meta["top_g"])
+        self.max_len = int(meta["max_len"])
+        self.default_threshold = float(meta["default_threshold"])
+        self.vocab = Vocabulary(tuple(json.loads(meta["templates"])), json.loads(meta["end_token"]))
+        self.mask_token = int(meta["mask_token"])
+        if self.mask_token != self.vocab.size:
+            raise ValueError(f"{path}: mask token {self.mask_token}, expected {self.vocab.size}")
+        self._input = self.session.get_inputs()[0].name
+
+    def logits(self, tokens: Tokens) -> npt.NDArray[np.float32]:
+        """(sessions, length) tokens -> (sessions, length, vocab size) logits."""
+        out = self.session.run(None, {self._input: np.ascontiguousarray(tokens, np.int64)})
+        return np.asarray(out[0], dtype=np.float32)
+
+    def score(self, sequences: Sequence[Sequence[int]]) -> Floats:
+        """Each session's score: hidden templates outside the top ``top_g`` guesses."""
+        ranks_, owners = masked_ranks(
+            self.logits, self.vocab, sequences, self.mask_token, self.max_len
+        )
+        return count_misses(ranks_, owners, len(sequences), self.top_g)
+
+
 class PCARuntime:
     """The PCA residual model from ``pca.onnx``: event counts in, squared residual out."""
 
@@ -117,8 +154,9 @@ class Detector(Protocol):
 def load_detector(path: Path, threads: int = 1) -> Detector:
     """Load any exported model; its metadata says which kind it is."""
     kind = read_metadata(inference_session(path, threads))["model"]
-    loaders: dict[str, type[DeepLogRuntime] | type[PCARuntime]] = {
+    loaders: dict[str, type[DeepLogRuntime] | type[LogBERTRuntime] | type[PCARuntime]] = {
         "deeplog": DeepLogRuntime,
+        "logbert": LogBERTRuntime,
         "pca": PCARuntime,
     }
     if kind not in loaders:

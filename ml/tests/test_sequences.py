@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 
 import numpy as np
 import pytest
@@ -13,11 +14,15 @@ from logad.sequences import (
     FIRST_TEMPLATE,
     PAD,
     UNK,
+    Tokens,
     Vocabulary,
+    count_misses,
+    masked_ranks,
     ranks,
     stack_windows,
     training_pairs,
     windows,
+    with_end,
     worst_rank,
 )
 
@@ -153,3 +158,103 @@ def test_a_session_scores_its_worst_rank() -> None:
     scores = worst_rank(np.array([1, 4, 2, 1, 1]), np.array([0, 0, 0, 2, 2]), sessions=3)
 
     assert scores.tolist() == [4.0, 0.0, 1.0]  # session 1 had no windows
+
+
+# ---------------------------------------------------------------- masked models (LogBERT)
+
+VOCAB = Vocabulary((3, 5), end_token=True)  # tokens: PAD, UNK, 3->2, 5->3, END=4
+MASK = VOCAB.size  # 5
+
+
+def _always_guesses(token: int) -> Callable[[Tokens], np.ndarray]:
+    """A fake masked model whose first guess, everywhere, is ``token``."""
+
+    def logits(batch: Tokens) -> np.ndarray:
+        out = np.zeros((*batch.shape, VOCAB.size), dtype=np.float32)
+        out[..., token] = 1.0
+        return out
+
+    return logits
+
+
+def test_with_end_appends_the_end_token_and_keeps_it_when_cutting() -> None:
+    tokens = np.array([2, 3, 2, 3])
+
+    assert with_end(tokens, 4, max_len=10).tolist() == [2, 3, 2, 3, 4]
+    assert with_end(tokens, 4, max_len=3).tolist() == [2, 3, 4]
+    assert with_end(tokens, None, max_len=3).tolist() == [2, 3, 2]
+
+
+def test_each_position_is_hidden_once_and_ranked() -> None:
+    ranks_, owners = masked_ranks(_always_guesses(2), VOCAB, [[3, 5, 3]], MASK, max_len=10)
+
+    # tokens 2 3 2 END: the model always guesses 2 first, so 3 and END rank second
+    assert ranks_.tolist() == [1, 2, 1, 2]
+    assert owners.tolist() == [0, 0, 0, 0]
+
+
+def test_row_k_of_a_session_hides_position_k_and_nothing_else() -> None:
+    seen: list[Tokens] = []
+
+    def recording(batch: Tokens) -> np.ndarray:
+        seen.append(batch.copy())
+        return _always_guesses(2)(batch)
+
+    masked_ranks(recording, VOCAB, [[3, 5]], MASK, max_len=10)
+
+    assert [b.tolist() for b in seen] == [[[MASK, 3, 4], [2, MASK, 4], [2, 3, MASK]]]
+
+
+def test_an_unknown_template_ranks_last_even_when_hidden() -> None:
+    ranks_, _ = masked_ranks(_always_guesses(2), VOCAB, [[9]], MASK, max_len=10)
+
+    assert ranks_.tolist() == [VOCAB.candidates + 1, 2]  # UNK, then END
+
+
+def test_shorter_sessions_are_padded_in_a_shared_call() -> None:
+    seen: list[Tokens] = []
+
+    def recording(batch: Tokens) -> np.ndarray:
+        seen.append(batch.copy())
+        return _always_guesses(2)(batch)
+
+    masked_ranks(recording, VOCAB, [[3, 5, 3], [3]], MASK, max_len=10)
+
+    assert len(seen) == 1
+    assert seen[0][:2].tolist() == [[MASK, 4, PAD, PAD], [2, MASK, PAD, PAD]]  # [3]: sorted first
+
+
+@given(
+    sequences=st.lists(st.lists(st.sampled_from([3, 5, 9]), min_size=1, max_size=12), max_size=8),
+    budget=st.integers(1, 200),
+    max_len=st.integers(2, 15),
+)
+def test_scores_do_not_depend_on_how_sessions_are_batched(
+    sequences: list[list[int]], budget: int, max_len: int
+) -> None:
+    model = _always_guesses(3)
+    ranks_, owners = masked_ranks(model, VOCAB, sequences, MASK, max_len, budget=budget)
+    one_call, one_owners = masked_ranks(model, VOCAB, sequences, MASK, max_len, budget=10**9)
+
+    lengths = [min(len(s) + 1, max_len) for s in sequences]
+    assert np.bincount(owners, minlength=len(sequences)).tolist() == lengths
+    for g in (1, 2):
+        assert np.array_equal(
+            count_misses(ranks_, owners, len(sequences), g),
+            count_misses(one_call, one_owners, len(sequences), g),
+        )
+
+
+def test_a_session_scores_how_many_hidden_tokens_were_missed() -> None:
+    ranks_ = np.array([1, 3, 2, 1, 5, 1])
+    owners = np.array([0, 0, 0, 2, 2, 2])
+
+    assert count_misses(ranks_, owners, sessions=3, top_g=1).tolist() == [2.0, 0.0, 1.0]
+    assert count_misses(ranks_, owners, sessions=3, top_g=2).tolist() == [1.0, 0.0, 1.0]
+
+
+def test_no_sessions_no_ranks() -> None:
+    ranks_, owners = masked_ranks(_always_guesses(2), VOCAB, [], MASK, max_len=10)
+
+    assert (len(ranks_), len(owners)) == (0, 0)
+    assert count_misses(ranks_, owners, sessions=0, top_g=1).tolist() == []
