@@ -1,0 +1,44 @@
+{
+  "pca": {
+    "val": {
+      "average_precision": 0.948,
+      "precision": 0.9739,
+      "recall": 0.8203,
+      "f1": 0.8905
+    },
+    "test": {
+      "average_precision": 0.9713,
+      "precision": 0.9969,
+      "recall": 0.9625,
+      "f1": 0.9794
+    }
+  },
+  "iforest": {
+    "val": {
+      "average_precision": 0.6819,
+      "precision": 0.6886,
+      "recall": 0.7448,
+      "f1": 0.7156
+    },
+    "test": {
+      "average_precision": 0.1695,
+      "precision": 0.1582,
+      "recall": 0.2994,
+      "f1": 0.207
+    }
+  },
+  "logreg_reference": {
+    "val": {
+      "average_precision": 0.9985,
+      "precision": 0.999,
+      "recall": 1.0,
+      "f1": 0.9995
+    },
+    "test": {
+      "average_precision": 0.9934,
+      "precision": 0.9988,
+      "recall": 0.9917,
+      "f1": 0.9952
+    }
+  }
+}

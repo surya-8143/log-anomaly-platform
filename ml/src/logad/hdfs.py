@@ -16,7 +16,6 @@ Outputs (in ``out_dir``):
 
 from __future__ import annotations
 
-import json
 import logging
 import re
 import time
@@ -28,6 +27,7 @@ import polars as pl
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from logad.files import write_json
 from logad.parsing import TemplateParser
 
 log = logging.getLogger(__name__)
@@ -197,5 +197,5 @@ def parse_log(
         seconds=round(seconds, 2),
         lines_per_second=round(lines / seconds) if seconds else 0.0,
     )
-    (out_dir / "parse_stats.json").write_text(json.dumps(asdict(stats), indent=2) + "\n")
+    write_json(out_dir / "parse_stats.json", asdict(stats))
     return stats

@@ -174,9 +174,14 @@ def test_evaluate_hdfs_writes_metrics_figures_and_benchmark(tmp_path: Path) -> N
 
     assert [r.model for r in reports] == ["good", "random"]
     assert reports[0].test.f1 > reports[1].test.f1
-    metrics = json.loads((tmp_path / "reports" / "metrics.json").read_text())
-    assert metrics["splits"]["test"]["sessions"] == 200
-    assert metrics["models"][0]["test"]["threshold"] == reports[0].val.threshold
+    evaluation = json.loads((tmp_path / "reports" / "evaluation.json").read_text())
+    assert evaluation["splits"]["test"]["sessions"] == 200
+    assert evaluation["models"][0]["test"]["threshold"] == reports[0].val.threshold
+    metrics = json.loads((tmp_path / "reports" / "metrics.json").read_text())  # for DVC
+    assert set(metrics) == {"good", "random"}
+    assert set(metrics["good"]) == {"val", "test"}
+    assert set(metrics["good"]["test"]) == {"average_precision", "precision", "recall", "f1"}
+    assert metrics["good"]["test"]["f1"] == round(reports[0].test.f1, 4)
     for png in (figure, figure.with_name("pr-dark.png")):
         assert png.read_bytes().startswith(PNG_SIGNATURE)
     page = benchmark.read_text(encoding="utf-8")

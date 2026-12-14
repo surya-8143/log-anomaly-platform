@@ -171,7 +171,7 @@ log-anomaly-platform/
   - PCA (residual-error threshold) and Isolation Forest.
   - Supervised logistic regression **as a reference upper bound only**, clearly labeled as not used in production.
 - [x] 1.6 Evaluation module: precision/recall/F1, confusion matrix, PR curve. Thresholds are chosen on validation only.
-- [ ] 1.7 Tracking and reproducibility:
+- [x] 1.7 Tracking and reproducibility:
   - MLflow server in Compose (`ml` profile, Postgres backend).
   - DVC pipeline `dvc.yaml`: download → parse → sessionize → featurize → train → evaluate, driven by `params.yaml`.
 - [ ] 1.8 Tests:

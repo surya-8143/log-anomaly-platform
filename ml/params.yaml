@@ -1,0 +1,26 @@
+# Every setting of the HDFS_v1 pipeline (dvc.yaml). Change a value, then run
+# `task ml:repro`: DVC re-runs only the stages that use it, and
+# `task ml:metrics` shows how the results moved against the last commit.
+# The values here match the code defaults and the published results.
+
+parse: # Drain3 (ADR 0003, docs/results/hdfs-parsing.md)
+  sim_th: 0.9 # similarity threshold: merge only near-identical messages
+  depth: 4 # parse-tree depth
+
+split: # chronological, by block start time
+  train: 0.6
+  val: 0.2 # the remaining 0.2 is the test split
+
+models: # constructor arguments, per model (ADR 0004, docs/results/hdfs-baselines.md)
+  pca:
+    variance: 0.95 # share of normal variance the kept components explain
+    c_alpha: 3.2905 # Q-statistic: 99.95th percentile of the normal distribution
+    weighting: tfidf
+  iforest:
+    n_estimators: 300
+    max_samples: 1.0 # every normal training session in every tree
+    weighting: none
+    random_state: 0
+  logreg_reference: # supervised: a reference upper bound only, never deployed
+    alpha: 1.0
+    weighting: tfidf

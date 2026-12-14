@@ -6,11 +6,12 @@ line that mentions it. Labels are per block, from Loghub's ``anomaly_label.csv``
 
 from __future__ import annotations
 
-import json
 from dataclasses import dataclass
 from pathlib import Path
 
 import polars as pl
+
+from logad.files import write_json
 
 SPLITS = pl.Enum(["train", "val", "test"])
 
@@ -114,5 +115,5 @@ def sessionize_hdfs(
     out_dir.mkdir(parents=True, exist_ok=True)
     sessions.write_parquet(out_dir / "sessions.parquet", compression="zstd")
     summary = split_summary(sessions)
-    (out_dir / "session_stats.json").write_text(json.dumps(summary, indent=2) + "\n")
+    write_json(out_dir / "session_stats.json", summary)
     return summary

@@ -2,7 +2,7 @@
 
 The first anomaly models on the HDFS_v1 event-count features: how they were built and tuned on the validation split, and what the one-time test evaluation showed. The numbers themselves are in the generated [benchmark](hdfs-benchmark.md).
 
-Reproduce (from the repo root, after the steps in [hdfs-parsing.md](hdfs-parsing.md)): `task ml:featurize`, `task ml:train`, `task ml:evaluate`.
+Reproduce (from the repo root): `task ml:repro` runs the whole pipeline with DVC, from download to this page's numbers.
 
 ## Protocol
 

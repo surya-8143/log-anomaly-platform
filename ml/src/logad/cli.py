@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import argparse
+import io
 import json
 import logging
+import sys
 from collections.abc import Sequence
 from dataclasses import asdict
 from pathlib import Path
+from typing import Any
 
 from logad.datasets import DATASETS, fetch
 
@@ -55,6 +58,9 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     train.add_argument("--model-dir", type=Path, default=Path("data/models/hdfs_v1"))
     train.add_argument("--scores", type=Path, default=Path("data/processed/hdfs_v1/scores.parquet"))
+    train.add_argument(
+        "--params", type=Path, help="settings file; its `models` section configures the models"
+    )
 
     evaluate = commands.add_parser(
         "evaluate", help="choose thresholds on val, measure test once, write the benchmark"
@@ -65,12 +71,17 @@ def _build_parser() -> argparse.ArgumentParser:
     evaluate.add_argument(
         "--summary", type=Path, default=Path("data/models/hdfs_v1/train_summary.json")
     )
-    evaluate.add_argument("--out-dir", type=Path, default=Path("data/reports/hdfs_v1"))
+    evaluate.add_argument("--out-dir", type=Path, default=Path("reports/hdfs_v1"))
     evaluate.add_argument(
         "--benchmark", type=Path, default=Path("../docs/results/hdfs-benchmark.md")
     )
     evaluate.add_argument(
         "--figure", type=Path, default=Path("../docs/results/img/hdfs-pr-curves.png")
+    )
+    evaluate.add_argument("--model-dir", type=Path, default=Path("data/models/hdfs_v1"))
+    evaluate.add_argument("--params", type=Path, help="settings file, logged with the run")
+    evaluate.add_argument(
+        "--no-track", action="store_true", help="do not log to MLflow even if it is configured"
     )
 
     check = commands.add_parser(
@@ -88,7 +99,54 @@ def _build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _track(args: argparse.Namespace, reports: list[Any]) -> None:
+    """Log the evaluation to MLflow when a server is configured and answering.
+
+    A missing server is a warning, not an error: the pipeline's files are still valid.
+    """
+    from logad.params import load_params
+    from logad.tracking import log_evaluation, server_is_up, tracking_uri
+
+    log = logging.getLogger("logad")
+    uri = tracking_uri()
+    if args.no_track or uri is None:
+        log.info("MLflow tracking is off (no MLFLOW_TRACKING_URI, or --no-track)")
+        return
+    if not server_is_up(uri):
+        log.warning("MLflow at %s is not answering; start it with `task up PROFILES=ml`", uri)
+        return
+    figure: Path = args.figure
+    run_id = log_evaluation(
+        reports,
+        json.loads(args.summary.read_text()),
+        uri=uri,
+        experiment="hdfs_v1",
+        params=load_params(args.params),
+        files=[
+            args.benchmark,
+            figure,
+            figure.with_name(f"{figure.stem}-dark{figure.suffix}"),
+            args.out_dir / "metrics.json",
+            args.out_dir / "evaluation.json",
+        ],
+        model_dir=args.model_dir,
+    )
+    print(f"logged to MLflow: {uri} (run {run_id})")
+
+
+def _use_utf8_output() -> None:
+    """Write stdout and stderr as UTF-8, and never crash on a character a stream can't take.
+
+    When output goes to a pipe or file on Windows (as under DVC), Python uses the
+    ANSI code page (cp1252), and MLflow prints an emoji after every run.
+    """
+    for stream in (sys.stdout, sys.stderr):
+        if isinstance(stream, io.TextIOWrapper):
+            stream.reconfigure(encoding="utf-8", errors="backslashreplace")
+
+
 def main(argv: Sequence[str] | None = None) -> int:
+    _use_utf8_output()
     args = _build_parser().parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 
@@ -118,9 +176,11 @@ def main(argv: Sequence[str] | None = None) -> int:
             json.dumps(featurize_hdfs(args.sessions, args.out_dir, oov=not args.no_oov), indent=2)
         )
     elif args.command == "train":
+        from logad.params import load_params
         from logad.train import train_hdfs
 
-        for r in train_hdfs(args.features, args.model_dir, args.scores):
+        model_settings = load_params(args.params).get("models")
+        for r in train_hdfs(args.features, args.model_dir, args.scores, model_settings):
             kind = "SUPERVISED REFERENCE" if r.supervised else "unsupervised"
             print(
                 f"{r.model:<17} {kind:<20} train={r.train_sessions:>7,} fit={r.fit_seconds:>6.1f}s"
@@ -140,6 +200,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 f" AP={e.test_average_precision:.4f}"
                 + ("  (SUPERVISED REFERENCE)" if e.supervised else "")
             )
+        _track(args, reports)
         print(f"wrote {args.benchmark}")
     elif args.command == "check-parse":
         from logad.reference import check_hdfs_parsing

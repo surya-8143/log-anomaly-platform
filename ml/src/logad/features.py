@@ -13,7 +13,6 @@ template, holding how often that template occurs in the session.
 
 from __future__ import annotations
 
-import json
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Literal, Self
@@ -25,6 +24,8 @@ from scipy import sparse
 from sklearn.base import BaseEstimator, TransformerMixin
 from sklearn.feature_extraction.text import TfidfTransformer
 from sklearn.preprocessing import FunctionTransformer
+
+from logad.files import write_json
 
 OOV = "OOV"
 Sequences = pl.Series | Sequence[Sequence[int]]
@@ -142,9 +143,9 @@ def featurize_hdfs(sessions_path: Path, out_dir: Path, *, oov: bool = True) -> d
     features, names = featurize_sessions(pl.read_parquet(sessions_path), oov=oov)
     out_dir.mkdir(parents=True, exist_ok=True)
     features.write_parquet(out_dir / "features.parquet", compression="zstd")
-    (out_dir / "feature_vocab.json").write_text(json.dumps(names, indent=2) + "\n")
+    write_json(out_dir / "feature_vocab.json", names)
     summary: dict[str, object] = {"features": len(names), "oov": oov_summary(features)}
-    (out_dir / "feature_stats.json").write_text(json.dumps(summary, indent=2) + "\n")
+    write_json(out_dir / "feature_stats.json", summary)
     return summary
 
 

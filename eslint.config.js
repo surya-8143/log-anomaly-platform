@@ -11,6 +11,7 @@ export default defineConfig([
     "**/build/",
     "**/coverage/",
     "**/.venv/",
+    ".cache/", // local uv cache (see .env): JS files inside cached Python packages
     "playwright-report/",
     "test-results/",
     "ml/",

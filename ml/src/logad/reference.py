@@ -19,11 +19,12 @@ Metrics:
 
 from __future__ import annotations
 
-import json
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 import polars as pl
+
+from logad.files import write_json
 
 
 @dataclass(frozen=True)
@@ -142,5 +143,5 @@ def check_hdfs_parsing(
         load_reference_templates(preprocessed_dir / "HDFS.log_templates.csv"),
     )
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    out_path.write_text(json.dumps(asdict(check), indent=2) + "\n")
+    write_json(out_path, asdict(check))
     return check
