@@ -14,7 +14,7 @@ from onnx import TensorProto, helper  # noqa: E402 (after the onnx check)
 from logad.export import pca_graph  # noqa: E402
 from logad.features import EventCountVectorizer  # noqa: E402
 from logad.models.pca import PCAResidual  # noqa: E402
-from logad.runtime import DeepLogRuntime, PCARuntime  # noqa: E402
+from logad.runtime import DeepLogRuntime, PCARuntime, load_detector  # noqa: E402
 
 FEATURES = ["T1", "T2", "T5", "T9", "OOV"]
 
@@ -103,3 +103,28 @@ def test_an_onnx_file_without_logad_metadata_is_refused(tmp_path: Path) -> None:
 
     with pytest.raises(ValueError, match="not a logad model"):
         PCARuntime(tmp_path / "plain.onnx")
+
+
+def test_load_detector_picks_the_runtime_from_the_metadata(
+    pca_file: tuple[PCAResidual, Path],
+) -> None:
+    model, path = pca_file
+
+    detector = load_detector(path)
+
+    assert isinstance(detector, PCARuntime)
+    assert detector.default_threshold == pytest.approx(model.default_threshold)
+
+
+def test_load_detector_refuses_an_unknown_model_kind(
+    pca_file: tuple[PCAResidual, Path], tmp_path: Path
+) -> None:
+    _, path = pca_file
+    proto = onnx.load(path)
+    for prop in proto.metadata_props:
+        if prop.key == "logad.model":
+            prop.value = "mystery"
+    onnx.save(proto, tmp_path / "mystery.onnx")
+
+    with pytest.raises(ValueError, match="mystery"):
+        load_detector(tmp_path / "mystery.onnx")

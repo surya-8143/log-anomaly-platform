@@ -129,6 +129,22 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     bench.add_argument("--out", type=Path, default=Path("reports/hdfs_v1/latency.json"))
 
+    register = commands.add_parser(
+        "register", help="register the ONNX models in MLflow; set champion and challenger"
+    )
+    register.add_argument(
+        "--evaluation", type=Path, default=Path("reports/hdfs_v1/evaluation.json")
+    )
+    register.add_argument("--onnx-dir", type=Path, default=Path("data/models/hdfs_v1_onnx"))
+    register.add_argument("--parity", type=Path, default=Path("reports/hdfs_v1/onnx_parity.json"))
+    register.add_argument("--model-card", type=Path, default=Path("../docs/model-card.md"))
+
+    fetch = commands.add_parser(
+        "fetch-model", help="download a registered model by alias and show what it is"
+    )
+    fetch.add_argument("--alias", default="champion")
+    fetch.add_argument("--dest", type=Path, default=Path("data/models/registry"))
+
     check = commands.add_parser(
         "check-parse", help="compare templates with Loghub's reference events"
     )
@@ -304,6 +320,27 @@ def main(argv: Sequence[str] | None = None) -> int:
                 f"  {t['per_item_us']:>8.2f} us/item"
             )
         print(f"wrote {args.out}")
+    elif args.command in ("register", "fetch-model"):
+        from logad import registry
+        from logad.tracking import server_is_up, tracking_uri
+
+        uri = tracking_uri()
+        if uri is None or not server_is_up(uri):
+            print(
+                "MLflow is not reachable: start it with `task up PROFILES=ml` (MLFLOW_TRACKING_URI)"
+            )
+            return 1
+        if args.command == "register":
+            registry.require_parity(args.parity)
+            found = registry.candidates(registry.load_evaluation(args.evaluation), args.onnx_dir)
+            versions = registry.register(found, uri=uri, model_card=args.model_card)
+            print(registry.summary(versions, found))
+        else:
+            got = registry.fetch(args.alias, args.dest / args.alias, uri=uri)
+            print(
+                f"{args.alias}: version {got.version}, {got.tags['title']} ({got.path});"
+                f" alert when score >= {got.threshold:g}"
+            )
     elif args.command == "check-parse":
         from logad.reference import check_hdfs_parsing
 

@@ -196,7 +196,7 @@ log-anomaly-platform/
 - [x] 2.2 Export to ONNX:
   - A parity test checks that PyTorch and ONNX Runtime outputs match within tolerance.
   - A latency benchmark measures inference time.
-- [ ] 2.3 MLflow model registry: register the models, use the aliases `champion` and `challenger`, and add a model card in `docs/`.
+- [x] 2.3 MLflow model registry: register the models, use the aliases `champion` and `challenger`, and add a model card in `docs/`.
 - [ ] 2.4 LogBERT-lite: a small transformer trained with masked template prediction; the anomaly score is how many masked tokens it gets wrong. Notebook `ml/notebooks/kaggle_logbert.ipynb`:
   - Installs `logad` from the public GitHub repo with pip.
   - Reads the parsed sequences, which the user uploads as a **private Kaggle Dataset**.
