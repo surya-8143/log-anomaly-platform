@@ -7,6 +7,14 @@ version: "3"
 # A missing file is skipped, so CI runs without one.
 dotenv: [".env"]
 
+# Jupyter and IPython keep their working files (kernel connection files, history)
+# in the project's .cache/, not in the user profile.
+env:
+  JUPYTER_CONFIG_DIR: "{{.ROOT_DIR}}/.cache/jupyter/config"
+  JUPYTER_DATA_DIR: "{{.ROOT_DIR}}/.cache/jupyter/data"
+  JUPYTER_RUNTIME_DIR: "{{.ROOT_DIR}}/.cache/jupyter/runtime"
+  IPYTHONDIR: "{{.ROOT_DIR}}/.cache/ipython"
+
 vars:
   # Discovered by marker file, so new packages are picked up automatically.
   PY_PROJECTS: # folders with a pyproject.toml
@@ -135,6 +143,11 @@ tasks:
     dir: ml
     cmds:
       - uv run logad check-parse
+
+  ml:eda:
+    desc: Re-run the EDA notebook on the pipeline's data and save its outputs (run ml:repro first)
+    cmds:
+      - uv run python ml/scripts/run_notebook.py ml/notebooks/01-hdfs-eda.ipynb
 
   ml:test:
     desc: Run the logad tests

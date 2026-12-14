@@ -67,6 +67,7 @@ ML (`logad`, run from the repo root). `task ml:repro` runs the whole pipeline (`
 | `task ml:repro`       | Run the pipeline with DVC; re-runs only stages whose inputs changed     |
 | `task ml:metrics`     | Compare metrics with the last commit (`dvc metrics diff`)               |
 | `task ml:check-parse` | Compare templates with Loghub's reference (grouping accuracy)           |
+| `task ml:eda`         | Re-run the EDA notebook (`ml/notebooks/`) and save its outputs          |
 | `task ml:test`        | Run the `logad` tests                                                   |
 
 ## Repo layout
