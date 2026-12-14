@@ -44,6 +44,8 @@ The test results were already known when this was decided: PCA test F1 0.979, De
 5. **Registration is a command, not a pipeline stage.** `task ml:register` refuses files whose parity check did not pass. It changes the state of a server, so it is not part of `dvc repro`, which only makes files.
 6. **Fetching:** `logad.registry.fetch(alias)` downloads the version, checks its SHA-256 against the registry, and loads it with `logad.runtime.load_detector`. The file's own metadata says which runtime to use.
 
+7. **Imported models (amended in task 2.7).** ONNX files are found in the export's folder and then in the LogBERT import's folder (ADR 0013). Every file needs its own proof of the ONNX check: a passed entry in the export's parity report, or an `import.json` beside it whose recorded SHA-256 is that file's. A file swapped or edited after its check is refused. Each version is also tagged with where it was trained (`trained_on`: `CPU`, or `GPU (<name>)` for an import).
+
 ## Consequences
 
 - Promoting a model means moving an alias (re-run `task ml:register` after a better model passes validation). The service code does not change.

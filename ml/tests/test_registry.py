@@ -75,7 +75,7 @@ def _evaluation(alpha_ap: float = 0.9, beta_ap: float = 0.8) -> dict[str, Any]:
 
 
 def test_candidates_are_unsupervised_models_with_an_onnx_file(onnx_dir: Path) -> None:
-    found = registry.candidates(_evaluation(), onnx_dir)
+    found = registry.candidates(_evaluation(), [onnx_dir])
 
     assert [c.model for c in found] == ["alpha", "beta"]
     assert found[0].threshold == 2.5
@@ -83,14 +83,14 @@ def test_candidates_are_unsupervised_models_with_an_onnx_file(onnx_dir: Path) ->
 
 
 def test_the_champion_has_the_best_validation_ap_whatever_the_test_says(onnx_dir: Path) -> None:
-    aliases = registry.choose_aliases(registry.candidates(_evaluation(), onnx_dir))
+    aliases = registry.choose_aliases(registry.candidates(_evaluation(), [onnx_dir]))
 
     assert aliases["champion"].model == "alpha"  # val AP 0.9, test F1 only 0.5
     assert aliases["challenger"].model == "beta"  # val AP 0.8, test F1 0.99
 
 
 def test_one_candidate_means_no_challenger_and_none_is_an_error(onnx_dir: Path) -> None:
-    found = registry.candidates(_evaluation(), onnx_dir)
+    found = registry.candidates(_evaluation(), [onnx_dir])
 
     assert set(registry.choose_aliases(found[:1])) == {"champion"}
     with pytest.raises(ValueError, match="no exported"):
@@ -110,13 +110,63 @@ def test_registration_needs_a_passed_parity_check(tmp_path: Path) -> None:
     registry.require_parity(report)  # no error
 
 
+def test_candidates_are_found_in_any_folder_and_the_first_one_wins(
+    onnx_dir: Path, tmp_path: Path
+) -> None:
+    imported = tmp_path / "imported"
+    imported.mkdir()
+    (imported / "beta.onnx").write_bytes(b"another file")
+    (imported / "no_file.onnx").write_bytes((onnx_dir / "alpha.onnx").read_bytes())
+
+    found = {c.model: c.onnx_path for c in registry.candidates(_evaluation(), [onnx_dir, imported])}
+
+    assert found == {
+        "alpha": onnx_dir / "alpha.onnx",
+        "beta": onnx_dir / "beta.onnx",  # the first folder wins
+        "no_file": imported / "no_file.onnx",  # only in the second folder
+    }
+
+
+def test_where_a_model_was_trained_comes_from_the_cost_table(onnx_dir: Path) -> None:
+    evaluation = {**_evaluation(), "costs": [{"model": "beta", "trained_on": "GPU (Tesla T4)"}]}
+
+    found = {c.model: c for c in registry.candidates(evaluation, [onnx_dir])}
+
+    assert found["beta"].trained_on == "GPU (Tesla T4)"
+    assert found["alpha"].trained_on == "CPU"  # not in the table: the local stages
+    assert registry.version_tags(found["beta"], "x")["trained_on"] == "GPU (Tesla T4)"
+
+
+def test_every_candidate_needs_its_own_onnx_check(onnx_dir: Path, tmp_path: Path) -> None:
+    report = tmp_path / "parity.json"
+    report.write_text(json.dumps({"alpha": {"passed": True}}))
+    found = registry.candidates(_evaluation(), [onnx_dir])  # alpha and beta
+
+    with pytest.raises(ValueError, match=r"no ONNX check for \['beta'\]"):
+        registry.require_parity(report, found)
+
+
+def test_an_import_record_proves_only_the_file_it_checked(onnx_dir: Path, tmp_path: Path) -> None:
+    report = tmp_path / "parity.json"
+    report.write_text(json.dumps({"alpha": {"passed": True}}))
+    found = registry.candidates(_evaluation(), [onnx_dir])
+    record = onnx_dir / "import.json"
+
+    record.write_text(json.dumps({"onnx_sha256": registry.sha256(onnx_dir / "beta.onnx")}))
+    registry.require_parity(report, found)  # beta was checked on import: no error
+
+    record.write_text(json.dumps({"onnx_sha256": "0" * 64}))  # the file changed since
+    with pytest.raises(ValueError, match="beta"):
+        registry.require_parity(report, found)
+
+
 # ---------------------------------------------------------------- registering
 
 
 def test_register_creates_versions_with_tags_and_points_the_aliases(
     store: str, onnx_dir: Path
 ) -> None:
-    found = registry.candidates(_evaluation(), onnx_dir)
+    found = registry.candidates(_evaluation(), [onnx_dir])
 
     aliases = registry.register(found, uri=store)
 
@@ -132,9 +182,9 @@ def test_register_creates_versions_with_tags_and_points_the_aliases(
 
 
 def test_registering_the_same_files_again_reuses_their_versions(store: str, onnx_dir: Path) -> None:
-    first = registry.register(registry.candidates(_evaluation(), onnx_dir), uri=store)
+    first = registry.register(registry.candidates(_evaluation(), [onnx_dir]), uri=store)
     # New evaluation numbers, same files: beta now has the better validation AP.
-    second = registry.register(registry.candidates(_evaluation(0.7, 0.8), onnx_dir), uri=store)
+    second = registry.register(registry.candidates(_evaluation(0.7, 0.8), [onnx_dir]), uri=store)
 
     client = mlflow.MlflowClient(store, store)
     versions = client.search_model_versions(f"name='{registry.REGISTERED_MODEL}'")
@@ -145,7 +195,7 @@ def test_registering_the_same_files_again_reuses_their_versions(store: str, onnx
 
 
 def test_a_lone_candidate_removes_an_old_challenger_alias(store: str, onnx_dir: Path) -> None:
-    found = registry.candidates(_evaluation(), onnx_dir)
+    found = registry.candidates(_evaluation(), [onnx_dir])
     registry.register(found, uri=store)
 
     registry.register(found[:1], uri=store)
@@ -160,7 +210,7 @@ def test_a_lone_candidate_removes_an_old_challenger_alias(store: str, onnx_dir: 
 def test_fetch_downloads_checks_and_loads_the_champion(
     store: str, onnx_dir: Path, tmp_path: Path
 ) -> None:
-    registry.register(registry.candidates(_evaluation(), onnx_dir), uri=store)
+    registry.register(registry.candidates(_evaluation(), [onnx_dir]), uri=store)
 
     got = registry.fetch("champion", tmp_path / "download", uri=store)
 
@@ -176,7 +226,7 @@ def test_fetch_downloads_checks_and_loads_the_champion(
 def test_a_file_that_does_not_match_its_checksum_is_refused(
     store: str, onnx_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    registry.register(registry.candidates(_evaluation(), onnx_dir), uri=store)
+    registry.register(registry.candidates(_evaluation(), [onnx_dir]), uri=store)
     monkeypatch.setattr(registry, "sha256", lambda path: "0" * 64)  # as if the download changed
 
     with pytest.raises(ValueError, match="checksum"):
@@ -192,7 +242,8 @@ def test_register_and_fetch_from_the_command_line(
 ) -> None:  # fmt: skip
     monkeypatch.setenv("MLFLOW_TRACKING_URI", store)
     (tmp_path / "evaluation.json").write_text(json.dumps(_evaluation()), encoding="utf-8")
-    (tmp_path / "parity.json").write_text(json.dumps({"pca": {"passed": True}}), encoding="utf-8")
+    checked = {"alpha": {"passed": True}, "beta": {"passed": True}}
+    (tmp_path / "parity.json").write_text(json.dumps(checked), encoding="utf-8")
     card = tmp_path / "card.md"
     card.write_text("# card\n", encoding="utf-8")
 

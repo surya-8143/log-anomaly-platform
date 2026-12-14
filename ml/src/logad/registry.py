@@ -12,6 +12,12 @@ for information, but never used to choose (ADR 0005).
 
 Registering the same file again reuses its version (found by the file's SHA-256)
 and refreshes its tags, so ``task ml:register`` can be re-run safely.
+
+ONNX files come from two places: the export stage (PCA, DeepLog) and the import of
+a model trained elsewhere (LogBERT-lite, ADR 0013). Every file needs proof that
+ONNX Runtime gives the original model's answers before it is registered: a passed
+entry in the export's parity report, or an ``import.json`` beside it that names
+the file's SHA-256 (``require_parity``).
 """
 
 from __future__ import annotations
@@ -54,18 +60,25 @@ class Candidate:
     threshold: float  # chosen on validation: best F1 (ADR 0005)
     test_average_precision: float  # reported, never used to choose
     test_f1: float
+    trained_on: str = "CPU"  # from the evaluation's cost table, when it has one
 
 
-def candidates(evaluation: Mapping[str, Any], onnx_dir: Path) -> list[Candidate]:
+def _onnx_file(model: str, onnx_dirs: Sequence[Path]) -> Path | None:
+    """The model's ONNX file in the first folder that has one."""
+    return next((d / f"{model}.onnx" for d in onnx_dirs if (d / f"{model}.onnx").is_file()), None)
+
+
+def candidates(evaluation: Mapping[str, Any], onnx_dirs: Sequence[Path]) -> list[Candidate]:
     """The unsupervised models that have an ONNX file, in evaluation order.
 
     A supervised model needs labels that the live system does not have, so it is
     never a candidate, even if a file for it exists.
     """
+    trained = {c["model"]: c.get("trained_on", "CPU") for c in evaluation.get("costs", [])}
     found = []
     for m in evaluation["models"]:
-        path = onnx_dir / f"{m['model']}.onnx"
-        if m.get("supervised") or not path.is_file():
+        path = _onnx_file(m["model"], onnx_dirs)
+        if m.get("supervised") or path is None:
             continue
         found.append(
             Candidate(
@@ -77,6 +90,7 @@ def candidates(evaluation: Mapping[str, Any], onnx_dir: Path) -> list[Candidate]
                 threshold=float(m["val"]["threshold"]),
                 test_average_precision=float(m["test_average_precision"]),
                 test_f1=float(m["test"]["f1"]),
+                trained_on=trained.get(m["model"], "CPU"),
             )
         )
     return found
@@ -112,6 +126,7 @@ def version_tags(candidate: Candidate, digest: str) -> dict[str, str]:
         "val_f1": f"{candidate.val_f1:.4f}",
         "test_average_precision": f"{candidate.test_average_precision:.4f}",
         "test_f1": f"{candidate.test_f1:.4f}",
+        "trained_on": candidate.trained_on,
         "git_commit": git_commit() or "unknown",
     }
 
@@ -232,14 +247,36 @@ def summary(versions: Mapping[str, int], found: Sequence[Candidate]) -> str:
     return "\n".join(lines)
 
 
-def require_parity(report_path: Path) -> None:
-    """Refuse to register files whose ONNX parity check did not pass (or never ran)."""
+def _imported(onnx_path: Path) -> bool:
+    """True if an import (ADR 0013) checked exactly this file: same SHA-256."""
+    record_path = onnx_path.with_name("import.json")
+    if not record_path.is_file():
+        return False
+    record = json.loads(record_path.read_text(encoding="utf-8"))
+    return bool(record.get("onnx_sha256") == sha256(onnx_path))
+
+
+def require_parity(report_path: Path, found: Sequence[Candidate] = ()) -> None:
+    """Refuse to register a file whose ONNX check did not pass, never ran, or was another file.
+
+    Every entry of the export's report must have passed. Each candidate needs its own
+    proof: a passed entry in that report (exported here), or an ``import.json`` for
+    this very file (trained elsewhere and checked on import).
+    """
     if not report_path.is_file():
         raise ValueError(f"{report_path} is missing: run the export (task ml:repro) first")
     report = json.loads(report_path.read_text(encoding="utf-8"))
     failed = sorted(name for name, result in report.items() if not result.get("passed"))
     if failed:
         raise ValueError(f"ONNX parity failed for {failed} ({report_path}); not registering")
+    unproven = sorted(
+        c.model for c in found if c.model not in report and not _imported(c.onnx_path)
+    )
+    if unproven:
+        raise ValueError(
+            f"no ONNX check for {unproven}: not in {report_path.name}, and no import.json"
+            " that matches the file (run `task ml:import-external` again)"
+        )
 
 
 def load_evaluation(path: Path) -> dict[str, Any]:

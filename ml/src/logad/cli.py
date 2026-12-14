@@ -170,7 +170,13 @@ def _build_parser() -> argparse.ArgumentParser:
     register.add_argument(
         "--evaluation", type=Path, default=Path("reports/hdfs_v1/evaluation.json")
     )
-    register.add_argument("--onnx-dir", type=Path, default=Path("data/models/hdfs_v1_onnx"))
+    register.add_argument(
+        "--onnx-dir",
+        type=Path,
+        action="append",
+        help="folders with ONNX files, searched in order (default: the export's, then"
+        " the LogBERT import's)",
+    )
     register.add_argument("--parity", type=Path, default=Path("reports/hdfs_v1/onnx_parity.json"))
     register.add_argument("--model-card", type=Path, default=Path("../docs/model-card.md"))
 
@@ -194,6 +200,9 @@ def _build_parser() -> argparse.ArgumentParser:
 
     return parser
 
+
+#: Where ONNX files are: the export stage's, then the LogBERT import's (ADR 0013).
+ONNX_DIRS = (Path("data/models/hdfs_v1_onnx"), Path("data/models/hdfs_v1_logbert"))
 
 #: What each training stage writes, in benchmark order (dvc.yaml: train, train_deep).
 STAGE_OUTPUTS = {
@@ -424,8 +433,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
             return 1
         if args.command == "register":
-            registry.require_parity(args.parity)
-            found = registry.candidates(registry.load_evaluation(args.evaluation), args.onnx_dir)
+            onnx_dirs = args.onnx_dir or list(ONNX_DIRS)
+            found = registry.candidates(registry.load_evaluation(args.evaluation), onnx_dirs)
+            registry.require_parity(args.parity, found)
             versions = registry.register(found, uri=uri, model_card=args.model_card)
             print(registry.summary(versions, found))
         else:
