@@ -11,6 +11,7 @@
  *   DELETE /cart/:cartId/items/:productId
  *   POST   /checkout                        {"cart_id"}: place the order with shop-orders
  *   GET    /metrics                         Prometheus metrics (ADR 0017)
+ *          /admin/...                       fault hooks, with FAULT_TOKEN (ADR 0018)
  */
 import { randomUUID } from "node:crypto";
 
@@ -34,6 +35,7 @@ import Fastify, {
 import { MAX_QUANTITY, CartStore } from "./carts.ts";
 import { PRODUCTS, findProduct } from "./catalog.ts";
 import { SERVICE, type Config } from "./config.ts";
+import { Faults, adminRoutes, startLeaking } from "./faults.ts";
 import { createLogger } from "./logger.ts";
 import { OrdersError, httpOrdersClient, type OrdersClient } from "./orders.ts";
 import { METRICS_PATH, Metrics, callerContext } from "./telemetry.ts";
@@ -45,6 +47,8 @@ export interface AppOptions {
   readonly logger?: FastifyBaseLogger;
   /** Replaced in tests to record spans; by default, one that only makes IDs. */
   readonly tracerProvider?: TracerProvider;
+  /** Replaced in tests, with a fake clock or exit. */
+  readonly faults?: Faults;
 }
 
 /** A request's server span, and the context that holds it (the parent of its calls). */
@@ -55,10 +59,18 @@ interface RequestTrace {
 
 declare module "fastify" {
   interface FastifyRequest {
-    /** Set by the first hook; null only for a scrape of /metrics, which is not traced. */
+    /** Set by the first hook; null for the requests that are not traced: scrapes of
+     * /metrics and the fault hooks. */
     otel: RequestTrace | null;
   }
+  interface FastifyContextConfig {
+    /** Not the shop's traffic: not logged, traced or counted (the fault hooks). */
+    untracked?: boolean;
+  }
 }
+
+/** Routes the faults do not reach: the probe, and Prometheus' scrapes. */
+const UNFAULTED = new Set(["/healthz", METRICS_PATH]);
 
 const ID = { type: "string", minLength: 1, maxLength: 64 } as const;
 
@@ -83,6 +95,7 @@ export function buildApp(options: AppOptions): FastifyInstance {
   const orders =
     options.orders ?? httpOrdersClient(config.ordersUrl, config.ordersTimeoutMs, tracer);
   const carts = new CartStore(config.maxCarts);
+  const faults = options.faults ?? new Faults();
 
   const app = Fastify({
     loggerInstance: options.logger ?? createLogger(config.logLevel),
@@ -96,8 +109,8 @@ export function buildApp(options: AppOptions): FastifyInstance {
   // The first hook: the request's span (continuing the caller's trace, if any), and its
   // IDs on every line the request logs (ADR 0017).
   app.addHook("onRequest", async (request, reply) => {
-    if (request.routeOptions.url === METRICS_PATH) {
-      return; // Prometheus' scrapes are not the shop's traffic
+    if (request.routeOptions.url === METRICS_PATH || request.routeOptions.config.untracked) {
+      return; // Prometheus' scrapes and the fault hooks are not the shop's traffic
     }
     const route = request.routeOptions.url; // the pattern, such as /cart/:cartId
     const parent = callerContext(request.headers);
@@ -118,10 +131,26 @@ export function buildApp(options: AppOptions): FastifyInstance {
     reply.log = request.log;
   });
 
+  // The faults in force (ADR 0018), on the shop's routes only: first the latency, then
+  // perhaps an error, which the error handler logs and answers as it would a bug's.
+  app.addHook("onRequest", async (request) => {
+    const route = request.routeOptions.url; // undefined: no route matched
+    if (route === undefined || UNFAULTED.has(route) || request.routeOptions.config.untracked) {
+      return;
+    }
+    await faults.strike();
+  });
+
+  if (config.faultToken !== "") {
+    void app.register(adminRoutes(faults, config.faultToken));
+    const leaking = startLeaking(faults);
+    app.addHook("onClose", async () => clearInterval(leaking));
+  }
+
   // The last hook: one "request completed" line, the duration metric, the end of the span.
   app.addHook("onResponse", async (request, reply) => {
     if (request.otel === null) {
-      return; // a scrape of /metrics
+      return; // a scrape of /metrics, or a fault hook
     }
     const route = request.routeOptions.url ?? null; // the pattern, such as /cart/:cartId
     const status = reply.statusCode;

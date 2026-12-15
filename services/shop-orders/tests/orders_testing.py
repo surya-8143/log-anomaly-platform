@@ -30,6 +30,7 @@ from py_common.logs import configure_logging
 from shop_orders.app import create_app
 from shop_orders.cli import build_server, migrate
 from shop_orders.config import SERVICE, Settings
+from shop_orders.faults import Faults
 
 POSTGRES_IMAGE = "postgres:17-alpine"  # the same image as Compose's databases
 TOXIPROXY_IMAGE = "ghcr.io/shopify/toxiproxy:2.13.0"
@@ -41,6 +42,8 @@ PROXY = "orders-db"
 PROXY_PORT = 8666  # where Toxiproxy listens for the database, inside its container
 API_PORT = 8474  # Toxiproxy's API
 PAYMENTS_URL = "http://payments.test"  # never resolved: the fake answers in-process
+# For tests that never reach the database: nothing listens on port 1.
+NO_DATABASE_URL = "postgresql+psycopg://orders:unused@127.0.0.1:1/orders"
 
 LogLines = Callable[[], list[dict[str, Any]]]
 
@@ -202,20 +205,29 @@ def log_line(lines: LogLines, timeout_s: float = 2, **match: Any) -> dict[str, A
 
 @contextlib.contextmanager
 def running_shop(
-    database: Database,
+    database: Database | None,
     answer: Answer = payments_ok,
     tracer_provider: TracerProvider | None = None,
+    faults: Faults | None = None,
     **settings: Any,
 ) -> Iterator[Shop]:
     """shop-orders on a free port, served by uvicorn as in production, with a fake
-    shop-payments; it stops when the block ends."""
+    shop-payments; it stops when the block ends. Without a database, any request that
+    reaches one fails."""
     lines = capture_logs()
     config = Settings(
-        host="127.0.0.1", port=0, database_url=database.url, payments_url=PAYMENTS_URL, **settings
+        host="127.0.0.1",
+        port=0,
+        database_url=database.url if database else NO_DATABASE_URL,
+        payments_url=PAYMENTS_URL,
+        **settings,
     )
     payments = FakePayments(answer)
     app = create_app(
-        config, payments_transport=payments.transport(), tracer_provider=tracer_provider
+        config,
+        payments_transport=payments.transport(),
+        tracer_provider=tracer_provider,
+        faults=faults,
     )
     server = build_server(config, app)
     thread = threading.Thread(target=server.run, daemon=True)

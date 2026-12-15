@@ -16,6 +16,8 @@ export interface Config {
   readonly logLevel: LogLevel;
   /** Carts kept in memory; past this, the least recently used one is dropped. */
   readonly maxCarts: number;
+  /** Switches on the fault hooks (/admin/..., ADR 0018). Empty: the routes do not exist. */
+  readonly faultToken: string;
 }
 
 type Env = Readonly<Record<string, string | undefined>>;
@@ -29,6 +31,7 @@ export function loadConfig(env: Env = process.env): Config {
     ordersTimeoutMs: integer(env, "ORDERS_TIMEOUT_MS", 2_000, 1, 60_000),
     logLevel: logLevel(env, "LOG_LEVEL", "info"),
     maxCarts: integer(env, "MAX_CARTS", 10_000, 1, 1_000_000),
+    faultToken: secret(env, "FAULT_TOKEN"),
   };
 }
 
@@ -42,6 +45,17 @@ function integer(env: Env, name: string, fallback: number, min: number, max: num
     throw new Error(`${name} must be a whole number from ${min} to ${max}, got "${raw}"`);
   }
   return value;
+}
+
+/** A token; empty means off. The message gives its length only, never the token itself. */
+function secret(env: Env, name: string): string {
+  const raw = env[name] ?? "";
+  if (raw !== "" && (raw.length < 16 || raw.length > 256)) {
+    throw new Error(
+      `${name} must be 16 to 256 characters, or empty to leave the fault hooks off; got ${raw.length} characters`,
+    );
+  }
+  return raw;
 }
 
 function baseUrl(env: Env, name: string, fallback: string): string {

@@ -11,6 +11,7 @@ describe("loadConfig", () => {
       ordersTimeoutMs: 2000,
       logLevel: "info",
       maxCarts: 10000,
+      faultToken: "",
     });
   });
 
@@ -22,6 +23,7 @@ describe("loadConfig", () => {
       ORDERS_TIMEOUT_MS: "500",
       LOG_LEVEL: "warn",
       MAX_CARTS: "50",
+      FAULT_TOKEN: "a-made-up-token-16",
     });
     expect(config).toEqual({
       host: "127.0.0.1",
@@ -30,6 +32,7 @@ describe("loadConfig", () => {
       ordersTimeoutMs: 500,
       logLevel: "warn",
       maxCarts: 50,
+      faultToken: "a-made-up-token-16",
     });
   });
 
@@ -44,4 +47,13 @@ describe("loadConfig", () => {
   ])("names the variable when %o is not valid", (env, message) => {
     expect(() => loadConfig(env)).toThrow(message);
   });
+
+  it.each(["short-secret", "x".repeat(257)])(
+    "refuses a fault token of the wrong length without showing it",
+    (token) => {
+      expect(() => loadConfig({ FAULT_TOKEN: token })).toThrow(
+        `FAULT_TOKEN must be 16 to 256 characters, or empty to leave the fault hooks off; got ${token.length} characters`,
+      );
+    },
+  );
 });

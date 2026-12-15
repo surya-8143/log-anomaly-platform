@@ -111,5 +111,6 @@ ML (`logad`, run from the repo root). `task ml:repro` runs the whole pipeline (`
 - Branch names: `feat/...`, `fix/...`, `chore/...`, `ci/...`, `docs/...`.
 - Services log JSON to stdout. Every line carries `service` and `level`; lines written while handling a request also carry `request_id`, `trace_id` and `span_id`. The full format (fixed `msg` text, values in fields, level names) is in ADR 0014. Library log lines with values inside the text (httpx, uvicorn, Alembic) are turned down to warnings.
 - Traces and metrics (ADR 0017): W3C `traceparent` between services (OpenTelemetry; spans are not exported), and `GET /metrics` with one histogram, `http_server_request_duration_seconds{method, route, status_code}`, the same in every service.
+- Fault hooks (ADR 0018): with `FAULT_TOKEN` set in `.env`, each shop service has `GET/PUT/DELETE /admin/faults` (error rate, latency, memory leak) and `POST /admin/crash`, behind `Authorization: Bearer <token>`. Admin requests are not logged, traced or counted (the detector must see only symptoms); faults hit the shop's routes, not the probes or `/metrics`. Empty token: the routes do not exist.
 - shop-orders' design (order flow, deadlines, database faults) is in ADR 0015. shop-payments' simulation (declines, processing time) is in ADR 0016.
 - At the end of a phase, tick its checkboxes in `docs/PLAN.md`.

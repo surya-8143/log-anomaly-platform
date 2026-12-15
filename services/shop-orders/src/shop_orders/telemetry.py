@@ -53,12 +53,17 @@ def new_tracer_provider() -> TracerProvider:
     return TracerProvider(resource=Resource.create({"service.name": SERVICE}))
 
 
-def trace_requests(app: FastAPI, provider: TracerProvider) -> None:
-    """Run each request (except scrapes of /metrics) inside a server span."""
+def trace_requests(app: FastAPI, provider: TracerProvider, *, untraced: str = "") -> None:
+    """Run each request inside a server span, except scrapes of /metrics and requests
+    to paths starting with `untraced` (if given)."""
+    excluded = [f"{METRICS_PATH}$"]
+    if untraced:
+        # Matched against scheme://host/path: anchored, so that only the path counts.
+        excluded.append(f"^[a-z]+://[^/]*{untraced}")
     FastAPIInstrumentor.instrument_app(
         app,
         tracer_provider=provider,
-        excluded_urls=f"{METRICS_PATH}$",
+        excluded_urls=",".join(excluded),
         # No extra span around each chunk of the answer: one span per request is enough.
         exclude_spans=["receive", "send"],
     )

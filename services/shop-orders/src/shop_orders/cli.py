@@ -73,6 +73,7 @@ def serve(settings: Settings) -> int:
         port=settings.port,
         payments_url=settings.payments_url,
         database=settings.database_for_logs,
+        fault_hooks=settings.fault_hooks,
     )
     build_server(settings).run()  # stops on SIGTERM or Ctrl+C, after open requests finish
     return 0

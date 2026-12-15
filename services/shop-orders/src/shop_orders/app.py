@@ -5,15 +5,18 @@ GET  /readyz               readiness: the database answers too
 POST /orders               save the order, then authorize and capture its payment
 GET  /orders/{order_id}
 GET  /metrics              Prometheus metrics (ADR 0017)
+     /admin/...            fault hooks, with FAULT_TOKEN (ADR 0018)
 """
 
+import asyncio
+import contextlib
 import time
 import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 import httpx
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
 from opentelemetry.sdk.trace import TracerProvider
@@ -23,6 +26,7 @@ from starlette.exceptions import HTTPException
 from py_common.logs import get_logger
 from shop_orders.config import Settings
 from shop_orders.db import Database, DatabaseError, create_engine, create_sessions
+from shop_orders.faults import ADMIN_PREFIX, AdminHooks, Faults, fault_dependency, leak_loop
 from shop_orders.middleware import RequestLogMiddleware
 from shop_orders.models import Order, OrderItem, OrderStatus
 from shop_orders.payments import (
@@ -65,12 +69,16 @@ def create_app(
     *,
     payments_transport: httpx.AsyncBaseTransport | None = None,
     tracer_provider: TracerProvider | None = None,
+    faults: Faults | None = None,
 ) -> FastAPI:
     """The API. Tests replace the network to shop-payments with `payments_transport`,
-    and may pass a `tracer_provider` that records spans."""
+    and may pass a `tracer_provider` that records spans and `faults` with a fake clock."""
     res = _Resources()
     tracing = tracer_provider or new_tracer_provider()
     metrics = Metrics()
+    faults = faults or Faults()
+    # The shop's routes get the faults; the probes and /metrics do not.
+    with_faults = [Depends(fault_dependency(faults))]
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -83,10 +91,15 @@ def create_app(
             tracer_provider=tracing,
         )
         logger.info("orders started", address=f"http://{settings.host}:{settings.port}")
+        leaking = asyncio.create_task(leak_loop(faults)) if settings.fault_hooks else None
         try:
             yield
         finally:
             logger.info("orders stopping")
+            if leaking:
+                leaking.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await leaking
             await res.payments.aclose()
             await engine.dispose()
             if tracer_provider is None:  # ours to stop; with an exporter, this sends the rest
@@ -94,7 +107,14 @@ def create_app(
 
     app = FastAPI(title="shop-orders", lifespan=lifespan, docs_url=None, redoc_url=None)
     app.add_middleware(RequestLogMiddleware, metrics=metrics)
-    trace_requests(app, tracing)  # outermost: the request log line is written inside the span
+    untraced = ""
+    if settings.fault_hooks:
+        # Outside the request log middleware, and not traced: admin requests are silent.
+        token = settings.fault_token.get_secret_value()
+        app.add_middleware(AdminHooks, faults=faults, token=token)
+        untraced = ADMIN_PREFIX
+    # Outermost: the request log line is written inside the span.
+    trace_requests(app, tracing, untraced=untraced)
 
     @app.exception_handler(ApiError)
     async def api_error(_: Request, exc: ApiError) -> JSONResponse:
@@ -133,7 +153,7 @@ def create_app(
             await session.execute(text("SELECT 1"))
         return {"status": "ready"}
 
-    @app.post("/orders", status_code=201)
+    @app.post("/orders", status_code=201, dependencies=with_faults)
     async def create_order(body: OrderRequest) -> OrderOut:
         order = Order(
             id=uuid.uuid4(),
@@ -182,7 +202,7 @@ def create_app(
         log.info("order paid", payment_id=captured.payment_id, duration_ms=_since(started))
         return OrderOut.of(order)
 
-    @app.get("/orders/{order_id}")
+    @app.get("/orders/{order_id}", dependencies=with_faults)
     async def get_order(order_id: uuid.UUID) -> OrderOut:
         async with res.database.step() as session:
             order = await session.get(Order, order_id)
