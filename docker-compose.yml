@@ -5,7 +5,8 @@
 #   ml        MLflow tracking server (Phase 1)   task up PROFILES=ml
 #   shop      demo shop with Postgres, Toxiproxy and k6 traffic (Phase 3, ADR 0020)
 #             task up PROFILES=shop
-#   pipeline  Redpanda, OpenTelemetry Collector, log-ingestor (Phase 4)
+#   pipeline  Redpanda and its topics (ADR 0023); later the OpenTelemetry Collector and
+#             log-ingestor (Phase 4). task up PROFILES=pipeline
 #
 # Settings come from .env (made from .env.example by `task setup`).
 name: log-anomaly-platform
@@ -244,7 +245,75 @@ services:
     # When a run ends (24 h by default), the next one starts.
     restart: unless-stopped
 
+  # ------------------------------------------------------------------ pipeline profile
+  # The message broker between the pipeline's stages (ADR 0023): Kafka's protocol, one
+  # program, no JVM. Dev mode: one node, and no waiting for the disk on each write
+  # (fast; a crash of Docker itself may lose the last messages, fine for local logs).
+  redpanda:
+    image: redpandadata/redpanda:v26.3.2
+    profiles: [pipeline]
+    command:
+      - redpanda
+      - start
+      - --mode=dev-container
+      - --smp=1 # one CPU core
+      - --memory=768M # Redpanda's own memory; the container has 1 GB in all
+      # Containers reach Kafka as redpanda:9092; programs on this machine as 127.0.0.1:19092.
+      - --kafka-addr=internal://0.0.0.0:9092,external://0.0.0.0:19092
+      - --advertise-kafka-addr=internal://redpanda:9092,external://127.0.0.1:19092
+    ports:
+      - "127.0.0.1:19092:19092" # Kafka, for programs on this machine only
+    volumes:
+      - redpanda:/var/lib/redpanda/data
+    healthcheck:
+      test: ["CMD-SHELL", "rpk cluster health | grep -Eq 'Healthy:.+true'"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+    mem_limit: 1g
+    restart: unless-stopped
+
+  # Creates the topics, or updates their settings, then exits (deploy/redpanda/).
+  redpanda-init:
+    image: redpandadata/redpanda:v26.3.2
+    profiles: [pipeline]
+    entrypoint: ["/bin/sh", "/scripts/create-topics.sh"]
+    environment:
+      RPK_BROKERS: redpanda:9092
+      RPK_ADMIN_HOSTS: redpanda:9644
+    volumes:
+      - ./deploy/redpanda:/scripts:ro
+    depends_on:
+      redpanda:
+        condition: service_healthy
+    mem_limit: 128m
+    restart: "no"
+
+  # A web page to look inside the topics: http://127.0.0.1:8085 (8080 is often taken).
+  redpanda-console:
+    image: redpandadata/console:v3.15.0
+    profiles: [pipeline]
+    environment:
+      KAFKA_BROKERS: redpanda:9092
+      REDPANDA_ADMINAPI_ENABLED: "true" # broker and cluster details
+      REDPANDA_ADMINAPI_URLS: http://redpanda:9644
+      SERVER_LISTENPORT: "8085"
+    ports:
+      - "127.0.0.1:8085:8085" # this machine only: the page has no login
+    depends_on:
+      redpanda-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8085/admin/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 12
+    mem_limit: 256m
+    restart: unless-stopped
+
 volumes:
   mlflow-db:
   mlflow-artifacts:
   orders-db:
+  redpanda:
