@@ -10,6 +10,7 @@ the test split is still used once, on the laptop (ADR 0005).
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
 import os
 import zipfile
@@ -122,3 +123,39 @@ def zip_output(out_dir: Path, zip_path: Path) -> Path:
         for name in OUTPUT_FILES:
             archive.write(out_dir / name, arcname=name)
     return zip_path
+
+
+# ---------------------------------------------------------------- the notebook's work
+
+
+def train_here(env: Mapping[str, str] | None = None) -> tuple[dict[str, Any], Path]:
+    """What the notebook runs after the install: find the upload, train, export, check, zip.
+
+    The notebook runs this in a new Python process (``python -m logad kaggle-train``).
+    Kaggle's kernel has already imported an older NumPy when ``logad`` is installed, and
+    one process cannot swap a loaded package for a newer one (task 2.7, ADR 0012).
+    ``LOGAD_LOGBERT_SETTINGS`` (JSON) overrides the model settings; the tests shrink the
+    model there. Returns the metrics and the zip.
+    """
+    import torch  # here, not at the top: `kaggle-bundle` uses this module without PyTorch
+
+    from logad import logbert
+
+    env = os.environ if env is None else env
+    place = where(env)
+    sessions = find_sessions(place)
+    settings = json.loads(env.get("LOGAD_LOGBERT_SETTINGS", "{}"))
+    device = "cuda" if torch.cuda.is_available() else "cpu"
+    log.info("sessions file: %s", sessions)
+    log.info("output folder: %s", place.output)
+    if device == "cuda":
+        log.info("GPU: %s (one is used)", torch.cuda.get_device_name(0))
+    else:
+        log.warning("No GPU: training will be slow. On Kaggle: Settings, Accelerator, GPU T4 x2.")
+    log.info("%s", logbert.LogBERTSettings.from_mapping(settings))
+
+    metrics = logbert.run(sessions, place.output, settings, device)
+    archive = zip_output(place.output, place.output.parent / OUTPUT_ZIP)
+    for name in OUTPUT_FILES:
+        log.info("  %-24s %10s bytes", name, f"{(place.output / name).stat().st_size:,}")
+    return metrics, archive

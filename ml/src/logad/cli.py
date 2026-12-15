@@ -85,6 +85,11 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     bundle.add_argument("--out", type=Path, default=Path("data/kaggle/hdfs_v1_sessions.parquet"))
 
+    commands.add_parser(
+        "kaggle-train",
+        help="train LogBERT here, export, check and zip it (what the Kaggle notebook runs)",
+    )
+
     imported = commands.add_parser(
         "import-external",
         help="check the Kaggle notebook's zip against the local data and log it to MLflow",
@@ -370,6 +375,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"wrote {info['path']}: {info['sessions']:,} sessions, {info['bytes']:,} bytes")
         print(f"labelled sessions per split: {info['labelled']} (test: none, by design)")
         print(f"sha256 {info['sha256']}")
+    elif args.command == "kaggle-train":
+        from logad.kaggle import train_here
+
+        metrics, archive = train_here()
+        print(json.dumps(metrics, indent=2))
+        print(f"{archive}: {archive.stat().st_size:,} bytes")
     elif args.command == "import-external":
         return _import_external(args)
     elif args.command == "evaluate":

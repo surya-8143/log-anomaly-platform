@@ -48,7 +48,9 @@ Attention is written out as matrix products and a softmax rather than taken from
 4. `logbert.run` trains, scores, exports `logbert.onnx`, checks it against PyTorch on every hidden position (as in ADR 0010), and writes `metrics.json`.
 5. Everything is zipped into `logbert_output.zip` for download. Task 2.5 imports it on the laptop.
 
-The notebook's logic lives in the package (`logad.logbert`, `logad.kaggle`), where it is tested; the notebook only calls it. A **path-switch cell** finds the sessions file on Kaggle (`/kaggle/input`, any dataset name), Colab (`/content`) or in this repo. A test runs the whole notebook locally with a tiny model.
+The notebook's logic lives in the package (`logad.logbert`, `logad.kaggle`), where it is tested; the notebook only calls it. A **path switch** (`logad.kaggle.where`) finds the sessions file on Kaggle (`/kaggle/input`, any dataset name), Colab (`/content`) or in this repo. A test runs the whole notebook locally with a tiny model.
+
+_Amended in task 2.7:_ the notebook trains in a **new Python process** (`python -m logad kaggle-train`), and its kernel never imports `logad` or PyTorch. Kaggle's kernel imports an older NumPy when it starts. The install then replaces NumPy on disk, and the next import in the kernel mixed the two versions (`cannot import name '_slice'`), even right after a factory reset. A new process loads only the new versions. Its log is copied into the notebook line by line, and a failure stops the notebook with the process's own error. Tests check that the kernel imports none of it and that a failure is shown.
 
 **A first check on the laptop CPU** used a much smaller model (width 64, 2 layers, 3 epochs of 16,384 sessions). It trained in 49 s and scored in 12 s. It reached validation AP 0.839 at g = 5 (by g: 1: 0.48, 2: 0.60, 3: 0.77, 5: 0.84, 7: 0.77, 9: 0.76). The ONNX check passed: largest logit difference 4.3e-6, no score different. This only shows that the method works; the default model has about 6 times as many parameters and sees about 27 times as many sessions.
 
