@@ -104,7 +104,7 @@ ML (`logad`, run from the repo root). `task ml:repro` runs the whole pipeline (`
 ## Tooling
 
 - **Python 3.12** via a **uv workspace** (root `pyproject.toml`). Members: `libs/*`, `services/*` (Python ones), `ml`. ruff, mypy (strict) and pytest are configured in the root `pyproject.toml`. Python services log with `py_common.logs` (structlog). Database tests use Testcontainers: they need Docker running and are skipped without it (but fail in CI).
-- **Node 24** via **npm workspaces** (root `package.json`). ESLint flat config in `eslint.config.js`, Prettier in `.prettierrc.json`. Version in `.nvmrc`. Node runs TypeScript files directly by dropping the types (no enums, namespaces or parameter properties: `erasableSyntaxOnly`); `tsc` checks types in `task lint` and builds `dist/` for images. Tests use Vitest.
+- **Node 24.16 or newer** (24.24.0 on the laptop) via **npm workspaces** (root `package.json`); Node 24.15 crashes at random on Windows (ADR 0021). ESLint flat config in `eslint.config.js`, Prettier in `.prettierrc.json`. Version in `.nvmrc`. Node runs TypeScript files directly by dropping the types (no enums, namespaces or parameter properties: `erasableSyntaxOnly`); `tsc` checks types in `task lint` and builds `dist/` for images. Tests use Vitest.
 - **Go** via `go.work`; each Go service is its own module. golangci-lint v2 config in `.golangci.yml`.
 - **pre-commit** runs ruff, Prettier, gitleaks and basic file checks on every commit.
 

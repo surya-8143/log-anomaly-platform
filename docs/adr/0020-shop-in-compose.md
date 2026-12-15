@@ -25,9 +25,9 @@ Each image is built from the repo root, so that it installs the versions in the 
 | ---------- | ------------------------------------------------------ | ------------------------------------------------------------------------------- | ------ |
 | payments   | `golang:1.27`: a static binary (`CGO_ENABLED=0`)       | `scratch`: the binary alone, as user 65534 (nobody)                             | 17 MB  |
 | orders     | `uv sync --frozen --no-dev --no-editable` (uv 0.13.14) | `python:3.12-slim-bookworm` with the virtual environment only, as user `orders` | 288 MB |
-| storefront | `npm ci` and `tsc` (`dist/`)                           | `node:24.15.0-alpine` with runtime packages and `dist/` only, as user `node`    | 274 MB |
+| storefront | `npm ci` and `tsc` (`dist/`)                           | `node:24.24.0-alpine` with runtime packages and `dist/` only, as user `node`    | 293 MB |
 
-- Every base image is pinned to the version used on the laptop: Go 1.27, Python 3.12, Node 24.15.0, uv 0.13.14. `GOTOOLCHAIN=local` and `UV_PYTHON_DOWNLOADS=never` stop the builds from fetching another toolchain.
+- Every base image is pinned to the version used on the laptop: Go 1.27, Python 3.12, Node 24.24.0 (24.15.0 until ADR 0021), uv 0.13.14. `GOTOOLCHAIN=local` and `UV_PYTHON_DOWNLOADS=never` stop the builds from fetching another toolchain.
 - Go modules, uv's cache and npm's cache are BuildKit cache mounts. A rebuild after a code change does not download packages again.
 - `task up` now runs `docker compose up --build`. Changed code is rebuilt, and unchanged images come from the cache: a rebuild and restart of the shop took 18 s.
 
