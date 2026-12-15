@@ -113,6 +113,14 @@ tasks:
         && uv run shop-orders migrate
         && uv run shop-orders serve
 
+  shop:payments:
+    desc: Run shop-payments on http://127.0.0.1:8102 (fake payments, no card data)
+    dir: services/shop-payments
+    env:
+      HOST: 127.0.0.1
+    cmds:
+      - go run .
+
   # ---------------------------------------------------------------- ML (logad)
   ml:download:
     desc: Download, verify and unpack Loghub HDFS_v1 into ml/data/raw/ (178 MB)

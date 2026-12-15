@@ -61,6 +61,7 @@ Demo shop (Phase 3), one service at a time on the laptop, on ports 8100-8102 (30
 | `task up PROFILES=shop` | Start orders-db and Toxiproxy (database on 5433, Toxiproxy API 8474) |
 | `task shop:storefront`  | Run shop-storefront on http://127.0.0.1:8100, restart on changes     |
 | `task shop:orders`      | Migrate orders-db, then run shop-orders on http://127.0.0.1:8101     |
+| `task shop:payments`    | Run shop-payments on http://127.0.0.1:8102 (fake payments)           |
 
 ML (`logad`, run from the repo root). `task ml:repro` runs the whole pipeline (`ml/dvc.yaml`, settings in `ml/params.yaml`); the single steps below are for debugging. With `task up PROFILES=ml` running, evaluations are logged to MLflow at http://127.0.0.1:5000.
 
@@ -108,5 +109,5 @@ ML (`logad`, run from the repo root). `task ml:repro` runs the whole pipeline (`
 
 - Conventional commits: `feat:`, `fix:`, `chore:`, `docs:`, `test:`, `ci:`, `refactor:`.
 - Branch names: `feat/...`, `fix/...`, `chore/...`, `ci/...`, `docs/...`.
-- Services log JSON to stdout. Every log line carries `trace_id`, `span_id`, `service` and `level`. The full format (fixed `msg` text, values in fields, level names) is in ADR 0014. shop-orders' design (order flow, deadlines, database faults) is in ADR 0015.
+- Services log JSON to stdout. Every log line carries `trace_id`, `span_id`, `service` and `level`. The full format (fixed `msg` text, values in fields, level names) is in ADR 0014. shop-orders' design (order flow, deadlines, database faults) is in ADR 0015. shop-payments' simulation (declines, processing time) is in ADR 0016.
 - At the end of a phase, tick its checkboxes in `docs/PLAN.md`.
