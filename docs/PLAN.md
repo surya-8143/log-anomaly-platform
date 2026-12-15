@@ -198,14 +198,14 @@ log-anomaly-platform/
   - A latency benchmark measures inference time.
 - [x] 2.3 MLflow model registry: register the models, use the aliases `champion` and `challenger`, and add a model card in `docs/`.
 - [x] 2.4 LogBERT-lite: a small transformer trained with masked template prediction; the anomaly score is how many masked tokens it gets wrong. Notebook `ml/notebooks/kaggle_logbert.ipynb`:
-  - Installs `logad` from the public GitHub repo with pip.
+  - Installs `logad` from the public GitHub repo (with uv, since task 2.7).
   - Reads the parsed sequences, which the user uploads as a **private Kaggle Dataset**.
   - Trains on the GPU.
   - Writes the ONNX model and `metrics.json` to the output.
   - A path-switch cell makes it run on Colab too.
 - [x] 2.5 `task ml:import-external` logs the downloaded Kaggle output into local MLflow.
 - [x] 2.6 Extend the benchmark table with training time, inference latency and model size.
-- [ ] 2.7 After the Kaggle run: an `import_logbert` DVC stage with the zip as its input, LogBERT in the evaluation (its one test measurement), the latency benchmark, the registry and the model card.
+- [x] 2.7 After the Kaggle run: an `import_logbert` DVC stage with the zip as its input, LogBERT in the evaluation (its one test measurement), the latency benchmark, the registry and the model card.
 - **User steps:**
   - Create a Kaggle account and verify a phone number (unlocks the GPU).
   - Upload the dataset.

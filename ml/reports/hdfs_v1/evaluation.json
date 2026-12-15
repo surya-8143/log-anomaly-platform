@@ -179,6 +179,62 @@
       }
     },
     {
+      "model": "logbert",
+      "title": "LogBERT-lite (transformer)",
+      "supervised": false,
+      "val_average_precision": 0.9658207907367559,
+      "test_average_precision": 0.8358511948717773,
+      "val": {
+        "threshold": 0.5,
+        "precision": 0.9784386617100371,
+        "recall": 0.987,
+        "f1": 0.9827006845052894,
+        "false_alert_rate": 0.0007836990595611285,
+        "tp": 3948,
+        "fp": 87,
+        "fn": 52,
+        "tn": 110925
+      },
+      "test": {
+        "threshold": 0.5,
+        "precision": 0.8688,
+        "recall": 0.9696428571428571,
+        "f1": 0.9164556962025316,
+        "false_alert_rate": 0.0021706137719267288,
+        "tp": 1629,
+        "fp": 246,
+        "fn": 51,
+        "tn": 113086
+      },
+      "test_f1_ci95": [
+        0.9077560915106117,
+        0.9254993305286234
+      ],
+      "default_rule": "a hidden template outside the top 2 guesses",
+      "default_val": {
+        "threshold": 0.5,
+        "precision": 0.9784386617100371,
+        "recall": 0.987,
+        "f1": 0.9827006845052894,
+        "false_alert_rate": 0.0007836990595611285,
+        "tp": 3948,
+        "fp": 87,
+        "fn": 52,
+        "tn": 110925
+      },
+      "default_test": {
+        "threshold": 0.5,
+        "precision": 0.8688,
+        "recall": 0.9696428571428571,
+        "f1": 0.9164556962025316,
+        "false_alert_rate": 0.0021706137719267288,
+        "tp": 1629,
+        "fp": 246,
+        "fn": 51,
+        "tn": 113086
+      }
+    },
+    {
       "model": "logreg_reference",
       "title": "Logistic regression (reference, uses labels)",
       "supervised": true,
@@ -242,8 +298,8 @@
       "fit_seconds": 1.34,
       "served_with": "ONNX Runtime",
       "size_bytes": 5070,
-      "session_p50_ms": 0.0457,
-      "session_p95_ms": 0.0736
+      "session_p50_ms": 0.0172,
+      "session_p95_ms": 0.0184
     },
     {
       "model": "iforest",
@@ -251,8 +307,8 @@
       "fit_seconds": 9.22,
       "served_with": "scikit-learn",
       "size_bytes": 3587229,
-      "session_p50_ms": 39.2,
-      "session_p95_ms": 51.1
+      "session_p50_ms": 20.2,
+      "session_p95_ms": 31.3
     },
     {
       "model": "deeplog",
@@ -260,8 +316,17 @@
       "fit_seconds": 98.33,
       "served_with": "ONNX Runtime",
       "size_bytes": 234029,
-      "session_p50_ms": 1.23,
-      "session_p95_ms": 2.28
+      "session_p50_ms": 0.493,
+      "session_p95_ms": 0.875
+    },
+    {
+      "model": "logbert",
+      "trained_on": "GPU (Tesla T4)",
+      "fit_seconds": 102.64,
+      "served_with": "ONNX Runtime",
+      "size_bytes": 2437669,
+      "session_p50_ms": 9.67,
+      "session_p95_ms": 14.7
     },
     {
       "model": "logreg_reference",
@@ -269,8 +334,8 @@
       "fit_seconds": 4.64,
       "served_with": "scikit-learn",
       "size_bytes": 2598,
-      "session_p50_ms": 1.07,
-      "session_p95_ms": 1.84
+      "session_p50_ms": 0.495,
+      "session_p95_ms": 1.33
     }
   ]
 }

@@ -446,7 +446,8 @@ def render_benchmark(
         "Each model's alert threshold was chosen on the validation split (best F1), then "
         "applied once to the test split. No choice was made by looking at the test split. "
         "Protocol: [ADR 0005](../adr/0005-evaluation-protocol.md). Models and training: "
-        "[hdfs-baselines.md](hdfs-baselines.md) and [hdfs-deeplog.md](hdfs-deeplog.md).",
+        "[hdfs-baselines.md](hdfs-baselines.md), [hdfs-deeplog.md](hdfs-deeplog.md) and "
+        "[hdfs-logbert.md](hdfs-logbert.md).",
         "",
         "| Split | Sessions | Anomalies | Share |",
         "| --- | ---: | ---: | ---: |",

@@ -180,6 +180,14 @@ stages:
       hash: md5
       md5: c1fee3289528b1cac0e3f2cb4f24d5e1
       size: 535
+    - path: data/models/hdfs_v1_logbert/import.json
+      hash: md5
+      md5: eec0e92c47b1806e43ef221dacdce69d
+      size: 598
+    - path: data/models/hdfs_v1_logbert/train_summary.json
+      hash: md5
+      md5: 30f4dc4f5eb6942f0dc2943a7ca4c3cb
+      size: 733
     - path: data/processed/hdfs_v1/scores.parquet
       hash: md5
       md5: 7d91760ab1128ff8630037ca125cba4c
@@ -188,22 +196,26 @@ stages:
       hash: md5
       md5: b44b9f7130d1e6c2a55a44fdf89415ef
       size: 2678499
+    - path: data/processed/hdfs_v1/scores_logbert.parquet
+      hash: md5
+      md5: d4a53cfcd700ebcb360b59d621a095d2
+      size: 2605375
     - path: reports/hdfs_v1/latency.json
       hash: md5
-      md5: a004baa3700783b84e2d2d90ee9394be
-      size: 3603
+      md5: 396cee7b41c0a54adc71e8398051d634
+      size: 4115
     - path: src/logad/evaluate.py
       hash: md5
-      md5: eb1e3151fefcf710cb9a5c382d44f5b4
-      size: 21427
+      md5: 4ec9d13ac3fb7a36023662226e6485d9
+      size: 21474
     - path: src/logad/files.py
       hash: md5
       md5: 59be5a90cefc936f03cd191137a24602
       size: 696
     - path: src/logad/plots.py
       hash: md5
-      md5: d6dac2755d653b1f8ccc1a06a9dca40a
-      size: 6406
+      md5: ec441c8df89178f405daf96bb69f03ab
+      size: 7033
     - path: src/logad/tracking.py
       hash: md5
       md5: 55f86a645187910d126ffac7e01f2d1b
@@ -211,24 +223,24 @@ stages:
     outs:
     - path: ../docs/results/hdfs-benchmark.md
       hash: md5
-      md5: bbeef4bcbab44434ede50331281125df
-      size: 4108
+      md5: 8b99c098dbb914774d16fe79ff8f51da
+      size: 4591
     - path: ../docs/results/img/hdfs-pr-curves-dark.png
       hash: md5
-      md5: 60864d845fe766e46ebe1de60ab1288e
-      size: 71118
+      md5: 4dd146ccd29ecb22eecd29e9805b43b7
+      size: 77941
     - path: ../docs/results/img/hdfs-pr-curves.png
       hash: md5
-      md5: 75f05298f3ef042652853809f2f635c2
-      size: 72616
+      md5: 56d1a33fc78fe62f8067b45224960d66
+      size: 79251
     - path: reports/hdfs_v1/evaluation.json
       hash: md5
-      md5: 753e199594fa322ea6b7e69aad0295cf
-      size: 7200
+      md5: bd5a76939d14b983971d50b158017a05
+      size: 8938
     - path: reports/hdfs_v1/metrics.json
       hash: md5
-      md5: 647ef63c90975a1c8077d2d2bf770439
-      size: 1074
+      md5: 732c75a9844efbe34eb7a8821458d8ff
+      size: 1343
   train_deep:
     cmd: uv run logad train-deep --params params.yaml
     deps:
@@ -324,3 +336,44 @@ stages:
       hash: md5
       md5: c23ffabae36288e5883beeb905299cd9
       size: 503
+  import_logbert:
+    cmd: uv run logad import-external --no-track
+    deps:
+    - path: data/kaggle/logbert_output.zip
+      hash: md5
+      md5: 079346426117864c3668903d4b562083
+      size: 7050006
+    - path: data/processed/hdfs_v1/sessions.parquet
+      hash: md5
+      md5: 8b0903a2b892b77a4bde8bc3e2d0b182
+      size: 10934662
+    - path: src/logad/external.py
+      hash: md5
+      md5: 8d35a80f10ab84a5764ba72fbbf7d3f2
+      size: 11178
+    - path: src/logad/files.py
+      hash: md5
+      md5: 59be5a90cefc936f03cd191137a24602
+      size: 696
+    - path: src/logad/runtime.py
+      hash: md5
+      md5: 9c20f87f78dba8e6e0efb0e2b302d2ee
+      size: 7136
+    - path: src/logad/schemas.py
+      hash: md5
+      md5: 78bba25af0f40cb038f1598fcbeef337
+      size: 4687
+    - path: src/logad/sequences.py
+      hash: md5
+      md5: 52e3803a6da88b4304fbbaad627758ab
+      size: 10891
+    outs:
+    - path: data/models/hdfs_v1_logbert
+      hash: md5
+      md5: 6abd7604ae574c55921ae6171494554a.dir
+      size: 7458053
+      nfiles: 7
+    - path: data/processed/hdfs_v1/scores_logbert.parquet
+      hash: md5
+      md5: d4a53cfcd700ebcb360b59d621a095d2
+      size: 2605375
