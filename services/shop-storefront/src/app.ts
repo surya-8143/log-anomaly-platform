@@ -220,7 +220,12 @@ export function buildApp(options: AppOptions): FastifyInstance {
         if (!(error instanceof OrdersError)) {
           throw error;
         }
-        // The cart is kept, so the customer can try again.
+        // The cart is kept in both cases, so the customer can try again.
+        if (error.reason === "payment_declined") {
+          // The customer's card, not the shop, said no: a warning, and 402 for the customer.
+          request.log.warn({ cart_id: cartId, duration_ms: since(started) }, "payment declined");
+          return reply.code(402).send(problem("payment_declined", "the payment was declined"));
+        }
         request.log.error(
           {
             cart_id: cartId,

@@ -1,0 +1,8 @@
+[
+  {
+    "name": "orders-db",
+    "listen": "0.0.0.0:5433",
+    "upstream": "orders-db:5432",
+    "enabled": true
+  }
+]

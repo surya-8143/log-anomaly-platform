@@ -25,8 +25,10 @@ export interface OrderCreated {
 }
 
 /** timeout: no answer in time; unreachable: no connection; error_status: a non-2xx answer;
- * bad_response: a 2xx answer without an order ID and status. */
-export type OrdersFailure = "timeout" | "unreachable" | "error_status" | "bad_response";
+ * bad_response: a 2xx answer without an order ID and status; payment_declined: orders
+ * answered 402, the customer's card was declined (not a failure of the shop). */
+export type OrdersFailure =
+  "timeout" | "unreachable" | "error_status" | "bad_response" | "payment_declined";
 
 export class OrdersError extends Error {
   readonly reason: OrdersFailure;
@@ -59,6 +61,10 @@ export function httpOrdersClient(baseUrl: string, timeoutMs: number): OrdersClie
         });
       } catch (error) {
         throw failure(error, timeoutMs);
+      }
+      if (response.status === 402) {
+        await response.body?.cancel();
+        throw new OrdersError("payment_declined", "orders answered 402: payment declined", 402);
       }
       if (!response.ok) {
         await response.body?.cancel(); // free the connection; the body is not needed

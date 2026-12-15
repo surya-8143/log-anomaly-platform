@@ -1,0 +1,25 @@
+[project]
+name = "shop-orders"
+version = "0.1.0"
+description = "Demo shop order service (the system the platform monitors): stores orders in Postgres and calls payments."
+requires-python = ">=3.12"
+dependencies = [
+    "alembic>=1.20.1", # database migrations
+    "fastapi>=0.168.0",
+    "httpx>=0.29.0", # calls shop-payments
+    "psycopg[binary]>=3.3.10", # Postgres driver
+    "py-common",
+    "pydantic-settings>=2.16.4",
+    "sqlalchemy[asyncio]>=2.1.10",
+    "uvicorn>=0.56.0",
+]
+
+[project.scripts]
+shop-orders = "shop_orders.cli:main"
+
+[tool.uv.sources]
+py-common = { workspace = true }
+
+[build-system]
+requires = ["uv_build>=0.13.14,<0.14"]
+build-backend = "uv_build"

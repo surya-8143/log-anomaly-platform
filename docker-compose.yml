@@ -3,7 +3,7 @@
 # Services are added phase by phase. Heavier parts go behind profiles, so the
 # default stack stays under ~6 GB of RAM (Docker is capped at 8 GB in .wslconfig):
 #   ml        MLflow tracking server (Phase 1)   task up PROFILES=ml
-#   shop      demo shop, Postgres, Toxiproxy, k6 traffic (Phase 3)
+#   shop      demo shop, Postgres, Toxiproxy, k6 traffic (Phase 3)   task up PROFILES=shop
 #   pipeline  Redpanda, OpenTelemetry Collector, log-ingestor (Phase 4)
 #
 # Settings come from .env (made from .env.example by `task setup`).
@@ -71,6 +71,49 @@ services:
     mem_limit: 1g
     restart: unless-stopped
 
+  # ------------------------------------------------------------------ shop profile
+  # shop-orders' database (task 3.2). No published port: it is reached only through
+  # toxiproxy, so faults can be put between the service and its data (ADR 0015).
+  orders-db:
+    image: postgres:17-alpine
+    profiles: [shop]
+    environment:
+      POSTGRES_USER: orders
+      POSTGRES_PASSWORD: ${ORDERS_DB_PASSWORD:-orders-local}
+      POSTGRES_DB: orders
+    volumes:
+      - orders-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U orders -d orders"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    mem_limit: 256m
+    restart: unless-stopped
+
+  # A TCP proxy in front of orders-db. It passes everything through until told, on its
+  # API, to add latency or cut the connection: how database faults are injected.
+  toxiproxy:
+    image: ghcr.io/shopify/toxiproxy:2.13.0
+    profiles: [shop]
+    command: ["-host=0.0.0.0", "-config=/config/toxiproxy.json"]
+    volumes:
+      - ./deploy/toxiproxy/toxiproxy.json:/config/toxiproxy.json:ro
+    depends_on:
+      orders-db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:5433:5433" # orders-db, through the proxy (this machine only)
+      - "127.0.0.1:8474:8474" # the API that adds and removes faults
+    healthcheck:
+      test: ["CMD", "/toxiproxy-cli", "list"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    mem_limit: 64m
+    restart: unless-stopped
+
 volumes:
   mlflow-db:
   mlflow-artifacts:
+  orders-db:

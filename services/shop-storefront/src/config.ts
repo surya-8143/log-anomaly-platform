@@ -24,8 +24,8 @@ type Env = Readonly<Record<string, string | undefined>>;
 export function loadConfig(env: Env = process.env): Config {
   return {
     host: env["HOST"] ?? "0.0.0.0",
-    port: integer(env, "PORT", 3000, 0, 65_535),
-    ordersUrl: baseUrl(env, "ORDERS_URL", "http://127.0.0.1:8001"),
+    port: integer(env, "PORT", 8100, 0, 65_535),
+    ordersUrl: baseUrl(env, "ORDERS_URL", "http://127.0.0.1:8101"),
     ordersTimeoutMs: integer(env, "ORDERS_TIMEOUT_MS", 2_000, 1, 60_000),
     logLevel: logLevel(env, "LOG_LEVEL", "info"),
     maxCarts: integer(env, "MAX_CARTS", 10_000, 1, 1_000_000),
@@ -50,7 +50,7 @@ function baseUrl(env: Env, name: string, fallback: string): string {
   try {
     url = new URL(raw);
   } catch {
-    throw new Error(`${name} must be a URL such as http://shop-orders:8001, got "${raw}"`);
+    throw new Error(`${name} must be a URL such as http://shop-orders:8101, got "${raw}"`);
   }
   if (url.protocol !== "http:" && url.protocol !== "https:") {
     throw new Error(`${name} must use http or https, got "${raw}"`);

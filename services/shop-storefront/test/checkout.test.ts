@@ -82,6 +82,26 @@ describe("checkout", () => {
 
     expect(orders.received).toEqual([]);
   });
+
+  it("answers 402 when the payment is declined, and keeps the cart", async () => {
+    orders = await fakeOrders((_body, response) =>
+      json(response, 402, { error: "payment_declined", message: "the payment was declined" }),
+    );
+    const s = await start(orders.url);
+    const cartId = await fullCart(s);
+
+    const response = await s.http.post("/checkout").send({ cart_id: cartId }).expect(402);
+
+    expect(response.body).toEqual({
+      error: "payment_declined",
+      message: "the payment was declined",
+    });
+    await s.http.get(`/cart/${cartId}`).expect(200); // kept, to try again
+    const declined = await logLine(s.lines, { msg: "payment declined" });
+    expect(declined).toMatchObject({ level: "warn", cart_id: cartId });
+    const completed = await logLine(s.lines, { msg: "request completed", status_code: 402 });
+    expect(completed["level"]).toBe("info"); // not the shop's failure
+  });
 });
 
 describe("checkout when shop-orders fails", () => {
