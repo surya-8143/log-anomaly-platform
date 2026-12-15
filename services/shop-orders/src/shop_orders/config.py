@@ -12,7 +12,8 @@ from py_common.logs import LogLevel
 SERVICE = "shop-orders"
 
 # The laptop's database: Compose's orders-db, reached through Toxiproxy on port 5433
-# (`task up PROFILES=shop`). Containers set DATABASE_URL to their own address.
+# (`docker compose up -d --wait orders-db toxiproxy`). In Compose, shop-orders sets
+# DATABASE_URL to toxiproxy:5433 (ADR 0020).
 DEFAULT_DATABASE_URL = "postgresql+psycopg://orders:orders-local@127.0.0.1:5433/orders"
 
 

@@ -1,6 +1,6 @@
 # Runs on every pull request and on pushes to main.
-# Jobs: lint (ruff, mypy, ESLint, tsc, Prettier, golangci-lint), test (pytest, Vitest, go test) and
-# test-py313 (the ml tests on Kaggle's Python).
+# Jobs: lint (ruff, mypy, ESLint, tsc, Prettier, golangci-lint), test (pytest, Vitest, go test),
+# test-py313 (the ml tests on Kaggle's Python) and images (the shop's Dockerfiles build).
 # Phase 9 adds path filters, coverage and image builds.
 name: ci
 
@@ -125,3 +125,15 @@ jobs:
         run: uv run --no-sync pytest ml
         env:
           HYPOTHESIS_PROFILE: ci
+
+  # The shop's three images (ADR 0020) must keep building: a Dockerfile is code too.
+  # Nothing is pushed; Phase 9 adds publishing, signing and multi-arch builds.
+  images:
+    name: images (shop)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build the shop's images
+        run: docker compose --profile shop build shop-payments shop-orders shop-storefront
