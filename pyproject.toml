@@ -76,7 +76,9 @@ known-first-party = [
     "log_templates",
     "py_common",
     "shop_orders",
+    "log_ingestor",
     "orders_testing",
+    "ingestor_testing",
     "deploy_testing",
 ]
 
@@ -106,7 +108,7 @@ ignore_missing_imports = true
 addopts = ["--import-mode=importlib", "-ra", "--strict-markers", "--strict-config"]
 testpaths = ["libs", "services", "ml", "deploy"]
 # Test helper modules imported by name (importlib mode puts no test folder on the path).
-pythonpath = ["services/shop-orders/tests", "deploy/tests"]
+pythonpath = ["services/shop-orders/tests", "services/log-ingestor/tests", "deploy/tests"]
 
 # ---------------------------------------------------------------- coverage (task shop:cover)
 [tool.coverage.run]

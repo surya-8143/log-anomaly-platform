@@ -66,12 +66,14 @@ Demo shop (Phase 3) on ports 8100-8102 (3000 and 8001 are taken by other project
 | `task shop:traffic-smoke` | Every shopping journey 10 times, fast; fails if the shop misbehaves                                                        |
 | `task shop:cover`         | The shop's tests with coverage: a summary per service, HTML in each `services/shop-*/coverage/` (ADR 0022)                 |
 
-Log pipeline (Phase 4), Compose profile `pipeline` (ADR 0023). Kafka is `redpanda:9092` for containers and `127.0.0.1:19092` for programs on the laptop; Redpanda Console is on http://127.0.0.1:8085 (8080 is taken).
+Log pipeline (Phase 4), Compose profile `pipeline` (ADR 0023). Kafka is `redpanda:9092` for containers and `127.0.0.1:19092` for programs on the laptop; Redpanda Console is on http://127.0.0.1:8085 (8080 is taken). platform-db (Postgres) is on `127.0.0.1:5434`, log-ingestor's metrics on http://127.0.0.1:8110/metrics.
 
-| Command                     | What it does                                                                                             |
-| --------------------------- | -------------------------------------------------------------------------------------------------------- |
-| `task up PROFILES=pipeline` | Redpanda, the init job that creates or updates the topics, Redpanda Console, the OpenTelemetry Collector |
-| `task pipeline:topics`      | List the topics and their partitions                                                                     |
+| Command                     | What it does                                                                                                                           |
+| --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `task up PROFILES=pipeline` | Redpanda, the init job that creates or updates the topics, Redpanda Console, the OpenTelemetry Collector, platform-db and log-ingestor |
+| `task pipeline:topics`      | List the topics and their partitions                                                                                                   |
+| `task pipeline:ingestor`    | Migrate platform-db, then run log-ingestor on the laptop (stop its container first: `docker compose stop log-ingestor`)                |
+| `task pipeline:psql`        | A SQL prompt in platform-db (`log_events`, `log_templates`, `parser_state`)                                                            |
 
 ML (`logad`, run from the repo root). `task ml:repro` runs the whole pipeline (`ml/dvc.yaml`, settings in `ml/params.yaml`); the single steps below are for debugging. With `task up PROFILES=ml` running, evaluations are logged to MLflow at http://127.0.0.1:5000.
 
@@ -127,6 +129,7 @@ ML (`logad`, run from the repo root). `task ml:repro` runs the whole pipeline (`
 - Shop traffic (ADR 0019): k6 journeys (browse, abandon a cart, buy, mistakes) start at a rate that follows a day squeezed into 60 minutes. k6 sends no `traceparent`: one request is one trace. Settings are `TRAFFIC_*` variables; the container `shop-traffic` is part of the Compose profile `shop`.
 - Shop images and Compose (ADR 0020): one small image per service, built from the repo root (`services/*/Dockerfile`, root `.dockerignore`), not running as root; health checks on `/healthz`; memory limits; `restart: unless-stopped`, so a crash or an out-of-memory kill ends in a restart. CI builds the three images.
 - Log collection (ADR 0024): the OpenTelemetry Collector reads Docker's log files and keeps only lines whose Compose project label is `log-anomaly-platform`, so a new shop service needs `logging: *shop-logs` in Compose. Records in `logs.raw` are OTLP JSON: body = `msg`, severity = `level`, resource `service.name`, the other fields as attributes (JSON numbers become floats). After editing `deploy/otel-collector/config.yaml`, run `docker compose restart otel-collector`.
+- log-ingestor (ADR 0026): `logs.raw` → templates (`libs/log-templates`) → platform-db and `logs.parsed`. A line's `event_id` is a hash of its content: Postgres stores it once, and readers of `logs.parsed` (at least once) drop repeats by `event_id`. `log_events` has one partition per UTC day. On any database or Kafka error it exits (crash-only) and Compose restarts it. Its tests (Postgres via Testcontainers) are in `services/log-ingestor/tests/`, helpers in `ingestor_testing.py`.
 - Topics (ADR 0023): made only by `deploy/redpanda/create-topics.sh` (automatic creation is off), which also sets their retention; a new topic or setting goes there and into `deploy/tests/test_redpanda_topics.py`.
 - shop-orders' design (order flow, deadlines, database faults) is in ADR 0015. shop-payments' simulation (declines, processing time) is in ADR 0016.
 - At the end of a phase, tick its checkboxes in `docs/PLAN.md`.

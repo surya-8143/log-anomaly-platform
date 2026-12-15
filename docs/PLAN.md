@@ -240,9 +240,9 @@ log-anomaly-platform/
 - [x] 4.2 OpenTelemetry Collector (contrib build):
   - The filelog receiver reads Docker's container log files in Compose, and `/var/log/pods` in Kubernetes (same pipeline config).
   - It parses JSON, batches, and sends to `logs.raw` with the Kafka exporter.
-- [ ] 4.3 `log-ingestor`:
+- [x] 4.3 `log-ingestor` (ADR 0026):
   - Consumes `logs.raw` and normalizes records to the contract.
-  - Parses with Drain3 online, **reusing `logad.parsing`**; parser state is persisted.
+  - Parses with Drain3 online, **reusing the HDFS parser** (moved from `logad.parsing` to `libs/log-templates`, ADR 0025); parser state is persisted.
   - Batch-inserts into Postgres (idempotent via an event-ID hash) and produces to `logs.parsed`.
   - Metrics: logs/sec, parse latency, consumer lag, new templates.
 - [ ] 4.4 `contracts/*.schema.json` is the source of truth. Pydantic and TypeScript types are generated from it, with contract tests on both the producer and consumer side.
