@@ -97,7 +97,7 @@ ignore_missing_imports = true
 [tool.pytest.ini_options]
 # importlib mode lets two packages both have tests/test_config.py.
 addopts = ["--import-mode=importlib", "-ra", "--strict-markers", "--strict-config"]
-testpaths = ["libs", "services", "ml"]
+testpaths = ["libs", "services", "ml", "deploy"]
 # Test helper modules imported by name (importlib mode puts no test folder on the path).
 pythonpath = ["services/shop-orders/tests"]
 

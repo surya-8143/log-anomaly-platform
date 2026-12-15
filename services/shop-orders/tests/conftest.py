@@ -8,7 +8,7 @@ from orders_testing import Database, database_containers
 
 
 @pytest.fixture(scope="session")
-def database_once() -> Iterator[Database]:
+def database_once(docker: None) -> Iterator[Database]:
     """Postgres and Toxiproxy, started once for the whole test run (a few seconds)."""
     with database_containers() as database:
         yield database

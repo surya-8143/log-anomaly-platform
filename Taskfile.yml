@@ -60,6 +60,8 @@ tasks:
       - uv run ruff format --check .
       - for: { var: PY_PROJECTS }
         cmd: uv run mypy "{{.ITEM | toSlash}}"
+      # Python outside the projects: the shared test fixtures and deploy/'s tests.
+      - uv run mypy conftest.py deploy/
 
   lint:js:
     desc: "JS/TS: ESLint, the TypeScript type check, and Prettier for JS, TS, JSON, YAML and Markdown"
@@ -156,6 +158,12 @@ tasks:
       K6_NO_USAGE_REPORT: "true"
     cmds:
       - k6 run --quiet {{.CLI_ARGS}} src/smoke.ts
+
+  # ---------------------------------------------------------------- Log pipeline
+  pipeline:topics:
+    desc: "The pipeline's topics and their partitions (needs `task up PROFILES=pipeline`; details on http://127.0.0.1:8085)"
+    cmds:
+      - docker compose exec redpanda rpk topic list
 
   # ---------------------------------------------------------------- ML (logad)
   ml:download:

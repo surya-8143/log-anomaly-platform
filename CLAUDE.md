@@ -66,6 +66,13 @@ Demo shop (Phase 3) on ports 8100-8102 (3000 and 8001 are taken by other project
 | `task shop:traffic-smoke` | Every shopping journey 10 times, fast; fails if the shop misbehaves                                                        |
 | `task shop:cover`         | The shop's tests with coverage: a summary per service, HTML in each `services/shop-*/coverage/` (ADR 0022)                 |
 
+Log pipeline (Phase 4), Compose profile `pipeline` (ADR 0023). Kafka is `redpanda:9092` for containers and `127.0.0.1:19092` for programs on the laptop; Redpanda Console is on http://127.0.0.1:8085 (8080 is taken).
+
+| Command                     | What it does                                                                |
+| --------------------------- | --------------------------------------------------------------------------- |
+| `task up PROFILES=pipeline` | Redpanda, the init job that creates or updates the topics, Redpanda Console |
+| `task pipeline:topics`      | List the topics and their partitions                                        |
+
 ML (`logad`, run from the repo root). `task ml:repro` runs the whole pipeline (`ml/dvc.yaml`, settings in `ml/params.yaml`); the single steps below are for debugging. With `task up PROFILES=ml` running, evaluations are logged to MLflow at http://127.0.0.1:5000.
 
 | Command                   | What it does                                                            |
@@ -99,12 +106,12 @@ ML (`logad`, run from the repo root). `task ml:repro` runs the whole pipeline (`
 | `loadtest/`       | k6 scripts in TypeScript (run by k6, not Node): the shop's traffic          |
 | `ml/`             | `logad` package: parsing, sessionizing, features, models, evaluation, ONNX  |
 | `contracts/`      | JSON Schemas and `openapi.json`: the source of truth for message/API shapes |
-| `deploy/`         | Helm charts, k3d, Argo CD, Terraform                                        |
+| `deploy/`         | Configs mounted into Compose containers (and their tests); later Helm, k3d  |
 | `docs/`           | Plan, ADRs, results, runbooks                                               |
 
 ## Tooling
 
-- **Python 3.12** via a **uv workspace** (root `pyproject.toml`). Members: `libs/*`, `services/*` (Python ones), `ml`. ruff, mypy (strict) and pytest are configured in the root `pyproject.toml`. Python services log with `py_common.logs` (structlog). Database tests use Testcontainers: they need Docker running and are skipped without it (but fail in CI).
+- **Python 3.12** via a **uv workspace** (root `pyproject.toml`). Members: `libs/*`, `services/*` (Python ones), `ml`. ruff, mypy (strict) and pytest are configured in the root `pyproject.toml`. Python services log with `py_common.logs` (structlog). Tests with Testcontainers ask for the `docker` fixture (root `conftest.py`, which also pins the Ryuk image): they need Docker running and are skipped without it (but fail in CI).
 - **Node 24.16 or newer** (24.24.0 on the laptop) via **npm workspaces** (root `package.json`); Node 24.15 crashes at random on Windows (ADR 0021). ESLint flat config in `eslint.config.js`, Prettier in `.prettierrc.json`. Version in `.nvmrc`. Node runs TypeScript files directly by dropping the types (no enums, namespaces or parameter properties: `erasableSyntaxOnly`); `tsc` checks types in `task lint` and builds `dist/` for images. Tests use Vitest.
 - **Go** via `go.work`; each Go service is its own module. golangci-lint v2 config in `.golangci.yml`.
 - **pre-commit** runs ruff, Prettier, gitleaks and basic file checks on every commit.
@@ -118,5 +125,6 @@ ML (`logad`, run from the repo root). `task ml:repro` runs the whole pipeline (`
 - Fault hooks (ADR 0018): with `FAULT_TOKEN` set in `.env`, each shop service has `GET/PUT/DELETE /admin/faults` (error rate, latency, memory leak) and `POST /admin/crash`, behind `Authorization: Bearer <token>`. Admin requests are not logged, traced or counted (the detector must see only symptoms); faults hit the shop's routes, not the probes or `/metrics`. Empty token: the routes do not exist.
 - Shop traffic (ADR 0019): k6 journeys (browse, abandon a cart, buy, mistakes) start at a rate that follows a day squeezed into 60 minutes. k6 sends no `traceparent`: one request is one trace. Settings are `TRAFFIC_*` variables; the container `shop-traffic` is part of the Compose profile `shop`.
 - Shop images and Compose (ADR 0020): one small image per service, built from the repo root (`services/*/Dockerfile`, root `.dockerignore`), not running as root; health checks on `/healthz`; memory limits; `restart: unless-stopped`, so a crash or an out-of-memory kill ends in a restart. CI builds the three images.
+- Topics (ADR 0023): made only by `deploy/redpanda/create-topics.sh` (automatic creation is off), which also sets their retention; a new topic or setting goes there and into `deploy/tests/test_redpanda_topics.py`.
 - shop-orders' design (order flow, deadlines, database faults) is in ADR 0015. shop-payments' simulation (declines, processing time) is in ADR 0016.
 - At the end of a phase, tick its checkboxes in `docs/PLAN.md`.

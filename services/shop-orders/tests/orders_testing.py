@@ -8,7 +8,6 @@ import contextlib
 import inspect
 import io
 import json
-import os
 import threading
 import time
 from collections.abc import Awaitable, Callable, Iterator
@@ -16,13 +15,10 @@ from dataclasses import dataclass, field
 from typing import Any
 
 import httpx
-import pytest
 from opentelemetry.sdk.trace import TracerProvider
 from sqlalchemy import create_engine, text
 from testcontainers.community.postgres import PostgresContainer
-from testcontainers.core.config import testcontainers_config
 from testcontainers.core.container import DockerContainer
-from testcontainers.core.docker_client import DockerClient
 from testcontainers.core.network import Network
 from testcontainers.core.wait_strategies import HttpWaitStrategy
 
@@ -34,9 +30,6 @@ from shop_orders.faults import Faults
 
 POSTGRES_IMAGE = "postgres:17-alpine"  # the same image as Compose's databases
 TOXIPROXY_IMAGE = "ghcr.io/shopify/toxiproxy:2.13.0"
-# The container that removes the test containers even when pytest is killed. The version
-# already on the laptop; testcontainers' default (0.8.1) would be another download.
-testcontainers_config.ryuk_image = "testcontainers/ryuk:0.14.0"
 
 PROXY = "orders-db"
 PROXY_PORT = 8666  # where Toxiproxy listens for the database, inside its container
@@ -97,20 +90,10 @@ class Database:
             engine.dispose()
 
 
-def require_docker() -> None:
-    """Skip without Docker on the laptop; fail in CI, where the tests must run."""
-    try:
-        DockerClient().client.ping()
-    except Exception as exc:
-        if os.environ.get("CI"):
-            pytest.fail(f"the database tests need Docker: {exc}")
-        pytest.skip("Docker is not running: start Docker Desktop to run the database tests")
-
-
 @contextlib.contextmanager
 def database_containers() -> Iterator[Database]:
-    """Postgres and Toxiproxy on one Docker network; the tables migrated."""
-    require_docker()
+    """Postgres and Toxiproxy on one Docker network; the tables migrated. Needs Docker (the
+    root conftest's `docker` fixture checks it)."""
     with Network() as network:
         postgres = (
             PostgresContainer(

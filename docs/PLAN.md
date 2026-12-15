@@ -236,7 +236,7 @@ log-anomaly-platform/
 
 ### Phase 4: Log pipeline
 
-- [ ] 4.1 Redpanda (dev mode, 1 GB memory) plus Redpanda Console, in the Compose `pipeline` profile. An init job creates the topics `logs.raw`, `logs.parsed`, `anomalies` and `events.live` with retention.
+- [x] 4.1 Redpanda (dev mode, 1 GB memory) plus Redpanda Console, in the Compose `pipeline` profile. An init job creates the topics `logs.raw`, `logs.parsed`, `anomalies` and `events.live` with retention.
 - [ ] 4.2 OpenTelemetry Collector (contrib build):
   - The filelog receiver reads Docker's container log files in Compose, and `/var/log/pods` in Kubernetes (same pipeline config).
   - It parses JSON, batches, and sends to `logs.raw` with the Kafka exporter.
