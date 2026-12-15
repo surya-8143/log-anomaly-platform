@@ -3,8 +3,8 @@
 # Services are added phase by phase. Heavier parts go behind profiles, so the
 # default stack stays under ~6 GB of RAM (Docker is capped at 8 GB in .wslconfig):
 #   ml        MLflow tracking server (Phase 1)   task up PROFILES=ml
-#   shop      demo shop, Postgres, Toxiproxy (Phase 3)   task up PROFILES=shop
-#   traffic   simulated shoppers, k6 (task 3.6)   task up PROFILES=traffic
+#   shop      demo shop with Postgres, Toxiproxy and k6 traffic (Phase 3, ADR 0020)
+#             task up PROFILES=shop
 #   pipeline  Redpanda, OpenTelemetry Collector, log-ingestor (Phase 4)
 #
 # Settings come from .env (made from .env.example by `task setup`).
@@ -114,18 +114,118 @@ services:
     mem_limit: 64m
     restart: unless-stopped
 
-  # --------------------------------------------------------------- traffic profile
-  # Simulated shoppers (ADR 0019): k6 runs loadtest/src/traffic.ts against the storefront.
-  # Until task 3.7 puts the shop in Compose, it reaches the storefront running on this
-  # machine (task shop:storefront) through host.docker.internal. Settings: TRAFFIC_* in
-  # .env (loadtest/src/settings.ts).
+  # Creates or updates shop-orders' tables (Alembic), then exits. shop-orders starts only
+  # after it succeeded: the same order as a Kubernetes Job would give (ADR 0020).
+  orders-migrate:
+    build:
+      context: .
+      dockerfile: services/shop-orders/Dockerfile
+    image: log-anomaly-platform/shop-orders:local
+    profiles: [shop]
+    command: ["shop-orders", "migrate"]
+    environment:
+      DATABASE_URL: postgresql+psycopg://orders:${ORDERS_DB_PASSWORD:-orders-local}@toxiproxy:5433/orders
+    depends_on:
+      toxiproxy:
+        condition: service_healthy
+    mem_limit: 256m
+    restart: "no"
+
+  # The three services (ADR 0014 to 0016). Their ports are published on this machine
+  # only, for curl and k6; stop `task shop:*` first, which uses the same ports. Each one
+  # restarts when it crashes or is killed for using too much memory: both are faults the
+  # detector must see (ADR 0018).
+  shop-payments:
+    build:
+      context: .
+      dockerfile: services/shop-payments/Dockerfile
+    image: log-anomaly-platform/shop-payments:local
+    profiles: [shop]
+    environment:
+      LOG_LEVEL: ${SHOP_LOG_LEVEL:-info}
+      FAULT_TOKEN: ${FAULT_TOKEN:-}
+    ports:
+      - "127.0.0.1:8102:8102"
+    healthcheck:
+      test: ["CMD", "/shop-payments", "healthcheck"] # the image has no curl or wget
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
+      start_interval: 1s
+    mem_limit: 64m
+    restart: unless-stopped
+
+  shop-orders:
+    build:
+      context: .
+      dockerfile: services/shop-orders/Dockerfile
+    image: log-anomaly-platform/shop-orders:local
+    profiles: [shop]
+    environment:
+      DATABASE_URL: postgresql+psycopg://orders:${ORDERS_DB_PASSWORD:-orders-local}@toxiproxy:5433/orders
+      PAYMENTS_URL: http://shop-payments:8102
+      LOG_LEVEL: ${SHOP_LOG_LEVEL:-info}
+      FAULT_TOKEN: ${FAULT_TOKEN:-}
+    ports:
+      - "127.0.0.1:8101:8101"
+    depends_on:
+      orders-migrate:
+        condition: service_completed_successfully
+      shop-payments:
+        condition: service_started
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request; urllib.request.urlopen('http://127.0.0.1:8101/healthz', timeout=2)
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 20s
+      start_interval: 1s
+    mem_limit: 256m
+    restart: unless-stopped
+
+  shop-storefront:
+    build:
+      context: .
+      dockerfile: services/shop-storefront/Dockerfile
+    image: log-anomaly-platform/shop-storefront:local
+    profiles: [shop]
+    environment:
+      ORDERS_URL: http://shop-orders:8101
+      LOG_LEVEL: ${SHOP_LOG_LEVEL:-info}
+      FAULT_TOKEN: ${FAULT_TOKEN:-}
+    ports:
+      - "127.0.0.1:8100:8100"
+    depends_on:
+      shop-orders:
+        condition: service_started
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:8100/healthz').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
+      start_interval: 1s
+    mem_limit: 192m
+    restart: unless-stopped
+
+  # Simulated shoppers (ADR 0019): k6 runs loadtest/src/traffic.ts against the storefront,
+  # once all three services are healthy. Settings: TRAFFIC_* in .env.
   shop-traffic:
     image: grafana/k6:2.4.0
-    profiles: [traffic]
+    profiles: [shop]
     command: ["run", "--quiet", "/scripts/src/traffic.ts"]
     environment:
       K6_NO_USAGE_REPORT: "true" # no usage statistics sent to Grafana Labs
-      TRAFFIC_BASE_URL: ${TRAFFIC_BASE_URL:-http://host.docker.internal:8100}
+      TRAFFIC_BASE_URL: http://shop-storefront:8100
       TRAFFIC_DAY_MINUTES: ${TRAFFIC_DAY_MINUTES:-}
       TRAFFIC_RUN_MINUTES: ${TRAFFIC_RUN_MINUTES:-}
       TRAFFIC_PEAK_PER_MINUTE: ${TRAFFIC_PEAK_PER_MINUTE:-}
@@ -133,6 +233,13 @@ services:
       TRAFFIC_SEED: ${TRAFFIC_SEED:-}
     volumes:
       - ./loadtest/src:/scripts/src:ro
+    depends_on:
+      shop-storefront:
+        condition: service_healthy
+      shop-orders:
+        condition: service_healthy
+      shop-payments:
+        condition: service_healthy
     mem_limit: 256m
     # When a run ends (24 h by default), the next one starts.
     restart: unless-stopped

@@ -1,0 +1,29 @@
+# The shop's images are built from the repo root (ADR 0020), so this file decides what
+# Docker reads. Everything is left out except what the Dockerfiles copy: the repo holds
+# gigabytes the images never need (ml/data, .cache, node_modules, .venv).
+*
+
+# The lockfiles and workspace roots, so each image installs the locked versions.
+!package.json
+!package-lock.json
+!pyproject.toml
+!uv.lock
+
+# The npm and uv workspaces list these members; each must be present to read the lock.
+!loadtest/package.json
+!ml/pyproject.toml
+!ml/README.md
+
+# The code.
+!libs/
+!services/
+
+# Never: local installs, build outputs and caches inside the folders above.
+**/node_modules
+**/.venv
+**/dist
+**/__pycache__
+**/*.pyc
+**/.pytest_cache
+**/.mypy_cache
+**/.ruff_cache

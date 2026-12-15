@@ -103,7 +103,7 @@ tasks:
       - npm run dev
 
   shop:orders:
-    desc: Migrate the database, then run shop-orders on http://127.0.0.1:8101 (needs `task up PROFILES=shop`)
+    desc: Migrate the database, then run shop-orders on http://127.0.0.1:8101 (needs `docker compose up -d --wait orders-db toxiproxy`)
     env:
       HOST: 127.0.0.1
     cmds:
@@ -252,7 +252,8 @@ tasks:
     env:
       COMPOSE_PROFILES: "{{.PROFILES}}"
     cmds:
-      - docker compose up -d --wait
+      # --build: images of changed code are rebuilt (seconds, from Docker's cache).
+      - docker compose up -d --build --wait
 
   down:
     desc: Stop the local Docker stack (every profile)

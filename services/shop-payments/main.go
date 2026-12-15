@@ -4,6 +4,9 @@
 //
 // Settings come from environment variables: HOST, PORT, LOG_LEVEL, DECLINE_RATE,
 // MAX_AMOUNT_CENTS, PROCESSING_DELAY_MS, MAX_PAYMENTS and FAULT_TOKEN (see config.go).
+//
+// `shop-payments healthcheck` asks the running service's /healthz and exits 0 when it
+// answers: the container's health check (ADR 0020).
 package main
 
 import (
@@ -22,6 +25,9 @@ import (
 )
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "healthcheck" {
+		os.Exit(healthcheck(context.Background(), os.Getenv, os.Stderr))
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	code := run(ctx, os.Getenv, os.Stdout)
 	stop()
