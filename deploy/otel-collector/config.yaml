@@ -1,0 +1,132 @@
+# OpenTelemetry Collector (ADR 0024): reads the shop's log lines from Docker's log files,
+# turns each into an OpenTelemetry log record and sends them to Redpanda's logs.raw topic.
+#
+# Docker writes each container's output to /var/lib/docker/containers/<id>/<id>-json.log,
+# one JSON object per line: {"log": "<the line>", "stream": "stdout", "time": "...",
+# "attrs": {...}}. "attrs" holds the Compose labels that the shop's services ask Docker to
+# add (`logging` in docker-compose.yml); no other container has them.
+
+extensions:
+  # Where each file was read up to, so a restart neither sends lines again nor skips any;
+  # also the exporter's queue, so lines waiting for Redpanda survive a restart.
+  file_storage:
+    directory: /var/lib/otelcol/file_storage # a Docker volume
+    create_directory: true
+  # GET :13133/ answers 200 while the Collector runs (for Kubernetes' probes in Phase 10;
+  # the image has no shell, so Compose cannot run a check inside it).
+  health_check:
+    endpoint: 0.0.0.0:13133
+
+receivers:
+  file_log:
+    include: [/var/lib/docker/containers/*/*-json.log]
+    # Files already there at the first start are read from their end; files that appear
+    # later from their beginning. After that, file_storage says where to go on.
+    start_at: end
+    storage: file_storage
+    operators:
+      # Unwrap Docker's JSON: the line becomes the body, its time the timestamp, and
+      # "stream" the attribute log.iostream (stdout or stderr).
+      - type: container
+        format: docker
+        add_metadata_from_filepath: false
+      # Keep the shop's lines only: other projects' containers, and this Collector's own
+      # output (which it would otherwise read again in a loop), carry no shop label.
+      - type: filter
+        expr: 'attributes.attrs?.["com.docker.compose.project"] != "log-anomaly-platform"'
+      # Which service wrote the line, from Docker, so it is known even for a line that is
+      # not JSON (a crash's stack trace). Resource attributes describe the sender.
+      - type: move
+        from: attributes.attrs["com.docker.compose.service"]
+        to: resource["service.name"]
+      - type: remove
+        field: attributes.attrs
+      - type: remove
+        field: attributes["log.file.name"]
+      # The shop's own JSON (ADR 0014). A line that is not JSON keeps its text as the body.
+      - type: json_parser
+        if: 'body matches "^\\s*\\{"'
+        parse_from: body
+        parse_to: attributes
+        on_error: send_quiet
+      - type: severity_parser # debug, info, warn, error, fatal
+        if: "attributes.level != nil"
+        parse_from: attributes.level
+      - type: time_parser # when the service wrote the line, not when Docker saved it
+        if: "attributes.time != nil"
+        parse_from: attributes.time
+        layout_type: gotime
+        layout: "2006-01-02T15:04:05.999999999Z07:00"
+        on_error: send_quiet
+      - type: trace_parser
+        trace_id:
+          parse_from: attributes.trace_id
+        span_id:
+          parse_from: attributes.span_id
+      # The fixed text becomes the body; the values stay attributes (status_code, ...).
+      - type: move
+        if: "attributes.msg != nil"
+        from: attributes.msg
+        to: body
+      - type: regex_replace # a line that is not JSON still ends with its newline
+        field: body
+        regex: "\\s+$"
+        replace_with: ""
+      # Now in the record's own fields: drop the copies.
+      - type: remove
+        if: "attributes.level != nil"
+        field: attributes.level
+      - type: remove
+        if: "attributes.time != nil"
+        field: attributes.time
+      - type: remove
+        if: "attributes.service != nil"
+        field: attributes.service
+      - type: remove
+        if: "attributes.trace_id != nil"
+        field: attributes.trace_id
+      - type: remove
+        if: "attributes.span_id != nil"
+        field: attributes.span_id
+
+processors:
+  # Refuse new lines (the reader waits) rather than be killed for using too much memory.
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 200 # the container has 256 MB
+    spike_limit_mib: 50
+
+exporters:
+  kafka:
+    brokers: [redpanda:9092]
+    logs:
+      topic: logs.raw
+      # OpenTelemetry's JSON: readable in Redpanda Console and in Python without extra
+      # packages. One message holds a batch of one service's records.
+      encoding: otlp_json
+    # The message key comes from the resource (service.name): one service's lines go to
+    # one partition and stay in order.
+    partition_logs_by_resource_attributes: true
+    producer:
+      compression: zstd
+    sending_queue:
+      storage: file_storage
+      # One sender: with several, two batches of one service could arrive swapped.
+      num_consumers: 1
+      batch:
+        flush_timeout: 1s # a line waits at most this long for others to share its message
+        sizer: items
+        min_size: 100
+        # Redpanda takes messages up to 1 MB. 500 records with stack traces stay below.
+        max_size: 500
+
+service:
+  extensions: [file_storage, health_check]
+  pipelines:
+    logs:
+      receivers: [file_log]
+      processors: [memory_limiter]
+      exporters: [kafka]
+  telemetry:
+    logs:
+      encoding: json

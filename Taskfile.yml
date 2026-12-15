@@ -60,8 +60,10 @@ tasks:
       - uv run ruff format --check .
       - for: { var: PY_PROJECTS }
         cmd: uv run mypy "{{.ITEM | toSlash}}"
-      # Python outside the projects: the shared test fixtures and deploy/'s tests.
-      - uv run mypy conftest.py deploy/
+      # Python outside the projects: the shared test fixtures, and deploy/'s tests (apart:
+      # both folders have a conftest.py, and mypy refuses two modules of one name).
+      - uv run mypy conftest.py
+      - uv run mypy deploy/
 
   lint:js:
     desc: "JS/TS: ESLint, the TypeScript type check, and Prettier for JS, TS, JSON, YAML and Markdown"

@@ -68,10 +68,10 @@ Demo shop (Phase 3) on ports 8100-8102 (3000 and 8001 are taken by other project
 
 Log pipeline (Phase 4), Compose profile `pipeline` (ADR 0023). Kafka is `redpanda:9092` for containers and `127.0.0.1:19092` for programs on the laptop; Redpanda Console is on http://127.0.0.1:8085 (8080 is taken).
 
-| Command                     | What it does                                                                |
-| --------------------------- | --------------------------------------------------------------------------- |
-| `task up PROFILES=pipeline` | Redpanda, the init job that creates or updates the topics, Redpanda Console |
-| `task pipeline:topics`      | List the topics and their partitions                                        |
+| Command                     | What it does                                                                                             |
+| --------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `task up PROFILES=pipeline` | Redpanda, the init job that creates or updates the topics, Redpanda Console, the OpenTelemetry Collector |
+| `task pipeline:topics`      | List the topics and their partitions                                                                     |
 
 ML (`logad`, run from the repo root). `task ml:repro` runs the whole pipeline (`ml/dvc.yaml`, settings in `ml/params.yaml`); the single steps below are for debugging. With `task up PROFILES=ml` running, evaluations are logged to MLflow at http://127.0.0.1:5000.
 
@@ -125,6 +125,7 @@ ML (`logad`, run from the repo root). `task ml:repro` runs the whole pipeline (`
 - Fault hooks (ADR 0018): with `FAULT_TOKEN` set in `.env`, each shop service has `GET/PUT/DELETE /admin/faults` (error rate, latency, memory leak) and `POST /admin/crash`, behind `Authorization: Bearer <token>`. Admin requests are not logged, traced or counted (the detector must see only symptoms); faults hit the shop's routes, not the probes or `/metrics`. Empty token: the routes do not exist.
 - Shop traffic (ADR 0019): k6 journeys (browse, abandon a cart, buy, mistakes) start at a rate that follows a day squeezed into 60 minutes. k6 sends no `traceparent`: one request is one trace. Settings are `TRAFFIC_*` variables; the container `shop-traffic` is part of the Compose profile `shop`.
 - Shop images and Compose (ADR 0020): one small image per service, built from the repo root (`services/*/Dockerfile`, root `.dockerignore`), not running as root; health checks on `/healthz`; memory limits; `restart: unless-stopped`, so a crash or an out-of-memory kill ends in a restart. CI builds the three images.
+- Log collection (ADR 0024): the OpenTelemetry Collector reads Docker's log files and keeps only lines whose Compose project label is `log-anomaly-platform`, so a new shop service needs `logging: *shop-logs` in Compose. Records in `logs.raw` are OTLP JSON: body = `msg`, severity = `level`, resource `service.name`, the other fields as attributes (JSON numbers become floats). After editing `deploy/otel-collector/config.yaml`, run `docker compose restart otel-collector`.
 - Topics (ADR 0023): made only by `deploy/redpanda/create-topics.sh` (automatic creation is off), which also sets their retention; a new topic or setting goes there and into `deploy/tests/test_redpanda_topics.py`.
 - shop-orders' design (order flow, deadlines, database faults) is in ADR 0015. shop-payments' simulation (declines, processing time) is in ADR 0016.
 - At the end of a phase, tick its checkboxes in `docs/PLAN.md`.
