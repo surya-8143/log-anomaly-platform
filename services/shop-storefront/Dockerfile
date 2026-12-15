@@ -2,7 +2,7 @@
 # with the runtime packages only.
 # Built from the repo root: docker build -f services/shop-storefront/Dockerfile .
 
-FROM node:24.15.0-alpine AS build
+FROM node:24.24.0-alpine AS build
 WORKDIR /src
 # The npm workspace: its lockfile and every member's package.json, so npm can read it.
 COPY package.json package-lock.json ./
@@ -15,7 +15,7 @@ RUN --mount=type=cache,target=/root/.npm \
 COPY services/shop-storefront services/shop-storefront
 RUN npm run build --workspace shop-storefront
 
-FROM node:24.15.0-alpine
+FROM node:24.24.0-alpine
 ENV NODE_ENV=production
 WORKDIR /app
 COPY package.json package-lock.json ./
