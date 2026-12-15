@@ -224,7 +224,7 @@ log-anomaly-platform/
   - **Every log line includes trace_id, span_id, service and level.**
   - Each service exposes Prometheus RED metrics (rate, errors, duration) at `/metrics`.
 - [x] 3.5 Fault hooks in each service: an internal admin endpoint, protected by a token, that can set an error rate, add latency, leak memory or crash the service.
-- [ ] 3.6 Traffic generator: a k6 container running realistic user journeys, with traffic that varies over time.
+- [x] 3.6 Traffic generator: a k6 container running realistic user journeys, with traffic that varies over time.
 - [ ] 3.7 Compose `shop` profile: healthchecks, memory limits, Postgres and Toxiproxy.
 - [ ] 3.8 Tests:
   - storefront: Vitest + supertest

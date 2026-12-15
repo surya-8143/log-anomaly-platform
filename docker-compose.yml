@@ -3,7 +3,8 @@
 # Services are added phase by phase. Heavier parts go behind profiles, so the
 # default stack stays under ~6 GB of RAM (Docker is capped at 8 GB in .wslconfig):
 #   ml        MLflow tracking server (Phase 1)   task up PROFILES=ml
-#   shop      demo shop, Postgres, Toxiproxy, k6 traffic (Phase 3)   task up PROFILES=shop
+#   shop      demo shop, Postgres, Toxiproxy (Phase 3)   task up PROFILES=shop
+#   traffic   simulated shoppers, k6 (task 3.6)   task up PROFILES=traffic
 #   pipeline  Redpanda, OpenTelemetry Collector, log-ingestor (Phase 4)
 #
 # Settings come from .env (made from .env.example by `task setup`).
@@ -111,6 +112,29 @@ services:
       timeout: 3s
       retries: 10
     mem_limit: 64m
+    restart: unless-stopped
+
+  # --------------------------------------------------------------- traffic profile
+  # Simulated shoppers (ADR 0019): k6 runs loadtest/src/traffic.ts against the storefront.
+  # Until task 3.7 puts the shop in Compose, it reaches the storefront running on this
+  # machine (task shop:storefront) through host.docker.internal. Settings: TRAFFIC_* in
+  # .env (loadtest/src/settings.ts).
+  shop-traffic:
+    image: grafana/k6:2.4.0
+    profiles: [traffic]
+    command: ["run", "--quiet", "/scripts/src/traffic.ts"]
+    environment:
+      K6_NO_USAGE_REPORT: "true" # no usage statistics sent to Grafana Labs
+      TRAFFIC_BASE_URL: ${TRAFFIC_BASE_URL:-http://host.docker.internal:8100}
+      TRAFFIC_DAY_MINUTES: ${TRAFFIC_DAY_MINUTES:-}
+      TRAFFIC_RUN_MINUTES: ${TRAFFIC_RUN_MINUTES:-}
+      TRAFFIC_PEAK_PER_MINUTE: ${TRAFFIC_PEAK_PER_MINUTE:-}
+      TRAFFIC_START_HOUR: ${TRAFFIC_START_HOUR:-}
+      TRAFFIC_SEED: ${TRAFFIC_SEED:-}
+    volumes:
+      - ./loadtest/src:/scripts/src:ro
+    mem_limit: 256m
+    # When a run ends (24 h by default), the next one starts.
     restart: unless-stopped
 
 volumes:
