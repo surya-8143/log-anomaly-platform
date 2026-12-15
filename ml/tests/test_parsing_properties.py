@@ -5,7 +5,7 @@ rule that must hold for every input; Hypothesis generates many inputs to break
 it, and shrinks a failure to the smallest input that still fails.
 
 Hypothesis found "/+0/0", which masked differently from "/0/0" (see the PATH rule
-in parsing.py). ``@example`` pins that input, so every run checks it, while the
+in log_templates/parser.py). ``@example`` pins that input, so every run checks it, while the
 generated examples keep looking for new failures.
 """
 
@@ -16,8 +16,8 @@ import re
 from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
+from log_templates import DEFAULT_MASKS, TemplateParser
 from logad.hdfs import block_ids, parse_line
-from logad.parsing import DEFAULT_MASKS, TemplateParser
 
 NUMBER = re.compile(next(m.pattern for m in DEFAULT_MASKS if m.name == "NUM"))
 

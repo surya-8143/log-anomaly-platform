@@ -25,7 +25,7 @@ stages:
       - data/raw/HDFS_v1/HDFS.log
       - src/logad/files.py
       - src/logad/hdfs.py
-      - src/logad/parsing.py
+      - ../libs/log-templates/src/log_templates # the parser (ADR 0025)
       - src/logad/schemas.py
     params:
       - parse

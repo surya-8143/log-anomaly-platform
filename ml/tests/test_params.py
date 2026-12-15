@@ -7,9 +7,9 @@ from pathlib import Path
 
 import pytest
 
+from log_templates import DrainSettings
 from logad.models import MODELS
 from logad.params import load_params
-from logad.parsing import DrainSettings
 from logad.sessionize import SplitFractions
 
 PARAMS_FILE = Path(__file__).resolve().parents[1] / "params.yaml"

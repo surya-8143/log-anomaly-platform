@@ -14,7 +14,7 @@ The offline data (11 M lines, 575 k sessions) has to fit comfortably in 16 GB of
 
 ## Decision
 
-1. **Parse with Drain via the Drain3 library**, after regex **masking** of block IDs, IP:port pairs, file paths and numbers, with a **high similarity threshold (0.9)** and depth 4. The masks and settings live in `logad.parsing` and are imported by both the pipeline and the ingestor.
+1. **Parse with Drain via the Drain3 library**, after regex **masking** of block IDs, IP:port pairs, file paths and numbers, with a **high similarity threshold (0.9)** and depth 4. The masks and settings live in `logad.parsing` and are imported by both the pipeline and the ingestor. (Since ADR 0025 they live in `libs/log-templates`, package `log_templates`, so the ingestor does not install the ML stack.)
    - The common setting (similarity 0.5, no path mask) was measured and rejected. It merged the normal `... terminating` event with `... Interrupted.`, which occurs only in anomalous blocks (see [docs/results/hdfs-parsing.md](../results/hdfs-parsing.md)).
    - Principle: **mask every variable part, then let Drain merge only near-identical messages.** A loose threshold that "absorbs" unmasked variables also absorbs real differences.
 2. **Process data with Polars and store it as Parquet** (zstd-compressed). Lines are streamed from the raw file and written in batches of 500 k rows, so memory stays flat.

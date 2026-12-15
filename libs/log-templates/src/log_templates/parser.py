@@ -1,7 +1,7 @@
 """Turn free-text log messages into templates with masking + Drain (via Drain3).
 
-This module is shared by the offline pipeline (``ml/``) and the live
-``log-ingestor`` service, so both assign the same template to the same message.
+Shared by the offline pipeline (``ml/``, ``logad``) and the live ``log-ingestor``
+service, so both assign the same template to the same message (ADR 0025).
 
 Two steps:
 1. **Masking** replaces values we can recognise with a regex (block IDs, IPs,

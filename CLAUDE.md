@@ -98,16 +98,17 @@ ML (`logad`, run from the repo root). `task ml:repro` runs the whole pipeline (`
 
 ## Repo layout
 
-| Path              | Contents                                                                    |
-| ----------------- | --------------------------------------------------------------------------- |
-| `libs/py-common/` | Shared Python code: settings, logging, Kafka client, models from contracts  |
-| `services/`       | `shop-*` (the monitored demo shop) and the platform services                |
-| `dashboard/`      | React app                                                                   |
-| `loadtest/`       | k6 scripts in TypeScript (run by k6, not Node): the shop's traffic          |
-| `ml/`             | `logad` package: parsing, sessionizing, features, models, evaluation, ONNX  |
-| `contracts/`      | JSON Schemas and `openapi.json`: the source of truth for message/API shapes |
-| `deploy/`         | Configs mounted into Compose containers (and their tests); later Helm, k3d  |
-| `docs/`           | Plan, ADRs, results, runbooks                                               |
+| Path                  | Contents                                                                            |
+| --------------------- | ----------------------------------------------------------------------------------- |
+| `libs/py-common/`     | Shared Python code: settings, logging, Kafka client, models from contracts          |
+| `libs/log-templates/` | Log messages to templates (masking + Drain3), for `ml/` and the ingestor (ADR 0025) |
+| `services/`           | `shop-*` (the monitored demo shop) and the platform services                        |
+| `dashboard/`          | React app                                                                           |
+| `loadtest/`           | k6 scripts in TypeScript (run by k6, not Node): the shop's traffic                  |
+| `ml/`                 | `logad` package: parsing, sessionizing, features, models, evaluation, ONNX          |
+| `contracts/`          | JSON Schemas and `openapi.json`: the source of truth for message/API shapes         |
+| `deploy/`             | Configs mounted into Compose containers (and their tests); later Helm, k3d          |
+| `docs/`               | Plan, ADRs, results, runbooks                                                       |
 
 ## Tooling
 
