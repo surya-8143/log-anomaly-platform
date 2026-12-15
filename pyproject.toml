@@ -71,7 +71,14 @@ select = [
 
 [tool.ruff.lint.isort]
 # The repo's own packages: sorted into their own import group after third-party ones.
-known-first-party = ["logad", "py_common", "shop_orders", "orders_testing", "deploy_testing"]
+known-first-party = [
+    "logad",
+    "log_templates",
+    "py_common",
+    "shop_orders",
+    "orders_testing",
+    "deploy_testing",
+]
 
 [tool.ruff.lint.per-file-ignores]
 # `assert` is how pytest checks things; test data (real log lines) can be long; test

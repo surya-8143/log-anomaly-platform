@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from logad.parsing import DrainSettings, TemplateParser
+from log_templates import DrainSettings, TemplateParser
 
 
 @pytest.fixture
