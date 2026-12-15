@@ -200,33 +200,103 @@ func TestLogLinesWithoutARouteOrARequestID(t *testing.T) {
 	}
 }
 
-func TestACallerThatGivesUpIsLogged(t *testing.T) {
+func TestACallerThatGivesUpIsLoggedAndNothingIsDone(t *testing.T) {
+	// The caller (shop-orders) waits 100 ms; in each case payments is busy for longer.
+	tests := []struct {
+		name    string
+		delay   time.Duration // the simulated processing time
+		latency bool          // a 2 s latency fault, before the handler runs
+		step    string
+	}{
+		{"during authorize's processing", 2 * time.Second, false, "authorize"},
+		{"during capture's processing", 2 * time.Second, false, "capture"},
+		{"during a latency fault, with no processing time", 0, true, "authorize"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := testConfig()
+			cfg.processingDelay = tt.delay
+			cfg.faultToken = testToken
+			shop := newTestShop(t, cfg, always(0.5))
+			if tt.latency {
+				shop.call("PUT", "/admin/faults", `{"latency_ms":2000}`, withToken...)
+			}
+			path, body := "/payments/authorize", validAuthorization
+			if tt.step == "capture" { // no body, as shop-orders sends it
+				shop.server.store.add(payment{ID: "pay_kept", OrderID: "order-1", AmountCents: 6993, Currency: "EUR", Status: "authorized"})
+				path, body = "/payments/pay_kept/capture", ""
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+			defer cancel()
+			request, err := http.NewRequestWithContext(ctx, "POST", shop.url+path, strings.NewReader(body))
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			response, err := http.DefaultClient.Do(request)
+
+			if err == nil {
+				_ = response.Body.Close()
+				t.Fatal("the request finished; want the caller to give up")
+			}
+			if !errors.Is(err, context.DeadlineExceeded) {
+				t.Fatalf("err = %v, want the caller's deadline", err)
+			}
+			gaveUp := shop.logs.line(t, map[string]any{"msg": "caller gave up"})
+			if gaveUp["level"] != "warn" || gaveUp["step"] != tt.step {
+				t.Errorf("line = %v", gaveUp)
+			}
+			shop.logs.line(t, map[string]any{"msg": "request completed", "status_code": 499.0})
+			// Nothing was done for a caller that is gone.
+			if tt.step == "capture" {
+				if kept, _ := shop.server.store.get("pay_kept"); kept.Status != "authorized" {
+					t.Errorf("status = %q, want the payment still authorized", kept.Status)
+				}
+			} else if len(shop.server.store.payments) != 0 {
+				t.Error("a payment was kept for a caller that gave up")
+			}
+		})
+	}
+}
+
+func TestProcessingTakesTheSimulatedTime(t *testing.T) {
 	cfg := testConfig()
-	cfg.processingDelay = 2 * time.Second
+	cfg.processingDelay = 40 * time.Millisecond
+	// The wait is the delay times 0.5 to 1.5; a draw of 0.5 makes it exactly 40 ms.
 	shop := newTestShop(t, cfg, always(0.5))
-	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
-	defer cancel()
-	request, err := http.NewRequestWithContext(ctx, "POST", shop.url+"/payments/authorize", strings.NewReader(validAuthorization))
-	if err != nil {
-		t.Fatal(err)
-	}
+	started := time.Now()
 
-	response, err := http.DefaultClient.Do(request)
+	id := shop.authorize()
+	status, body := shop.call("POST", "/payments/"+id+"/capture", "")
 
-	if err == nil {
-		_ = response.Body.Close()
-		t.Fatal("the request finished; want the caller to give up")
+	if status != http.StatusOK || body["status"] != "captured" {
+		t.Fatalf("capture answered %d %v", status, body)
 	}
-	if !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("err = %v, want the caller's deadline", err)
+	if took := time.Since(started); took < 80*time.Millisecond {
+		t.Errorf("authorize and capture took %v, want at least 2 × 40 ms", took)
 	}
-	gaveUp := shop.logs.line(t, map[string]any{"msg": "caller gave up"})
-	if gaveUp["level"] != "warn" || gaveUp["step"] != "authorize" {
-		t.Errorf("line = %v", gaveUp)
+}
+
+func TestAFullStoreDropsTheOldestPayment(t *testing.T) {
+	cfg := testConfig()
+	cfg.maxPayments = 2
+	shop := newTestShop(t, cfg, always(0.5))
+	oldest := shop.authorize()
+	middle := shop.authorize()
+
+	newest := shop.authorize()
+
+	if status, _ := shop.call("GET", "/payments/"+oldest, ""); status != http.StatusNotFound {
+		t.Errorf("the oldest payment answered %d, want 404: it was dropped", status)
 	}
-	shop.logs.line(t, map[string]any{"msg": "request completed", "status_code": 499.0})
-	if len(shop.server.store.payments) != 0 {
-		t.Error("a payment was kept for a caller that gave up")
+	for _, id := range []string{middle, newest} {
+		if status, _ := shop.call("GET", "/payments/"+id, ""); status != http.StatusOK {
+			t.Errorf("payment %s answered %d, want 200", id, status)
+		}
+	}
+	dropped := shop.logs.line(t, map[string]any{"msg": "payment dropped to make room"})
+	if dropped["payment_id"] != oldest || dropped["level"] != "debug" {
+		t.Errorf("line = %v, want the oldest payment, at debug", dropped)
 	}
 }
 

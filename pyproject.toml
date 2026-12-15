@@ -39,6 +39,7 @@ dev = [
     "nbformat>=5.11.1",
     "pre-commit>=4.7.0",
     "pytest>=9.2.0",
+    "pytest-cov>=7.1.0",
     "ruff>=0.17.7",
     "testcontainers>=4.15.0", # throwaway Postgres and Toxiproxy for service tests
     "types-pyyaml>=6.0.12.20261206",
@@ -99,3 +100,11 @@ addopts = ["--import-mode=importlib", "-ra", "--strict-markers", "--strict-confi
 testpaths = ["libs", "services", "ml"]
 # Test helper modules imported by name (importlib mode puts no test folder on the path).
 pythonpath = ["services/shop-orders/tests"]
+
+# ---------------------------------------------------------------- coverage (task shop:cover)
+[tool.coverage.run]
+branch = true # count both ways of each if, not just lines
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = true

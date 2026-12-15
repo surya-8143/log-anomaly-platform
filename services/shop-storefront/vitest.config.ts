@@ -4,5 +4,15 @@ export default defineConfig({
   test: {
     include: ["test/**/*.test.ts"],
     environment: "node",
+    // Used by `task shop:cover` (vitest run --coverage); plain test runs skip it.
+    coverage: {
+      provider: "v8",
+      include: ["src/**/*.ts"],
+      // test/server.test.ts runs the entry point as its own process, which coverage
+      // (measured inside the test worker) cannot see: it would always show 0 %.
+      exclude: ["src/server.ts"],
+      reporter: ["text", "html"],
+      reportsDirectory: "coverage",
+    },
   },
 });

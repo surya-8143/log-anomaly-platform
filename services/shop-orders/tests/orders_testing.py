@@ -28,7 +28,7 @@ from testcontainers.core.wait_strategies import HttpWaitStrategy
 
 from py_common.logs import configure_logging
 from shop_orders.app import create_app
-from shop_orders.cli import build_server, migrate
+from shop_orders.cli import bind, build_server, migrate
 from shop_orders.config import SERVICE, Settings
 from shop_orders.faults import Faults
 
@@ -229,14 +229,15 @@ def running_shop(
         tracer_provider=tracer_provider,
         faults=faults,
     )
+    listener = bind(config.host, config.port)  # as `shop-orders serve` does
+    port = listener.getsockname()[1]
     server = build_server(config, app)
-    thread = threading.Thread(target=server.run, daemon=True)
+    thread = threading.Thread(target=server.run, kwargs={"sockets": [listener]}, daemon=True)
     thread.start()
     while not server.started:
         if not thread.is_alive():
             raise RuntimeError("shop-orders did not start; see the log lines above")
         time.sleep(0.01)
-    port = server.servers[0].sockets[0].getsockname()[1]
     try:
         with httpx.Client(base_url=f"http://127.0.0.1:{port}", trust_env=False, timeout=10) as http:
             yield Shop(http=http, lines=lines, payments=payments)

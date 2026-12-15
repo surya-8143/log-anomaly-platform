@@ -14,11 +14,13 @@ package main
 // refused request is logged, as a security warning.
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"strings"
 	"sync"
@@ -142,9 +144,10 @@ func (f *faults) grow() {
 	}
 }
 
-// leakLoop grows the leak every second, until ctx ends.
-func (f *faults) leakLoop(ctx context.Context) {
-	ticker := time.NewTicker(time.Second)
+// leakLoop grows the leak once every `every` (a second in the service, the leak's unit),
+// until ctx ends.
+func (f *faults) leakLoop(ctx context.Context, every time.Duration) {
+	ticker := time.NewTicker(every)
 	defer ticker.Stop()
 	for {
 		select {
@@ -192,12 +195,25 @@ func touchedMegabyte() []byte {
 	return b
 }
 
+// readBodyFirst reads the request body (up to maxBodyBytes) ahead of the handler and puts
+// it back. Go's server notices a caller that hangs up only once the body has been read:
+// without this, a latency fault would wait its whole time for a caller long gone, and the
+// handler would then authorize a payment that nobody hears about.
+func readBodyFirst(r *http.Request) {
+	read, _ := io.ReadAll(io.LimitReader(r.Body, maxBodyBytes+1)) // a read error comes back below
+	r.Body = struct {
+		io.Reader
+		io.Closer
+	}{io.MultiReader(bytes.NewReader(read), r.Body), r.Body}
+}
+
 // withFaults applies the faults in force before h: first the latency, then perhaps an
 // error. Only the shop's routes are wrapped, not the probe, /metrics or unknown routes.
 func (s *server) withFaults(h http.HandlerFunc) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		on := s.faults.active()
 		if on.LatencyMs > 0 {
+			readBodyFirst(r)
 			timer := time.NewTimer(time.Duration(on.LatencyMs) * time.Millisecond)
 			select {
 			case <-timer.C:

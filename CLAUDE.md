@@ -64,6 +64,7 @@ Demo shop (Phase 3) on ports 8100-8102 (3000 and 8001 are taken by other project
 | `task shop:payments`      | Run shop-payments on http://127.0.0.1:8102 (fake payments)                                                                 |
 | `task shop:traffic`       | Simulated shoppers (k6): a day every hour, for 24 h (ADR 0019)                                                             |
 | `task shop:traffic-smoke` | Every shopping journey 10 times, fast; fails if the shop misbehaves                                                        |
+| `task shop:cover`         | The shop's tests with coverage: a summary per service, HTML in each `services/shop-*/coverage/` (ADR 0022)                 |
 
 ML (`logad`, run from the repo root). `task ml:repro` runs the whole pipeline (`ml/dvc.yaml`, settings in `ml/params.yaml`); the single steps below are for debugging. With `task up PROFILES=ml` running, evaluations are logged to MLflow at http://127.0.0.1:5000.
 

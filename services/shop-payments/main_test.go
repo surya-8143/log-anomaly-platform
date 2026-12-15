@@ -2,7 +2,9 @@ package main
 
 import (
 	"context"
+	"net"
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -22,6 +24,32 @@ func TestRunRefusesSettingsThatAreNotValid(t *testing.T) {
 	}
 	if detail, _ := line["detail"].(string); !strings.HasPrefix(detail, "PORT ") {
 		t.Errorf("detail = %q, want it to name PORT", detail)
+	}
+}
+
+func TestRunFailsWhenItsPortIsTaken(t *testing.T) {
+	var listenConfig net.ListenConfig
+	taken, err := listenConfig.Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = taken.Close() }()
+	port := strconv.Itoa(taken.Addr().(*net.TCPAddr).Port)
+	logs := &logBuffer{}
+
+	code := run(t.Context(), env("HOST", "127.0.0.1", "PORT", port), logs)
+
+	if code != 1 {
+		t.Errorf("exit code = %d, want 1", code)
+	}
+	failed := logs.line(t, map[string]any{"msg": "payments failed to start"})
+	if failed["level"] != "fatal" {
+		t.Errorf("line = %v, want fatal", failed)
+	}
+	for _, line := range logs.lines(t) {
+		if line["msg"] == "payments started" {
+			t.Error(`"payments started" logged, but it never started`)
+		}
 	}
 }
 

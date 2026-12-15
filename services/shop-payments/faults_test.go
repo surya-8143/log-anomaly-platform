@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"net/http"
 	"strings"
 	"sync"
@@ -188,6 +189,34 @@ func TestALatencyFaultSlowsTheShopNotTheProbe(t *testing.T) {
 	}
 }
 
+func TestALatencyFaultKeepsTheRequestBody(t *testing.T) {
+	// The fault reads the body before waiting (readBodyFirst); the handler must still get
+	// all of it, and a body over the limit must still be refused.
+	tests := []struct {
+		name       string
+		body       string
+		wantStatus int
+	}{
+		{"a payment", validAuthorization, http.StatusCreated},
+		{"a body over 1 MB", `{"order_id":"` + strings.Repeat("x", maxBodyBytes) + `"}`, http.StatusBadRequest},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			shop := newFaultyShop(t)
+			shop.call("PUT", "/admin/faults", `{"latency_ms":20}`, withToken...)
+
+			status, body := shop.call("POST", "/payments/authorize", tt.body)
+
+			if status != tt.wantStatus {
+				t.Fatalf("status = %d, want %d: %v", status, tt.wantStatus, body)
+			}
+			if status == http.StatusCreated && (body["order_id"] != "order-1" || body["amount_cents"] != 6993.0) {
+				t.Errorf("answer = %v, want the request's order and amount", body)
+			}
+		})
+	}
+}
+
 func TestFaultsSwitchOffWhenTheirTimeIsUp(t *testing.T) {
 	clock := &fakeClock{at: time.Date(2026, 12, 15, 10, 0, 0, 0, time.UTC)}
 	shop := newFaultyShop(t, func(s *server) { s.faults.now = clock.now })
@@ -225,6 +254,27 @@ func TestALeakGrowsUpToTheCapAndIsFreed(t *testing.T) {
 	}
 	if cleared["leaked_mb"] != 0.0 || cleared["leak_mb_per_s"] != 0.0 {
 		t.Errorf("after DELETE: %v, want the leak gone", cleared)
+	}
+}
+
+func TestTheLeakLoopGrowsTheLeakUntilStopped(t *testing.T) {
+	shop := newFaultyShop(t, func(s *server) { s.faults.leakCapMB = 3 })
+	shop.call("PUT", "/admin/faults", `{"leak_mb_per_s":1}`, withToken...)
+	ctx, stop := context.WithCancel(t.Context())
+	stopped := make(chan struct{})
+	// Every millisecond instead of every second; the leak is still 1 MB a step.
+	go func() { shop.server.faults.leakLoop(ctx, time.Millisecond); close(stopped) }()
+
+	eventually(t, "the leak to reach its 3 MB cap", func() bool {
+		_, state := shop.call("GET", "/admin/faults", "", withToken...)
+		return state["leaked_mb"] == 3.0
+	})
+	stop()
+
+	select {
+	case <-stopped:
+	case <-time.After(time.Second):
+		t.Fatal("leakLoop did not return after its context ended")
 	}
 }
 
