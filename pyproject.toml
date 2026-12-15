@@ -71,7 +71,7 @@ select = [
 
 [tool.ruff.lint.isort]
 # The repo's own packages: sorted into their own import group after third-party ones.
-known-first-party = ["logad", "py_common", "shop_orders", "orders_testing"]
+known-first-party = ["logad", "py_common", "shop_orders", "orders_testing", "deploy_testing"]
 
 [tool.ruff.lint.per-file-ignores]
 # `assert` is how pytest checks things; test data (real log lines) can be long; test
@@ -99,7 +99,7 @@ ignore_missing_imports = true
 addopts = ["--import-mode=importlib", "-ra", "--strict-markers", "--strict-config"]
 testpaths = ["libs", "services", "ml", "deploy"]
 # Test helper modules imported by name (importlib mode puts no test folder on the path).
-pythonpath = ["services/shop-orders/tests"]
+pythonpath = ["services/shop-orders/tests", "deploy/tests"]
 
 # ---------------------------------------------------------------- coverage (task shop:cover)
 [tool.coverage.run]

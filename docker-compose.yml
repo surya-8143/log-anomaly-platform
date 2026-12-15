@@ -5,11 +5,21 @@
 #   ml        MLflow tracking server (Phase 1)   task up PROFILES=ml
 #   shop      demo shop with Postgres, Toxiproxy and k6 traffic (Phase 3, ADR 0020)
 #             task up PROFILES=shop
-#   pipeline  Redpanda and its topics (ADR 0023); later the OpenTelemetry Collector and
-#             log-ingestor (Phase 4). task up PROFILES=pipeline
+#   pipeline  Redpanda and its topics (ADR 0023), the OpenTelemetry Collector (ADR 0024);
+#             later log-ingestor (Phase 4). task up PROFILES=pipeline
 #
 # Settings come from .env (made from .env.example by `task setup`).
 name: log-anomaly-platform
+
+# How Docker keeps the shop services' output (task 4.2, ADR 0024). Each line gets the
+# Compose project and service as "attrs", which is how the OpenTelemetry Collector tells
+# the shop's lines from every other container's. Files are rotated at 10 MB, 3 kept.
+x-shop-logs: &shop-logs
+  driver: json-file
+  options:
+    labels: com.docker.compose.project,com.docker.compose.service
+    max-size: 10m
+    max-file: "3"
 
 services:
   # ------------------------------------------------------------------ ml profile
@@ -156,6 +166,7 @@ services:
       start_interval: 1s
     mem_limit: 64m
     restart: unless-stopped
+    logging: *shop-logs
 
   shop-orders:
     build:
@@ -188,6 +199,7 @@ services:
       start_interval: 1s
     mem_limit: 256m
     restart: unless-stopped
+    logging: *shop-logs
 
   shop-storefront:
     build:
@@ -217,6 +229,7 @@ services:
       start_interval: 1s
     mem_limit: 192m
     restart: unless-stopped
+    logging: *shop-logs
 
   # Simulated shoppers (ADR 0019): k6 runs loadtest/src/traffic.ts against the storefront,
   # once all three services are healthy. Settings: TRAFFIC_* in .env.
@@ -312,8 +325,28 @@ services:
     mem_limit: 256m
     restart: unless-stopped
 
+  # Reads the shop's log lines from Docker's log files and sends them to logs.raw (ADR 0024;
+  # settings in deploy/otel-collector/config.yaml).
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.167.0
+    profiles: [pipeline]
+    # Docker's log folder can be read by root only. The folder is mounted read-only, and
+    # nothing is published: the Collector only reads files and talks to Redpanda.
+    user: "0"
+    volumes:
+      - ./deploy/otel-collector/config.yaml:/etc/otelcol-contrib/config.yaml:ro
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro # in Docker's Linux VM
+      - otel-collector:/var/lib/otelcol/file_storage
+    depends_on:
+      redpanda-init:
+        condition: service_completed_successfully
+    # No health check: the image holds the Collector alone, no shell or wget to run one.
+    mem_limit: 256m
+    restart: unless-stopped
+
 volumes:
   mlflow-db:
   mlflow-artifacts:
   orders-db:
   redpanda:
+  otel-collector:
