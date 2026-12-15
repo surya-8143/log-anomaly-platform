@@ -31,7 +31,7 @@ stages:
       size: 696
     - path: src/logad/hdfs.py
       hash: md5
-      md5: 4f255454f8ecf6c0d78194a3e797f915
+      md5: 7874aba1841ab3376e80c7785e64a1a6
       size: 6478
     - path: src/logad/schemas.py
       hash: md5
