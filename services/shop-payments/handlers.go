@@ -8,6 +8,7 @@ package main
 //	POST /payments/{payment_id}/capture
 //	GET  /payments/{payment_id}
 //	GET  /metrics                          Prometheus metrics (ADR 0017)
+//	     /admin/...                        fault hooks, with FAULT_TOKEN (ADR 0018)
 
 import (
 	"context"
@@ -17,6 +18,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"os"
 	"regexp"
 	"strings"
 	"time"
@@ -39,6 +41,9 @@ type server struct {
 	random  func() float64
 	tracing *sdktrace.TracerProvider
 	metrics *metrics
+	faults  *faults
+	// exit ends the process (os.Exit); the crash fault calls it, tests replace it.
+	exit func(code int)
 }
 
 func newServer(cfg config, logger *slog.Logger, random func() float64) *server {
@@ -49,20 +54,26 @@ func newServer(cfg config, logger *slog.Logger, random func() float64) *server {
 		random:  random,
 		tracing: newTracerProvider(),
 		metrics: newMetrics(),
+		faults:  newFaults(time.Now),
+		exit:    os.Exit,
 	}
 }
 
 // handler is the whole API: each request gets a span, a log line and a metric.
 func (s *server) handler() http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /healthz", s.healthz)
-	mux.HandleFunc("POST /payments/authorize", s.authorize)
-	mux.HandleFunc("POST /payments/{payment_id}/capture", s.capture)
-	mux.HandleFunc("GET /payments/{payment_id}", s.getPayment)
+	mux.HandleFunc("GET /healthz", s.healthz) // the probe: faults do not reach it
+	mux.Handle("POST /payments/authorize", s.withFaults(s.authorize))
+	mux.Handle("POST /payments/{payment_id}/capture", s.withFaults(s.capture))
+	mux.Handle("GET /payments/{payment_id}", s.withFaults(s.getPayment))
 	mux.HandleFunc("/", notFoundRoute)
 
+	// Scrapes and fault hooks are not the shop's traffic: not logged, traced or counted.
 	root := http.NewServeMux()
 	root.Handle("GET "+metricsPath, s.metrics.handler())
+	if s.cfg.faultToken != "" { // without a token, /admin/... is an unknown route
+		root.Handle("/admin/", s.adminRoutes())
+	}
 	root.Handle("/", traced(s.logRequests(recoverPanics(otelhttp.RouteMiddleware(mux))), s.tracing))
 	return root
 }

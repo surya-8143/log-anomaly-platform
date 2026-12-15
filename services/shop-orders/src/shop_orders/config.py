@@ -2,7 +2,7 @@
 
 from typing import Annotated
 
-from pydantic import AfterValidator, Field
+from pydantic import AfterValidator, Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import make_url
 from sqlalchemy.exc import ArgumentError
@@ -23,6 +23,17 @@ def _database_url(value: str) -> str:
         raise ValueError(f"not a database URL: {exc}") from exc
     if url.drivername != "postgresql+psycopg":
         raise ValueError("must start with postgresql+psycopg:// (Postgres, psycopg 3 driver)")
+    return value
+
+
+def _fault_token(value: SecretStr) -> SecretStr:
+    length = len(value.get_secret_value())
+    if length and not 16 <= length <= 256:
+        # The length only: the token itself never goes into a message or a log line.
+        raise ValueError(
+            "must be 16 to 256 characters, or empty to leave the fault hooks off; "
+            f"got {length} characters"
+        )
     return value
 
 
@@ -48,6 +59,12 @@ class Settings(BaseSettings):
     # How long each call to shop-payments (authorize, capture) may take.
     payments_timeout_ms: int = Field(default=500, ge=1, le=60_000)
     log_level: LogLevel = "info"
+    # Switches on the fault hooks (/admin/..., ADR 0018). Empty: the routes do not exist.
+    fault_token: Annotated[SecretStr, AfterValidator(_fault_token)] = SecretStr("")
+
+    @property
+    def fault_hooks(self) -> bool:
+        return bool(self.fault_token.get_secret_value())
 
     @property
     def database_for_logs(self) -> str:

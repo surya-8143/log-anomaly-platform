@@ -24,6 +24,9 @@ type config struct {
 	processingDelay time.Duration
 	// maxPayments kept in memory; past this, the oldest is dropped.
 	maxPayments int
+	// faultToken turns the fault hooks on (ADR 0018) for callers that send it; empty, the
+	// default, leaves them off. Never logged.
+	faultToken string
 }
 
 // loadConfig reads the settings; the error names the variable that is not valid.
@@ -55,7 +58,20 @@ func loadConfig(getenv func(string) string) (config, error) {
 	if cfg.maxPayments, err = integer(getenv, "MAX_PAYMENTS", 100_000, 1, 10_000_000); err != nil {
 		return config{}, err
 	}
+	if cfg.faultToken, err = secret(getenv, "FAULT_TOKEN"); err != nil {
+		return config{}, err
+	}
 	return cfg, nil
+}
+
+// secret reads a token: empty, or 16 to 256 characters. The error gives only its length,
+// never the value.
+func secret(getenv func(string) string, name string) (string, error) {
+	raw := getenv(name)
+	if raw != "" && (len(raw) < 16 || len(raw) > 256) {
+		return "", fmt.Errorf("%s must be 16 to 256 characters, or empty to leave the fault hooks off; got %d characters", name, len(raw))
+	}
+	return raw, nil
 }
 
 func integer(getenv func(string) string, name string, fallback, low, high int) (int, error) {

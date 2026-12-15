@@ -14,6 +14,7 @@ import { vi } from "vitest";
 
 import { buildApp } from "../src/app.ts";
 import type { Config } from "../src/config.ts";
+import type { Faults } from "../src/faults.ts";
 import { createLogger } from "../src/logger.ts";
 import type { OrdersClient } from "../src/orders.ts";
 
@@ -25,6 +26,7 @@ export function testConfig(overrides: Partial<Config> = {}): Config {
     ordersTimeoutMs: 1_000,
     logLevel: "debug",
     maxCarts: 100,
+    faultToken: "",
     ...overrides,
   };
 }
@@ -77,6 +79,7 @@ export async function startShop(
     config?: Partial<Config>;
     orders?: OrdersClient;
     tracerProvider?: TracerProvider;
+    faults?: Faults;
   } = {},
 ): Promise<Shop> {
   const { logger, lines } = captureLogs();
@@ -86,6 +89,7 @@ export async function startShop(
     logger,
     ...(options.orders === undefined ? {} : { orders: options.orders }),
     ...(options.tracerProvider === undefined ? {} : { tracerProvider: options.tracerProvider }),
+    ...(options.faults === undefined ? {} : { faults: options.faults }),
   });
   await app.listen({ host: config.host, port: 0 });
   return { http: supertest(app.server), lines, close: () => app.close() };

@@ -121,12 +121,18 @@ func recoverPanics(next http.Handler) http.Handler {
 			if err, ok := recovered.(error); ok && errors.Is(err, http.ErrAbortHandler) {
 				panic(recovered) // net/http's own way to abort a response: let it through
 			}
-			ctx := r.Context()
-			loggerFrom(ctx).ErrorContext(ctx, "unexpected error", "err", panicValue(recovered))
-			problem(w, http.StatusInternalServerError, "internal", "something went wrong")
+			internalError(w, r, panicValue(recovered))
 		}()
 		next.ServeHTTP(w, r)
 	})
+}
+
+// internalError logs a failure of the shop and answers 500. A bug (a panic) and an
+// injected error fault take this same path, so they look the same from outside.
+func internalError(w http.ResponseWriter, r *http.Request, err slog.Value) {
+	ctx := r.Context()
+	loggerFrom(ctx).ErrorContext(ctx, "unexpected error", "err", err)
+	problem(w, http.StatusInternalServerError, "internal", "something went wrong")
 }
 
 // panicValue is a recovered panic in the err format, with the stack where it happened.

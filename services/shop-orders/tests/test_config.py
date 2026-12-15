@@ -17,6 +17,7 @@ VARIABLES = [
     "PAYMENTS_URL",
     "PAYMENTS_TIMEOUT_MS",
     "LOG_LEVEL",
+    "FAULT_TOKEN",
 ]
 
 
@@ -34,6 +35,7 @@ def test_defaults_for_the_laptop() -> None:
     assert settings.db_timeout_ms == 500
     assert settings.payments_timeout_ms == 500
     assert settings.log_level == "info"
+    assert not settings.fault_hooks
 
 
 def test_reads_every_setting_from_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -42,6 +44,7 @@ def test_reads_every_setting_from_the_environment(monkeypatch: pytest.MonkeyPatc
     monkeypatch.setenv("PAYMENTS_URL", "http://shop-payments:8102/")
     monkeypatch.setenv("DB_TIMEOUT_MS", "250")
     monkeypatch.setenv("LOG_LEVEL", "warn")
+    monkeypatch.setenv("FAULT_TOKEN", "a-made-up-token-16")
 
     settings = Settings()
 
@@ -50,6 +53,9 @@ def test_reads_every_setting_from_the_environment(monkeypatch: pytest.MonkeyPatc
     assert settings.payments_url == "http://shop-payments:8102"  # trailing slash dropped
     assert settings.db_timeout_ms == 250
     assert settings.log_level == "warn"
+    assert settings.fault_hooks
+    assert settings.fault_token.get_secret_value() == "a-made-up-token-16"
+    assert "a-made-up-token-16" not in repr(settings)
 
 
 @pytest.mark.parametrize(
@@ -70,6 +76,20 @@ def test_names_the_setting_that_is_not_valid(
     monkeypatch.setenv(name, value)
     with pytest.raises(ValidationError, match=name.lower()):
         Settings()
+
+
+@pytest.mark.parametrize("token", ["short-secret", "x" * 257])
+def test_a_fault_token_of_the_wrong_length_is_refused_without_showing_it(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], token: str
+) -> None:
+    monkeypatch.setenv("FAULT_TOKEN", token)
+
+    assert main(["serve"]) == 2
+
+    line = json.loads(capsys.readouterr().out.splitlines()[-1])
+    assert line["detail"].startswith("FAULT_TOKEN: ")
+    assert "16 to 256 characters" in line["detail"]
+    assert token not in line["detail"]
 
 
 def test_the_password_stays_out_of_log_lines() -> None:

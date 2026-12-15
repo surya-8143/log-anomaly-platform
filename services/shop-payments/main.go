@@ -3,7 +3,7 @@
 // contract with shop-orders and ADR 0016 for the simulation.
 //
 // Settings come from environment variables: HOST, PORT, LOG_LEVEL, DECLINE_RATE,
-// MAX_AMOUNT_CENTS, PROCESSING_DELAY_MS and MAX_PAYMENTS (see config.go).
+// MAX_AMOUNT_CENTS, PROCESSING_DELAY_MS, MAX_PAYMENTS and FAULT_TOKEN (see config.go).
 package main
 
 import (
@@ -42,6 +42,7 @@ func run(ctx context.Context, getenv func(string) string, stdout io.Writer) int 
 		"decline_rate", cfg.declineRate,
 		"max_amount_cents", cfg.maxAmountCents,
 		"processing_delay_ms", cfg.processingDelay.Milliseconds(),
+		"fault_hooks", cfg.faultToken != "", // the token itself is never logged
 	)
 
 	// Simulated declines need no secure randomness; payment IDs use crypto/rand.
@@ -61,6 +62,9 @@ func run(ctx context.Context, getenv func(string) string, stdout io.Writer) int 
 		return 1
 	}
 	logger.Info("payments started", "address", "http://"+listener.Addr().String())
+	if cfg.faultToken != "" {
+		go srv.faults.leakLoop(ctx) // grows a memory leak fault, if one is switched on
+	}
 
 	served := make(chan error, 1)
 	go func() { served <- httpServer.Serve(listener) }()

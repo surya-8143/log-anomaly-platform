@@ -22,7 +22,12 @@ for (const signal of ["SIGTERM", "SIGINT"] as const) {
 }
 
 app.log.info(
-  { port: config.port, orders_url: config.ordersUrl, max_carts: config.maxCarts },
+  {
+    port: config.port,
+    orders_url: config.ordersUrl,
+    max_carts: config.maxCarts,
+    fault_hooks: config.faultToken !== "",
+  },
   "storefront starting",
 );
 try {

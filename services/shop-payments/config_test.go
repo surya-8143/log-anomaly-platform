@@ -39,17 +39,19 @@ func TestReadsEverySetting(t *testing.T) {
 	cfg, err := loadConfig(env(
 		"HOST", "127.0.0.1", "PORT", "9000", "LOG_LEVEL", "warn", "DECLINE_RATE", "0.5",
 		"MAX_AMOUNT_CENTS", "500", "PROCESSING_DELAY_MS", "0", "MAX_PAYMENTS", "10",
+		"FAULT_TOKEN", "a-made-up-token-16",
 	))
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := config{
+	want := config{ //nolint:gosec // G101: the token is made up for the test
 		host:           "127.0.0.1",
 		port:           9000,
 		logLevel:       slog.LevelWarn,
 		declineRate:    0.5,
 		maxAmountCents: 500,
 		maxPayments:    10,
+		faultToken:     "a-made-up-token-16",
 	}
 	if cfg != want {
 		t.Errorf("config = %+v, want %+v", cfg, want)
@@ -76,5 +78,17 @@ func TestNamesTheSettingThatIsNotValid(t *testing.T) {
 				t.Errorf("err = %v, want it to contain %q", err, tt.want)
 			}
 		})
+	}
+}
+
+func TestAFaultTokenThatIsTooShortIsRefusedWithoutShowingIt(t *testing.T) {
+	for _, token := range []string{"short-secret", strings.Repeat("x", 257)} {
+		_, err := loadConfig(env("FAULT_TOKEN", token))
+
+		if err == nil || !strings.Contains(err.Error(), "FAULT_TOKEN must be 16 to 256 characters") {
+			t.Errorf("err = %v, want the length rule", err)
+		} else if strings.Contains(err.Error(), token) {
+			t.Errorf("err = %v: it shows the token", err)
+		}
 	}
 }
