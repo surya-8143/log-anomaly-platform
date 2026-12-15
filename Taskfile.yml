@@ -85,7 +85,7 @@ tasks:
         cmd: cd "{{.ITEM | toSlash}}" && golangci-lint fmt ./...
 
   test:
-    desc: Run the unit tests (pytest, Vitest, go test)
+    desc: Run the tests (pytest, Vitest, go test). Database tests need Docker running
     cmds:
       - uv run pytest
       - npm test --workspaces --if-present
@@ -93,13 +93,25 @@ tasks:
         cmd: cd "{{.ITEM | toSlash}}" && go test ./...
 
   # ---------------------------------------------------------------- Demo shop
+  # Ports 8100-8102 on the laptop (ADR 0015): 3000 and 8001 are often taken.
   shop:storefront:
-    desc: Run shop-storefront on http://127.0.0.1:3000, restarting on changes (Node 24)
+    desc: Run shop-storefront on http://127.0.0.1:8100, restarting on changes (Node 24)
     dir: services/shop-storefront
     env:
       HOST: 127.0.0.1 # this laptop only; the container listens on 0.0.0.0 (the default)
     cmds:
       - npm run dev
+
+  shop:orders:
+    desc: Migrate the database, then run shop-orders on http://127.0.0.1:8101 (needs `task up PROFILES=shop`)
+    env:
+      HOST: 127.0.0.1
+    cmds:
+      # The database through Toxiproxy (127.0.0.1:5433), unless .env sets DATABASE_URL.
+      - >-
+        export DATABASE_URL="${DATABASE_URL:-postgresql+psycopg://orders:${ORDERS_DB_PASSWORD:-orders-local}@127.0.0.1:5433/orders}"
+        && uv run shop-orders migrate
+        && uv run shop-orders serve
 
   # ---------------------------------------------------------------- ML (logad)
   ml:download:

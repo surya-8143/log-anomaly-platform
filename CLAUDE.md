@@ -54,11 +54,13 @@ Run everything through Task (`task --list` shows all tasks):
 
 Local settings live in `.env` (gitignored, made from `.env.example`); Task and Compose read it.
 
-Demo shop (Phase 3), one service at a time on the laptop. Settings come from environment variables (see each service's `src/config.ts`).
+Demo shop (Phase 3), one service at a time on the laptop, on ports 8100-8102 (3000 and 8001 are taken by other projects' containers). Settings come from environment variables (each service's `config` file).
 
-| Command                | What it does                                                     |
-| ---------------------- | ---------------------------------------------------------------- |
-| `task shop:storefront` | Run shop-storefront on http://127.0.0.1:3000, restart on changes |
+| Command                 | What it does                                                         |
+| ----------------------- | -------------------------------------------------------------------- |
+| `task up PROFILES=shop` | Start orders-db and Toxiproxy (database on 5433, Toxiproxy API 8474) |
+| `task shop:storefront`  | Run shop-storefront on http://127.0.0.1:8100, restart on changes     |
+| `task shop:orders`      | Migrate orders-db, then run shop-orders on http://127.0.0.1:8101     |
 
 ML (`logad`, run from the repo root). `task ml:repro` runs the whole pipeline (`ml/dvc.yaml`, settings in `ml/params.yaml`); the single steps below are for debugging. With `task up PROFILES=ml` running, evaluations are logged to MLflow at http://127.0.0.1:5000.
 
@@ -97,7 +99,7 @@ ML (`logad`, run from the repo root). `task ml:repro` runs the whole pipeline (`
 
 ## Tooling
 
-- **Python 3.12** via a **uv workspace** (root `pyproject.toml`). Members: `libs/*`, `services/*` (Python ones), `ml`. ruff, mypy (strict) and pytest are configured in the root `pyproject.toml`.
+- **Python 3.12** via a **uv workspace** (root `pyproject.toml`). Members: `libs/*`, `services/*` (Python ones), `ml`. ruff, mypy (strict) and pytest are configured in the root `pyproject.toml`. Python services log with `py_common.logs` (structlog). Database tests use Testcontainers: they need Docker running and are skipped without it (but fail in CI).
 - **Node 24** via **npm workspaces** (root `package.json`). ESLint flat config in `eslint.config.js`, Prettier in `.prettierrc.json`. Version in `.nvmrc`. Node runs TypeScript files directly by dropping the types (no enums, namespaces or parameter properties: `erasableSyntaxOnly`); `tsc` checks types in `task lint` and builds `dist/` for images. Tests use Vitest.
 - **Go** via `go.work`; each Go service is its own module. golangci-lint v2 config in `.golangci.yml`.
 - **pre-commit** runs ruff, Prettier, gitleaks and basic file checks on every commit.
@@ -106,5 +108,5 @@ ML (`logad`, run from the repo root). `task ml:repro` runs the whole pipeline (`
 
 - Conventional commits: `feat:`, `fix:`, `chore:`, `docs:`, `test:`, `ci:`, `refactor:`.
 - Branch names: `feat/...`, `fix/...`, `chore/...`, `ci/...`, `docs/...`.
-- Services log JSON to stdout. Every log line carries `trace_id`, `span_id`, `service` and `level`. The full format (fixed `msg` text, values in fields, level names) is in ADR 0014.
+- Services log JSON to stdout. Every log line carries `trace_id`, `span_id`, `service` and `level`. The full format (fixed `msg` text, values in fields, level names) is in ADR 0014. shop-orders' design (order flow, deadlines, database faults) is in ADR 0015.
 - At the end of a phase, tick its checkboxes in `docs/PLAN.md`.

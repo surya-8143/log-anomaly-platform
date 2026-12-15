@@ -4,7 +4,9 @@ version = "0.1.0"
 description = "Shared Python code for the platform services: settings, logging, Kafka client, contract models."
 readme = "README.md"
 requires-python = ">=3.12"
-dependencies = []
+dependencies = [
+    "structlog>=26.1.0", # the shared JSON log line (ADR 0014)
+]
 
 [build-system]
 requires = ["uv_build>=0.13.14,<0.14"]
