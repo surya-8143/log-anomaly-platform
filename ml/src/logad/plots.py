@@ -135,23 +135,38 @@ def plot_pr_curves(panels: list[PRPanel], path: Path, theme: ThemeName = "light"
     handles.append(
         Line2D([], [], linestyle="none", label="chosen threshold", **_dot(t.ink_secondary, t))
     )
+    # One row while it fits (up to 4 entries), else rows of 3 (5 models from task 2.7 on).
+    columns = len(handles) if len(handles) <= 4 else 3
+    rows = -(-len(handles) // columns)
     fig.legend(
-        handles=handles,
+        handles=_row_major(handles, columns),
         loc="upper left",
         bbox_to_anchor=(0.06, 1.0),
-        ncol=len(handles),
+        ncol=columns,
         frameon=False,
         labelcolor=t.ink,
         prop={"family": FONT, "size": 9},
         handlelength=1.4,
         columnspacing=1.4,
     )
-    fig.subplots_adjust(left=0.075, right=0.985, bottom=0.12, top=0.84, wspace=0.06)
+    top = 0.84 - 0.05 * (rows - 1)  # each extra legend row takes room from the panels
+    fig.subplots_adjust(left=0.075, right=0.985, bottom=0.12, top=top, wspace=0.06)
 
     path.parent.mkdir(parents=True, exist_ok=True)
     # No "Software" stamp, so the file only changes when the figure does.
     fig.savefig(path, dpi=2 * DISPLAY_DPI, facecolor=t.surface, metadata={"Software": None})
     return path
+
+
+def _row_major[T](items: list[T], columns: int) -> list[T]:
+    """Reorder so a legend, which matplotlib fills column by column, reads row by row."""
+    rows = -(-len(items) // columns)
+    return [
+        items[r * columns + c]
+        for c in range(columns)
+        for r in range(rows)
+        if r * columns + c < len(items)
+    ]
 
 
 class _DotStyle(TypedDict):

@@ -18,9 +18,9 @@
       "case": "one window (a new log line)",
       "items": 1,
       "calls": 2000,
-      "p50_ms": 0.673,
-      "p95_ms": 1.17,
-      "per_item_us": 673.0
+      "p50_ms": 0.29,
+      "p95_ms": 0.655,
+      "per_item_us": 290.0
     },
     {
       "model": "deeplog",
@@ -28,9 +28,9 @@
       "case": "one window (a new log line)",
       "items": 1,
       "calls": 2000,
-      "p50_ms": 0.209,
-      "p95_ms": 0.347,
-      "per_item_us": 209.0
+      "p50_ms": 0.106,
+      "p95_ms": 0.261,
+      "per_item_us": 106.0
     },
     {
       "model": "deeplog",
@@ -38,9 +38,9 @@
       "case": "one session (20 windows)",
       "items": 20,
       "calls": 2000,
-      "p50_ms": 2.79,
-      "p95_ms": 3.82,
-      "per_item_us": 140.0
+      "p50_ms": 0.842,
+      "p95_ms": 1.73,
+      "per_item_us": 42.1
     },
     {
       "model": "deeplog",
@@ -48,9 +48,9 @@
       "case": "one session (20 windows)",
       "items": 20,
       "calls": 2000,
-      "p50_ms": 1.23,
-      "p95_ms": 2.28,
-      "per_item_us": 61.5
+      "p50_ms": 0.493,
+      "p95_ms": 0.875,
+      "per_item_us": 24.6
     },
     {
       "model": "deeplog",
@@ -58,9 +58,9 @@
       "case": "batch of 1,024 windows",
       "items": 1024,
       "calls": 200,
-      "p50_ms": 83.1,
-      "p95_ms": 102.0,
-      "per_item_us": 81.2
+      "p50_ms": 31.6,
+      "p95_ms": 43.5,
+      "per_item_us": 30.9
     },
     {
       "model": "deeplog",
@@ -68,9 +68,9 @@
       "case": "batch of 1,024 windows",
       "items": 1024,
       "calls": 200,
-      "p50_ms": 55.5,
-      "p95_ms": 63.5,
-      "per_item_us": 54.2
+      "p50_ms": 26.4,
+      "p95_ms": 35.0,
+      "per_item_us": 25.8
     },
     {
       "model": "pca",
@@ -78,9 +78,9 @@
       "case": "one session",
       "items": 1,
       "calls": 2000,
-      "p50_ms": 0.453,
-      "p95_ms": 0.893,
-      "per_item_us": 453.0
+      "p50_ms": 0.181,
+      "p95_ms": 0.336,
+      "per_item_us": 181.0
     },
     {
       "model": "pca",
@@ -88,9 +88,9 @@
       "case": "one session",
       "items": 1,
       "calls": 2000,
-      "p50_ms": 0.0457,
-      "p95_ms": 0.0736,
-      "per_item_us": 45.7
+      "p50_ms": 0.0172,
+      "p95_ms": 0.0184,
+      "per_item_us": 17.2
     },
     {
       "model": "pca",
@@ -98,9 +98,9 @@
       "case": "batch of 1,024 sessions",
       "items": 1024,
       "calls": 200,
-      "p50_ms": 1.66,
-      "p95_ms": 2.53,
-      "per_item_us": 1.62
+      "p50_ms": 0.854,
+      "p95_ms": 1.91,
+      "per_item_us": 0.834
     },
     {
       "model": "pca",
@@ -108,9 +108,9 @@
       "case": "batch of 1,024 sessions",
       "items": 1024,
       "calls": 200,
-      "p50_ms": 0.386,
-      "p95_ms": 0.602,
-      "per_item_us": 0.377
+      "p50_ms": 0.231,
+      "p95_ms": 0.458,
+      "per_item_us": 0.226
     },
     {
       "model": "iforest",
@@ -118,9 +118,9 @@
       "case": "one session",
       "items": 1,
       "calls": 2000,
-      "p50_ms": 39.2,
-      "p95_ms": 51.1,
-      "per_item_us": 39200.0
+      "p50_ms": 20.2,
+      "p95_ms": 31.3,
+      "per_item_us": 20200.0
     },
     {
       "model": "iforest",
@@ -128,9 +128,9 @@
       "case": "batch of 1,024 sessions",
       "items": 1024,
       "calls": 200,
-      "p50_ms": 120.0,
-      "p95_ms": 141.0,
-      "per_item_us": 117.0
+      "p50_ms": 80.1,
+      "p95_ms": 93.8,
+      "per_item_us": 78.2
     },
     {
       "model": "logreg_reference",
@@ -138,9 +138,9 @@
       "case": "one session",
       "items": 1,
       "calls": 2000,
-      "p50_ms": 1.07,
-      "p95_ms": 1.84,
-      "per_item_us": 1070.0
+      "p50_ms": 0.495,
+      "p95_ms": 1.33,
+      "per_item_us": 495.0
     },
     {
       "model": "logreg_reference",
@@ -148,9 +148,29 @@
       "case": "batch of 1,024 sessions",
       "items": 1024,
       "calls": 200,
-      "p50_ms": 2.55,
-      "p95_ms": 3.81,
-      "per_item_us": 2.49
+      "p50_ms": 1.41,
+      "p95_ms": 2.2,
+      "per_item_us": 1.38
+    },
+    {
+      "model": "logbert",
+      "runtime": "PyTorch",
+      "case": "one session (20 masked inputs)",
+      "items": 20,
+      "calls": 2000,
+      "p50_ms": 12.0,
+      "p95_ms": 18.6,
+      "per_item_us": 600.0
+    },
+    {
+      "model": "logbert",
+      "runtime": "ONNX Runtime",
+      "case": "one session (20 masked inputs)",
+      "items": 20,
+      "calls": 2000,
+      "p50_ms": 9.67,
+      "p95_ms": 14.7,
+      "per_item_us": 484.0
     }
   ],
   "sizes_bytes": {
@@ -159,6 +179,8 @@
     "pca.joblib": 7917,
     "pca.onnx": 5070,
     "iforest.joblib": 3587229,
-    "logreg_reference.joblib": 2598
+    "logreg_reference.joblib": 2598,
+    "logbert.pt": 2423361,
+    "logbert.onnx": 2437669
   }
 }

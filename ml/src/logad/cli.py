@@ -209,17 +209,24 @@ def _build_parser() -> argparse.ArgumentParser:
 #: Where ONNX files are: the export stage's, then the LogBERT import's (ADR 0013).
 ONNX_DIRS = (Path("data/models/hdfs_v1_onnx"), Path("data/models/hdfs_v1_logbert"))
 
-#: What each training stage writes, in benchmark order (dvc.yaml: train, train_deep).
+#: What each training stage writes, in benchmark order (dvc.yaml: train, train_deep, and
+#: import_logbert for the model trained on Kaggle). evaluate's DVC deps list the same files.
 STAGE_OUTPUTS = {
     "scores": [
         Path("data/processed/hdfs_v1/scores.parquet"),
         Path("data/processed/hdfs_v1/scores_deeplog.parquet"),
+        Path("data/processed/hdfs_v1/scores_logbert.parquet"),
     ],
     "summary": [
         Path("data/models/hdfs_v1/train_summary.json"),
         Path("data/models/hdfs_v1_deeplog/train_summary.json"),
+        Path("data/models/hdfs_v1_logbert/train_summary.json"),
     ],
-    "model_dir": [Path("data/models/hdfs_v1"), Path("data/models/hdfs_v1_deeplog")],
+    "model_dir": [
+        Path("data/models/hdfs_v1"),
+        Path("data/models/hdfs_v1_deeplog"),
+        Path("data/models/hdfs_v1_logbert"),
+    ],
 }
 
 

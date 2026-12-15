@@ -116,13 +116,36 @@ stages:
       - reports/hdfs_v1/onnx_parity.json:
           cache: false
 
+  # LogBERT-lite, trained on Kaggle's GPU (ADR 0012). The zip the notebook made is this
+  # stage's input; the import checks it against the local data before using it (ADR 0013).
+  # Logging it to MLflow is `task ml:import-external`'s job (once per zip), so DVC never
+  # fails because the server is down.
+  import_logbert:
+    cmd: uv run logad import-external --no-track
+    deps:
+      - data/kaggle/logbert_output.zip
+      - data/processed/hdfs_v1/sessions.parquet
+      - src/logad/external.py
+      - src/logad/files.py
+      - src/logad/runtime.py
+      - src/logad/schemas.py
+      - src/logad/sequences.py
+    outs:
+      - data/models/hdfs_v1_logbert:
+          cache: false
+      - data/processed/hdfs_v1/scores_logbert.parquet:
+          cache: false
+
   evaluate:
     cmd: uv run logad evaluate --params params.yaml
     deps:
       - data/models/hdfs_v1/train_summary.json
       - data/models/hdfs_v1_deeplog/train_summary.json
+      - data/models/hdfs_v1_logbert/import.json # where it was trained (the cost table)
+      - data/models/hdfs_v1_logbert/train_summary.json
       - data/processed/hdfs_v1/scores.parquet
       - data/processed/hdfs_v1/scores_deeplog.parquet
+      - data/processed/hdfs_v1/scores_logbert.parquet
       - reports/hdfs_v1/latency.json # `task ml:bench`, outside DVC (ADR 0010): the cost table
       - src/logad/evaluate.py
       - src/logad/files.py
