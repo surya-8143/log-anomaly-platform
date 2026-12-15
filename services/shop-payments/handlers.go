@@ -7,6 +7,7 @@ package main
 //	POST /payments/authorize               {"order_id", "amount_cents", "currency"}
 //	POST /payments/{payment_id}/capture
 //	GET  /payments/{payment_id}
+//	GET  /metrics                          Prometheus metrics (ADR 0017)
 
 import (
 	"context"
@@ -19,6 +20,9 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 )
 
 // statusClientGaveUp is logged when the caller hangs up before the answer is ready, as
@@ -32,14 +36,23 @@ type server struct {
 	logger *slog.Logger
 	store  *store
 	// random returns a number in [0, 1): math/rand in production, fixed in tests.
-	random func() float64
+	random  func() float64
+	tracing *sdktrace.TracerProvider
+	metrics *metrics
 }
 
 func newServer(cfg config, logger *slog.Logger, random func() float64) *server {
-	return &server{cfg: cfg, logger: logger, store: newStore(cfg.maxPayments), random: random}
+	return &server{
+		cfg:     cfg,
+		logger:  logger,
+		store:   newStore(cfg.maxPayments),
+		random:  random,
+		tracing: newTracerProvider(),
+		metrics: newMetrics(),
+	}
 }
 
-// handler is the whole API, with request logging around it.
+// handler is the whole API: each request gets a span, a log line and a metric.
 func (s *server) handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", s.healthz)
@@ -47,7 +60,11 @@ func (s *server) handler() http.Handler {
 	mux.HandleFunc("POST /payments/{payment_id}/capture", s.capture)
 	mux.HandleFunc("GET /payments/{payment_id}", s.getPayment)
 	mux.HandleFunc("/", notFoundRoute)
-	return s.logRequests(recoverPanics(mux))
+
+	root := http.NewServeMux()
+	root.Handle("GET "+metricsPath, s.metrics.handler())
+	root.Handle("/", traced(s.logRequests(recoverPanics(otelhttp.RouteMiddleware(mux))), s.tracing))
+	return root
 }
 
 func (s *server) healthz(w http.ResponseWriter, _ *http.Request) {

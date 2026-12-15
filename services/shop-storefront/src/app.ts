@@ -10,9 +10,19 @@
  *   POST   /cart/:cartId/items              {"product_id", "quantity"}: add to the cart
  *   DELETE /cart/:cartId/items/:productId
  *   POST   /checkout                        {"cart_id"}: place the order with shop-orders
+ *   GET    /metrics                         Prometheus metrics (ADR 0017)
  */
 import { randomUUID } from "node:crypto";
 
+import {
+  ROOT_CONTEXT,
+  SpanKind,
+  SpanStatusCode,
+  trace,
+  type Context,
+  type Span,
+} from "@opentelemetry/api";
+import { TracerProvider } from "@opentelemetry/sdk-trace";
 import Fastify, {
   LogController,
   type FastifyBaseLogger,
@@ -23,15 +33,31 @@ import Fastify, {
 
 import { MAX_QUANTITY, CartStore } from "./carts.ts";
 import { PRODUCTS, findProduct } from "./catalog.ts";
-import type { Config } from "./config.ts";
+import { SERVICE, type Config } from "./config.ts";
 import { createLogger } from "./logger.ts";
 import { OrdersError, httpOrdersClient, type OrdersClient } from "./orders.ts";
+import { METRICS_PATH, Metrics, callerContext } from "./telemetry.ts";
 
 export interface AppOptions {
   readonly config: Config;
   /** Replaced in tests; by default, HTTP to `config.ordersUrl`. */
   readonly orders?: OrdersClient;
   readonly logger?: FastifyBaseLogger;
+  /** Replaced in tests to record spans; by default, one that only makes IDs. */
+  readonly tracerProvider?: TracerProvider;
+}
+
+/** A request's server span, and the context that holds it (the parent of its calls). */
+interface RequestTrace {
+  readonly span: Span;
+  readonly context: Context;
+}
+
+declare module "fastify" {
+  interface FastifyRequest {
+    /** Set by the first hook; null only for a scrape of /metrics, which is not traced. */
+    otel: RequestTrace | null;
+  }
 }
 
 const ID = { type: "string", minLength: 1, maxLength: 64 } as const;
@@ -51,7 +77,11 @@ class ShopLogController extends LogController {
 
 export function buildApp(options: AppOptions): FastifyInstance {
   const { config } = options;
-  const orders = options.orders ?? httpOrdersClient(config.ordersUrl, config.ordersTimeoutMs);
+  const tracing = options.tracerProvider ?? new TracerProvider();
+  const tracer = tracing.getTracer(SERVICE);
+  const metrics = new Metrics();
+  const orders =
+    options.orders ?? httpOrdersClient(config.ordersUrl, config.ordersTimeoutMs, tracer);
   const carts = new CartStore(config.maxCarts);
 
   const app = Fastify({
@@ -61,20 +91,66 @@ export function buildApp(options: AppOptions): FastifyInstance {
     genReqId: () => randomUUID(),
   });
 
+  app.decorateRequest("otel", null);
+
+  // The first hook: the request's span (continuing the caller's trace, if any), and its
+  // IDs on every line the request logs (ADR 0017).
+  app.addHook("onRequest", async (request, reply) => {
+    if (request.routeOptions.url === METRICS_PATH) {
+      return; // Prometheus' scrapes are not the shop's traffic
+    }
+    const route = request.routeOptions.url; // the pattern, such as /cart/:cartId
+    const parent = callerContext(request.headers);
+    const span = tracer.startSpan(
+      route === undefined ? request.method : `${request.method} ${route}`,
+      {
+        kind: SpanKind.SERVER,
+        attributes: {
+          "http.request.method": request.method,
+          ...(route === undefined ? {} : { "http.route": route }),
+        },
+      },
+      parent,
+    );
+    request.otel = { span, context: trace.setSpan(parent, span) };
+    const { traceId, spanId } = span.spanContext();
+    request.log = request.log.child({ trace_id: traceId, span_id: spanId });
+    reply.log = request.log;
+  });
+
+  // The last hook: one "request completed" line, the duration metric, the end of the span.
   app.addHook("onResponse", async (request, reply) => {
+    if (request.otel === null) {
+      return; // a scrape of /metrics
+    }
+    const route = request.routeOptions.url ?? null; // the pattern, such as /cart/:cartId
+    const status = reply.statusCode;
     const fields = {
       method: request.method,
-      route: request.routeOptions.url ?? null, // the pattern, such as /cart/:cartId
-      status_code: reply.statusCode,
+      route,
+      status_code: status,
       duration_ms: Math.round(reply.elapsedTime * 100) / 100,
     };
     // 5xx means the shop failed; a 4xx is the client's mistake and stays at info.
-    if (reply.statusCode >= 500) {
+    if (status >= 500) {
       request.log.error(fields, "request completed");
     } else {
       request.log.info(fields, "request completed");
     }
+    metrics.observe(request.method, route, status, reply.elapsedTime / 1000);
+    const { span } = request.otel;
+    span.setAttribute("http.response.status_code", status);
+    if (status >= 500) {
+      span.setStatus({ code: SpanStatusCode.ERROR });
+    }
+    span.end();
   });
+
+  if (options.tracerProvider === undefined) {
+    // Nothing to flush yet; with an exporter (a trace backend, later), the last spans
+    // would be sent here.
+    app.addHook("onClose", async () => tracing.shutdown());
+  }
 
   app.setErrorHandler(async (error: FastifyError, request, reply) => {
     // Fastify's own 4xx errors: a body that fails the schema or is not JSON, a wrong
@@ -92,6 +168,10 @@ export function buildApp(options: AppOptions): FastifyInstance {
   );
 
   app.get("/healthz", async () => ({ status: "ok" }));
+
+  app.get(METRICS_PATH, async (_request, reply) =>
+    reply.type(metrics.contentType).send(await metrics.render()),
+  );
 
   app.get("/products", async () => ({ products: PRODUCTS }));
 
@@ -204,7 +284,7 @@ export function buildApp(options: AppOptions): FastifyInstance {
       );
       const started = performance.now();
       try {
-        const created = await orders.createOrder(order);
+        const created = await orders.createOrder(order, request.otel?.context ?? ROOT_CONTEXT);
         carts.delete(cartId);
         request.log.info(
           { cart_id: cartId, order_id: created.order_id, duration_ms: since(started) },

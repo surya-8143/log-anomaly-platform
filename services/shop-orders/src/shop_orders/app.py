@@ -4,6 +4,7 @@ GET  /healthz              liveness: the process answers
 GET  /readyz               readiness: the database answers too
 POST /orders               save the order, then authorize and capture its payment
 GET  /orders/{order_id}
+GET  /metrics              Prometheus metrics (ADR 0017)
 """
 
 import time
@@ -11,9 +12,11 @@ import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
+import httpx
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
+from opentelemetry.sdk.trace import TracerProvider
 from sqlalchemy import text, update
 from starlette.exceptions import HTTPException
 
@@ -29,6 +32,13 @@ from shop_orders.payments import (
     PaymentsError,
 )
 from shop_orders.schemas import OrderOut, OrderRequest
+from shop_orders.telemetry import (
+    METRICS_CONTENT_TYPE,
+    METRICS_PATH,
+    Metrics,
+    new_tracer_provider,
+    trace_requests,
+)
 
 logger = get_logger()
 
@@ -50,16 +60,27 @@ class _Resources:
     payments: PaymentsClient
 
 
-def create_app(settings: Settings, *, payments: PaymentsClient | None = None) -> FastAPI:
-    """The API. `payments` replaces the HTTP client to shop-payments in tests."""
+def create_app(
+    settings: Settings,
+    *,
+    payments_transport: httpx.AsyncBaseTransport | None = None,
+    tracer_provider: TracerProvider | None = None,
+) -> FastAPI:
+    """The API. Tests replace the network to shop-payments with `payments_transport`,
+    and may pass a `tracer_provider` that records spans."""
     res = _Resources()
+    tracing = tracer_provider or new_tracer_provider()
+    metrics = Metrics()
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         engine = create_engine(settings)
         res.database = Database(create_sessions(engine), settings.db_timeout_ms)
-        res.payments = payments or HttpPaymentsClient(
-            settings.payments_url, settings.payments_timeout_ms
+        res.payments = HttpPaymentsClient(
+            settings.payments_url,
+            settings.payments_timeout_ms,
+            transport=payments_transport,
+            tracer_provider=tracing,
         )
         logger.info("orders started", address=f"http://{settings.host}:{settings.port}")
         try:
@@ -68,9 +89,12 @@ def create_app(settings: Settings, *, payments: PaymentsClient | None = None) ->
             logger.info("orders stopping")
             await res.payments.aclose()
             await engine.dispose()
+            if tracer_provider is None:  # ours to stop; with an exporter, this sends the rest
+                tracing.shutdown()
 
     app = FastAPI(title="shop-orders", lifespan=lifespan, docs_url=None, redoc_url=None)
-    app.add_middleware(RequestLogMiddleware)
+    app.add_middleware(RequestLogMiddleware, metrics=metrics)
+    trace_requests(app, tracing)  # outermost: the request log line is written inside the span
 
     @app.exception_handler(ApiError)
     async def api_error(_: Request, exc: ApiError) -> JSONResponse:
@@ -98,6 +122,10 @@ def create_app(settings: Settings, *, payments: PaymentsClient | None = None) ->
     @app.get("/healthz")
     async def healthz() -> dict[str, str]:
         return {"status": "ok"}
+
+    @app.get(METRICS_PATH, include_in_schema=False)
+    async def prometheus_metrics() -> Response:
+        return Response(metrics.render(), media_type=METRICS_CONTENT_TYPE)
 
     @app.get("/readyz")
     async def readyz() -> dict[str, str]:

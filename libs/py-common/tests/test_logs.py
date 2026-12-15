@@ -1,4 +1,4 @@
-"""The shared JSON log line (ADR 0014)."""
+"""The shared JSON log line (ADR 0014, ADR 0017)."""
 
 import io
 import json
@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 import structlog
+from opentelemetry import trace
 
 from py_common.logs import configure_logging, get_logger
 
@@ -113,6 +114,27 @@ def test_lines_from_the_logging_module_get_the_same_shape(lines: Lines) -> None:
     assert slow["msg"] == "worker 3 is slow"
     assert crashed["level"] == "error"
     assert crashed["err"]["type"] == "ZeroDivisionError"
+
+
+def test_lines_inside_a_span_carry_its_ids(lines: Lines) -> None:
+    # The span of a request, as the FastAPI instrumentation makes it.
+    ids = trace.SpanContext(
+        trace_id=0x4BF92F3577B34DA6A3CE929D0E0E4736, span_id=0x00F067AA0BA902B7, is_remote=False
+    )
+    with trace.use_span(trace.NonRecordingSpan(ids)):
+        get_logger().info("order paid")
+        # A library using the logging module. Its own name: a logger made earlier in the
+        # test run (sqlalchemy.engine) may have been disabled by MLflow's Alembic setup.
+        logging.getLogger("tests.some_library").warning("slow query")
+    get_logger().info("orders stopping")
+
+    paid, query, stopping = lines()
+    assert list(paid) == ["level", "time", "service", "trace_id", "span_id", "msg"]
+    assert paid["trace_id"] == "4bf92f3577b34da6a3ce929d0e0e4736"  # 32 hex digits, as W3C
+    assert paid["span_id"] == "00f067aa0ba902b7"  # 16 hex digits, leading zeros kept
+    assert (query["trace_id"], query["span_id"]) == (paid["trace_id"], paid["span_id"])
+    assert "trace_id" not in stopping
+    assert "span_id" not in stopping
 
 
 def test_a_logger_made_before_configuring_follows_the_configuration() -> None:

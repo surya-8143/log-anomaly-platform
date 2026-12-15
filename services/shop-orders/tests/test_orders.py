@@ -44,17 +44,32 @@ def test_saves_the_order_and_pays_for_it(database: Database) -> None:
         assert paid["request_id"] == "req-7"
         assert paid["payment_id"] == "pay-1"
         completed = log_line(shop.lines, msg="request completed", route="/orders")
-        assert completed | {"time": "", "duration_ms": 0} == {
+        assert re.match(r"^[0-9a-f]{32}$", completed["trace_id"])  # ADR 0017
+        assert re.match(r"^[0-9a-f]{16}$", completed["span_id"])
+        assert (paid["trace_id"], paid["span_id"]) == (completed["trace_id"], completed["span_id"])
+        assert completed | {"time": "", "duration_ms": 0, "trace_id": "", "span_id": ""} == {
             "level": "info",
             "time": "",
             "service": "shop-orders",
             "request_id": "req-7",
+            "trace_id": "",
+            "span_id": "",
             "method": "POST",
             "route": "/orders",
             "status_code": 201,
             "duration_ms": 0,
             "msg": "request completed",
         }
+
+
+def test_no_library_lines_with_values_in_the_text(database: Database) -> None:
+    # httpx logs each call as "HTTP Request: POST http://…/payments/pay_…/capture …": a new
+    # template for every payment ID, which the models would take for an anomaly (ADR 0014).
+    with running_shop(database) as shop:
+        shop.http.post("/orders", json=an_order()).raise_for_status()
+
+        log_line(shop.lines, msg="request completed", route="/orders")
+        assert [line["msg"] for line in shop.lines() if line.get("logger") == "httpx"] == []
 
 
 def test_unknown_orders_and_routes_answer_404(database: Database) -> None:

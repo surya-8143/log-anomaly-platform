@@ -9,6 +9,8 @@ import (
 	"runtime/debug"
 	"strings"
 	"time"
+
+	"go.opentelemetry.io/otel/trace"
 )
 
 // maxRequestID: a caller's x-request-id is kept when it looks like one.
@@ -36,44 +38,60 @@ func (r *statusRecorder) Write(b []byte) (int, error) {
 	return r.ResponseWriter.Write(b)
 }
 
-// logRequests gives every request a logger with its request_id, and writes one flat
-// "request completed" line per request (ADR 0014).
+// logRequests gives every request a logger with its request_id, trace_id and span_id
+// (ADR 0014, ADR 0017), and writes one flat "request completed" line per request. The
+// same numbers feed the request duration metric.
 func (s *server) logRequests(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		started := time.Now()
 		logger := s.logger.With("request_id", requestID(r))
+		// The span is made by traced(), around this handler.
+		if ids := trace.SpanContextFromContext(r.Context()); ids.IsValid() {
+			logger = logger.With("trace_id", ids.TraceID().String(), "span_id", ids.SpanID().String())
+		}
 		recorder := &statusRecorder{ResponseWriter: w}
 		request := r.WithContext(withLogger(r.Context(), logger))
 
 		next.ServeHTTP(recorder, request)
 
+		elapsed := time.Since(started)
 		status := recorder.status
 		if status == 0 {
 			status = http.StatusOK
 		}
+		pattern := route(request.Pattern) // set by the router, on the request it was given
+		s.metrics.observe(r.Method, pattern, status, elapsed)
 		level := slog.LevelInfo
 		if status >= 500 { // the shop failed; a 4xx is the caller's mistake and stays info
 			level = slog.LevelError
 		}
 		logger.Log(request.Context(), level, "request completed",
 			"method", r.Method,
-			"route", route(request.Pattern),
+			"route", nullIfEmpty(pattern),
 			"status_code", status,
-			"duration_ms", float64(time.Since(started).Microseconds())/1000,
+			"duration_ms", float64(elapsed.Microseconds())/1000,
 		)
 	})
 }
 
 // route is the matched pattern without its method ("/payments/{payment_id}/capture"),
-// or nil when no route matched, so a million payment IDs stay one route.
-func route(pattern string) any {
+// or "" when no route matched, so a million payment IDs stay one route.
+func route(pattern string) string {
 	if _, path, hasMethod := strings.Cut(pattern, " "); hasMethod {
 		pattern = path
 	}
-	if pattern == "" || pattern == "/" {
-		return nil
+	if pattern == "/" { // the not-found handler
+		return ""
 	}
 	return pattern
+}
+
+// nullIfEmpty logs "" as JSON null, as the other shop services do.
+func nullIfEmpty(s string) any {
+	if s == "" {
+		return nil
+	}
+	return s
 }
 
 func requestID(r *http.Request) string {

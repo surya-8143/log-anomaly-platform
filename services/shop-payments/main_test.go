@@ -33,6 +33,11 @@ func TestRunServesUntilStopped(t *testing.T) {
 
 	started := logs.line(t, map[string]any{"msg": "payments started"})
 	address, _ := started["address"].(string)
+	for _, key := range []string{"request_id", "trace_id", "span_id"} {
+		if _, ok := started[key]; ok {
+			t.Errorf("%s on a line outside any request: %v", key, started)
+		}
+	}
 	request, err := http.NewRequestWithContext(t.Context(), "GET", address+"/healthz", nil)
 	if err != nil {
 		t.Fatal(err)

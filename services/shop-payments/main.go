@@ -78,5 +78,11 @@ func run(ctx context.Context, getenv func(string) string, stdout io.Writer) int 
 		logger.Error("payments did not stop cleanly", "err", errValue(err))
 		return 1
 	}
+	// Nothing to flush yet; with an exporter (a trace backend, later), the last spans
+	// would be sent here.
+	if err := srv.tracing.Shutdown(shutdownCtx); err != nil {
+		logger.Error("payments did not stop cleanly", "err", errValue(err))
+		return 1
+	}
 	return 0
 }

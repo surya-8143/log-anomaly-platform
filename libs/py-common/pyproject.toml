@@ -5,6 +5,7 @@ description = "Shared Python code for the platform services: settings, logging, 
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
+    "opentelemetry-api>=1.46.1",
     "structlog>=26.1.0", # the shared JSON log line (ADR 0014)
 ]
 

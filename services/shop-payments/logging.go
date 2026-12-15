@@ -3,10 +3,12 @@ package main
 // The shared JSON log line (ADR 0014), written with Go's log/slog:
 //
 //	{"time":"2026-12-15T09:00:00.000Z","level":"info","msg":"payment authorized",
-//	 "service":"shop-payments","request_id":"…","payment_id":"pay_…","amount_cents":6993}
+//	 "service":"shop-payments","request_id":"…","trace_id":"4bf9…","span_id":"00f0…",
+//	 "payment_id":"pay_…","amount_cents":6993}
 //
 // slog always writes time, level and msg first; JSON parsers do not care about key order.
-// The message is fixed text, and values go in their own fields.
+// The message is fixed text, and values go in their own fields. Lines written while
+// handling a request carry request_id, trace_id and span_id (ADR 0017); see logRequests.
 
 import (
 	"context"
