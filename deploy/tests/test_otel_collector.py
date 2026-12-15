@@ -20,6 +20,7 @@ SHOP = "log-anomaly-platform"  # the Compose project's name
 TRACE_ID = "0af7651916cd43dd8448eb211c80319c"
 SPAN_ID = "b7ad6b7169203331"
 STEPS = 20
+PROBE = "collector-probe"  # the service name of wait_until_reading's lines
 
 
 @dataclass(frozen=True)
@@ -41,7 +42,8 @@ def collector(
     redpanda: DockerContainer, network: Network, tmp_path_factory: pytest.TempPathFactory
 ) -> Iterator[Path]:
     """The Collector reading a folder laid out like Docker's /var/lib/docker/containers.
-    Yields that folder: log files written there after the start are read from the beginning."""
+    Yields that folder once the Collector reads it: files written there from then on are
+    read from the beginning."""
     ok(redpanda, CREATE_TOPICS)
     logs = tmp_path_factory.mktemp("docker-containers")
     container = (
@@ -55,7 +57,21 @@ def collector(
         .waiting_for(LogMessageWaitStrategy("Everything is ready"))
     )
     with container:
+        wait_until_reading(logs, redpanda)
         yield logs
+
+
+def wait_until_reading(logs: Path, redpanda: DockerContainer) -> None:
+    """ "Everything is ready" can come before the reader's first look at the folder, and a
+    file already there at that look is read from its end (start_at: end), so its lines
+    are skipped. Write a new probe file each second until a probe line reaches logs.raw."""
+    deadline = time.monotonic() + 30
+    while time.monotonic() < deadline:
+        write_docker_log(logs, shop(PROBE), [line(level="info", msg="collector is reading")])
+        time.sleep(1)
+        if any(record.service == PROBE for record in records(redpanda)):
+            return
+    pytest.fail("the Collector read no new file in 30 s")
 
 
 def write_docker_log(
@@ -154,12 +170,15 @@ def sent(collector: Path, redpanda: DockerContainer) -> list[Record]:
     )
     write_docker_log(collector, None, [("stdout", "a container without labels")])
 
+    def written() -> list[Record]:
+        return [record for record in records(redpanda) if record.service != PROBE]
+
     expected = 2 + STEPS + 1
     deadline = time.monotonic() + 30
-    while len(records(redpanda)) < expected and time.monotonic() < deadline:
+    while len(written()) < expected and time.monotonic() < deadline:
         time.sleep(0.5)
     time.sleep(2)  # anything else (the other containers' lines) would have arrived by now
-    return records(redpanda)
+    return written()
 
 
 def test_only_the_shops_lines_are_sent(sent: list[Record]) -> None:
