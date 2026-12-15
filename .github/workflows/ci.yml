@@ -1,5 +1,6 @@
 # Runs on every pull request and on pushes to main.
-# Jobs: lint (ruff, mypy, ESLint, Prettier, golangci-lint) and test (pytest, go test).
+# Jobs: lint (ruff, mypy, ESLint, Prettier, golangci-lint), test (pytest, go test) and
+# test-py313 (the ml tests on Kaggle's Python).
 # Phase 9 adds path filters, coverage and image builds.
 name: ci
 
@@ -93,3 +94,26 @@ jobs:
         run: task test
         env:
           HYPOTHESIS_PROFILE: ci # same generated examples on every run (ml/tests/conftest.py)
+
+  # The repo runs Python 3.12, but Kaggle's notebooks run 3.13 (seen in task 2.7). The
+  # LogBERT notebook runs logad there, so the ml tests run on 3.13 too, before Kaggle does.
+  test-py313:
+    name: test (ml, Python 3.13)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      UV_PYTHON: "3.13" # wins over .python-version in every uv command of this job
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v10.4.2
+
+      # The lockfile covers every Python from 3.12 up, so 3.13 installs exactly as locked.
+      - name: Install Python dependencies (exactly as locked)
+        run: uv sync --all-packages --all-extras --locked
+
+      - name: Test
+        run: uv run --no-sync pytest ml
+        env:
+          HYPOTHESIS_PROFILE: ci

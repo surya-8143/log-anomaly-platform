@@ -44,7 +44,7 @@ Attention is written out as matrix products and a softmax rather than taken from
 
 1. `task ml:kaggle-bundle` writes `ml/data/kaggle/hdfs_v1_sessions.parquet`: session ID, split, template IDs and label (9.5 MB). **The test labels are removed** (null). Kaggle can score the test sessions but cannot measure on them, so ADR 0005 holds by construction.
 2. The user uploads it as a **private** Kaggle Dataset.
-3. The notebook `ml/notebooks/kaggle_logbert.ipynb` installs `logad` from the public GitHub repo with pip. Kaggle's PyTorch, with GPU support, is kept; only `onnx` and `onnxscript` are added for the export.
+3. The notebook `ml/notebooks/kaggle_logbert.ipynb` installs `logad` from the public GitHub repo. Kaggle's PyTorch, with GPU support, is kept; only `onnx` and `onnxscript` are added for the export. _Amended in task 2.7:_ the install uses uv, not pip. drain3 pins `cachetools==4.2.1` and mlflow-skinny needs 5 or newer, so pip refuses `logad`. The repo overrides that pin with a uv setting (`tool.uv.override-dependencies`), which pip cannot apply. So the notebook installs uv with pip, and uv installs `logad` with the same override. A test checks that the notebook's override and extras match the repo's.
 4. `logbert.run` trains, scores, exports `logbert.onnx`, checks it against PyTorch on every hidden position (as in ADR 0010), and writes `metrics.json`.
 5. Everything is zipped into `logbert_output.zip` for download. Task 2.5 imports it on the laptop.
 
@@ -54,10 +54,10 @@ The notebook's logic lives in the package (`logad.logbert`, `logad.kaggle`), whe
 
 ## Consequences
 
-- **The run happens outside DVC.** The zip is the artifact: task 2.5 records its SHA-256 and logs it to MLflow. `metrics.json` records the GPU, the PyTorch and Python versions, and the Git commit of `logad` that pip installed.
+- **The run happens outside DVC.** The zip is the artifact: task 2.5 records its SHA-256 and logs it to MLflow. `metrics.json` records the GPU, the PyTorch and Python versions, and the Git commit of `logad` that was installed.
 - **GPU training is not bit-for-bit reproducible.** Training is seeded, but GPU kernels may round differently. On a CPU, a re-run gives the same model (tested).
 - **The notebook installs from `main`**, so it runs the code of the last merged PR.
-- **Kaggle's image decides the Python version.** `logad` needs 3.12 or newer; the notebook checks first and says so. If Kaggle's Python were older, Colab is the fallback.
+- **Kaggle's image decides the Python version.** `logad` needs 3.12 or newer; the notebook checks first and says so. If Kaggle's Python were older, Colab is the fallback. In task 2.7 Kaggle ran Python 3.13 while the repo uses 3.12, so CI also runs the `ml` tests on 3.13 (job `test-py313`).
 - **The model is slower to score than DeepLog:** a session of n templates needs n model inputs of length n. Task 2.6 measures it.
 
 ## Alternatives considered
