@@ -46,13 +46,19 @@ Run everything through Task (`task --list` shows all tasks):
 | Command       | What it does                                                    |
 | ------------- | --------------------------------------------------------------- |
 | `task setup`  | Install Python, Node and Go dependencies, the git hooks, `.env` |
-| `task lint`   | ruff + mypy, ESLint + Prettier, golangci-lint                   |
+| `task lint`   | ruff + mypy, ESLint + tsc + Prettier, golangci-lint             |
 | `task format` | Auto-fix formatting (ruff format, Prettier, gofmt)              |
-| `task test`   | pytest, go test (Vitest is added with the first Node service)   |
+| `task test`   | pytest, Vitest, go test                                         |
 | `task up`     | Start the local Docker stack (`task up PROFILES=shop,pipeline`) |
 | `task down`   | Stop the local stack                                            |
 
 Local settings live in `.env` (gitignored, made from `.env.example`); Task and Compose read it.
+
+Demo shop (Phase 3), one service at a time on the laptop. Settings come from environment variables (see each service's `src/config.ts`).
+
+| Command                | What it does                                                     |
+| ---------------------- | ---------------------------------------------------------------- |
+| `task shop:storefront` | Run shop-storefront on http://127.0.0.1:3000, restart on changes |
 
 ML (`logad`, run from the repo root). `task ml:repro` runs the whole pipeline (`ml/dvc.yaml`, settings in `ml/params.yaml`); the single steps below are for debugging. With `task up PROFILES=ml` running, evaluations are logged to MLflow at http://127.0.0.1:5000.
 
@@ -92,7 +98,7 @@ ML (`logad`, run from the repo root). `task ml:repro` runs the whole pipeline (`
 ## Tooling
 
 - **Python 3.12** via a **uv workspace** (root `pyproject.toml`). Members: `libs/*`, `services/*` (Python ones), `ml`. ruff, mypy (strict) and pytest are configured in the root `pyproject.toml`.
-- **Node** via **npm workspaces** (root `package.json`). ESLint flat config in `eslint.config.js`, Prettier in `.prettierrc.json`. Version in `.nvmrc`.
+- **Node 24** via **npm workspaces** (root `package.json`). ESLint flat config in `eslint.config.js`, Prettier in `.prettierrc.json`. Version in `.nvmrc`. Node runs TypeScript files directly by dropping the types (no enums, namespaces or parameter properties: `erasableSyntaxOnly`); `tsc` checks types in `task lint` and builds `dist/` for images. Tests use Vitest.
 - **Go** via `go.work`; each Go service is its own module. golangci-lint v2 config in `.golangci.yml`.
 - **pre-commit** runs ruff, Prettier, gitleaks and basic file checks on every commit.
 
@@ -100,5 +106,5 @@ ML (`logad`, run from the repo root). `task ml:repro` runs the whole pipeline (`
 
 - Conventional commits: `feat:`, `fix:`, `chore:`, `docs:`, `test:`, `ci:`, `refactor:`.
 - Branch names: `feat/...`, `fix/...`, `chore/...`, `ci/...`, `docs/...`.
-- Services log JSON to stdout. Every log line carries `trace_id`, `span_id`, `service` and `level`.
+- Services log JSON to stdout. Every log line carries `trace_id`, `span_id`, `service` and `level`. The full format (fixed `msg` text, values in fields, level names) is in ADR 0014.
 - At the end of a phase, tick its checkboxes in `docs/PLAN.md`.
