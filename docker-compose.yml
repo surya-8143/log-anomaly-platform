@@ -344,9 +344,84 @@ services:
     mem_limit: 256m
     restart: unless-stopped
 
+  # The platform's own database (ADR 0026): log events (one partition per day), their
+  # templates, and the parser's state. Published on this machine only, for
+  # `task pipeline:ingestor` and psql.
+  platform-db:
+    image: postgres:17-alpine
+    profiles: [pipeline]
+    environment:
+      POSTGRES_USER: platform
+      POSTGRES_PASSWORD: ${PLATFORM_DB_PASSWORD:-platform-local}
+      POSTGRES_DB: platform
+    ports:
+      - "127.0.0.1:5434:5432"
+    volumes:
+      - platform-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U platform -d platform"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    mem_limit: 256m
+    restart: unless-stopped
+
+  # Creates or updates log-ingestor's tables (Alembic), then exits.
+  ingestor-migrate:
+    build:
+      context: .
+      dockerfile: services/log-ingestor/Dockerfile
+    image: log-anomaly-platform/log-ingestor:local
+    profiles: [pipeline]
+    command: ["log-ingestor", "migrate"]
+    environment:
+      DATABASE_URL: postgresql+psycopg://platform:${PLATFORM_DB_PASSWORD:-platform-local}@platform-db:5432/platform
+    depends_on:
+      platform-db:
+        condition: service_healthy
+    mem_limit: 256m
+    restart: "no"
+
+  # Reads logs.raw, finds each line's template, stores the lines in platform-db and
+  # passes them on to logs.parsed (ADR 0026). Its own log lines are not collected: they
+  # carry no `logging: *shop-logs`, so the Collector leaves them out.
+  log-ingestor:
+    build:
+      context: .
+      dockerfile: services/log-ingestor/Dockerfile
+    image: log-anomaly-platform/log-ingestor:local
+    profiles: [pipeline]
+    environment:
+      KAFKA_BROKERS: redpanda:9092
+      DATABASE_URL: postgresql+psycopg://platform:${PLATFORM_DB_PASSWORD:-platform-local}@platform-db:5432/platform
+      LOG_LEVEL: ${PIPELINE_LOG_LEVEL:-info}
+    ports:
+      - "127.0.0.1:8110:8110" # Prometheus metrics, this machine only
+    depends_on:
+      ingestor-migrate:
+        condition: service_completed_successfully
+      redpanda-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request; urllib.request.urlopen('http://127.0.0.1:8110/metrics', timeout=2)
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 20s
+      start_interval: 1s
+    mem_limit: 256m
+    # On any failure it stops (crash-only); started again, it reads on from the last
+    # batch it marked as read.
+    restart: unless-stopped
+
 volumes:
   mlflow-db:
   mlflow-artifacts:
   orders-db:
   redpanda:
   otel-collector:
+  platform-db:

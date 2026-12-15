@@ -1,0 +1,210 @@
+{
+  "resourceLogs": [
+    {
+      "resource": {
+        "attributes": [
+          {
+            "key": "service.name",
+            "value": {
+              "stringValue": "shop-payments"
+            }
+          }
+        ]
+      },
+      "scopeLogs": [
+        {
+          "scope": {
+            "name": "github.com/open-telemetry/opentelemetry-collector-contrib/receiver/filelogreceiver",
+            "version": "0.167.0"
+          },
+          "logRecords": [
+            {
+              "timeUnixNano": "1797371715293000000",
+              "observedTimeUnixNano": "1797371715424079258",
+              "severityNumber": 9,
+              "severityText": "info",
+              "body": {
+                "stringValue": "payment authorized"
+              },
+              "attributes": [
+                {
+                  "key": "request_id",
+                  "value": {
+                    "stringValue": "7679d827-27d7-409b-961f-d9cc3746cdee"
+                  }
+                },
+                {
+                  "key": "amount_cents",
+                  "value": {
+                    "doubleValue": 61048
+                  }
+                },
+                {
+                  "key": "log.iostream",
+                  "value": {
+                    "stringValue": "stdout"
+                  }
+                },
+                {
+                  "key": "payment_id",
+                  "value": {
+                    "stringValue": "pay_Z523E7O4EQ3QEP37CTKEDXDVFO"
+                  }
+                },
+                {
+                  "key": "order_id",
+                  "value": {
+                    "stringValue": "19eb93b6-d408-490b-8ce4-211bc1df3cff"
+                  }
+                }
+              ],
+              "traceId": "1c620e2169496073305d7c8a60694872",
+              "spanId": "4dc5e2cd180897f1"
+            },
+            {
+              "timeUnixNano": "1797371715293000000",
+              "observedTimeUnixNano": "1797371715424080110",
+              "severityNumber": 9,
+              "severityText": "info",
+              "body": {
+                "stringValue": "request completed"
+              },
+              "attributes": [
+                {
+                  "key": "duration_ms",
+                  "value": {
+                    "doubleValue": 48.527
+                  }
+                },
+                {
+                  "key": "log.iostream",
+                  "value": {
+                    "stringValue": "stdout"
+                  }
+                },
+                {
+                  "key": "request_id",
+                  "value": {
+                    "stringValue": "7679d827-27d7-409b-961f-d9cc3746cdee"
+                  }
+                },
+                {
+                  "key": "route",
+                  "value": {
+                    "stringValue": "/payments/authorize"
+                  }
+                },
+                {
+                  "key": "status_code",
+                  "value": {
+                    "doubleValue": 201
+                  }
+                },
+                {
+                  "key": "method",
+                  "value": {
+                    "stringValue": "POST"
+                  }
+                }
+              ],
+              "traceId": "1c620e2169496073305d7c8a60694872",
+              "spanId": "4dc5e2cd180897f1"
+            },
+            {
+              "timeUnixNano": "1797371715340000000",
+              "observedTimeUnixNano": "1797371715424080776",
+              "severityNumber": 9,
+              "severityText": "info",
+              "body": {
+                "stringValue": "payment captured"
+              },
+              "attributes": [
+                {
+                  "key": "payment_id",
+                  "value": {
+                    "stringValue": "pay_Z523E7O4EQ3QEP37CTKEDXDVFO"
+                  }
+                },
+                {
+                  "key": "log.iostream",
+                  "value": {
+                    "stringValue": "stdout"
+                  }
+                },
+                {
+                  "key": "order_id",
+                  "value": {
+                    "stringValue": "19eb93b6-d408-490b-8ce4-211bc1df3cff"
+                  }
+                },
+                {
+                  "key": "amount_cents",
+                  "value": {
+                    "doubleValue": 61048
+                  }
+                },
+                {
+                  "key": "request_id",
+                  "value": {
+                    "stringValue": "553f81b2-bfc2-462c-bc93-a9cede9af76d"
+                  }
+                }
+              ],
+              "traceId": "1c620e2169496073305d7c8a60694872",
+              "spanId": "7981cdb049fa2434"
+            },
+            {
+              "timeUnixNano": "1797371715340000000",
+              "observedTimeUnixNano": "1797371715424081258",
+              "severityNumber": 9,
+              "severityText": "info",
+              "body": {
+                "stringValue": "request completed"
+              },
+              "attributes": [
+                {
+                  "key": "log.iostream",
+                  "value": {
+                    "stringValue": "stdout"
+                  }
+                },
+                {
+                  "key": "request_id",
+                  "value": {
+                    "stringValue": "553f81b2-bfc2-462c-bc93-a9cede9af76d"
+                  }
+                },
+                {
+                  "key": "method",
+                  "value": {
+                    "stringValue": "POST"
+                  }
+                },
+                {
+                  "key": "route",
+                  "value": {
+                    "stringValue": "/payments/{payment_id}/capture"
+                  }
+                },
+                {
+                  "key": "duration_ms",
+                  "value": {
+                    "doubleValue": 43.385
+                  }
+                },
+                {
+                  "key": "status_code",
+                  "value": {
+                    "doubleValue": 200
+                  }
+                }
+              ],
+              "traceId": "1c620e2169496073305d7c8a60694872",
+              "spanId": "7981cdb049fa2434"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

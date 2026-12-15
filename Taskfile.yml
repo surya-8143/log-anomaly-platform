@@ -167,6 +167,22 @@ tasks:
     cmds:
       - docker compose exec redpanda rpk topic list
 
+  pipeline:ingestor:
+    desc: "Migrate platform-db, then run log-ingestor on this machine, metrics on http://127.0.0.1:8110/metrics (needs `task up PROFILES=pipeline`, then `docker compose stop log-ingestor`)"
+    env:
+      HOST: 127.0.0.1
+    cmds:
+      # platform-db on 127.0.0.1:5434; Redpanda on 127.0.0.1:19092 (the default).
+      - >-
+        export DATABASE_URL="postgresql+psycopg://platform:${PLATFORM_DB_PASSWORD:-platform-local}@127.0.0.1:5434/platform"
+        && uv run log-ingestor migrate
+        && uv run log-ingestor run
+
+  pipeline:psql:
+    desc: "A SQL prompt in platform-db: log_events, log_templates, parser_state (\\q to leave)"
+    cmds:
+      - docker compose exec platform-db psql -U platform -d platform
+
   # ---------------------------------------------------------------- ML (logad)
   ml:download:
     desc: Download, verify and unpack Loghub HDFS_v1 into ml/data/raw/ (178 MB)

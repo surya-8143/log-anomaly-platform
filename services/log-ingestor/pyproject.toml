@@ -1,0 +1,27 @@
+[project]
+name = "log-ingestor"
+version = "0.1.0"
+description = "Reads logs.raw, parses each line into a template (Drain3), stores it in Postgres and passes it on to logs.parsed."
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "alembic>=1.20.1", # database migrations
+    "confluent-kafka>=2.16.2", # Kafka client (librdkafka): reads logs.raw, writes logs.parsed
+    "log-templates", # the same masking + Drain3 parsing as ml/ (ADR 0025)
+    "prometheus-client>=0.26.0",
+    "psycopg[binary]>=3.3.10", # Postgres driver
+    "py-common",
+    "pydantic-settings>=2.16.4",
+    "sqlalchemy>=2.1.10",
+]
+
+[project.scripts]
+log-ingestor = "log_ingestor.cli:main"
+
+[tool.uv.sources]
+log-templates = { workspace = true }
+py-common = { workspace = true }
+
+[build-system]
+requires = ["uv_build>=0.13.14,<0.14"]
+build-backend = "uv_build"
