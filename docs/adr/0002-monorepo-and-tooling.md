@@ -21,7 +21,7 @@ The platform has about ten components in three languages: Python (ML, ingestor, 
 ## Consequences
 
 - One PR can change a contract and every producer and consumer of it, with one CI run proving they still agree.
-- Shared code (`py-common`, `logad.parsing`) is imported directly, with no publishing step.
+- Shared code (`py-common`, `logad.parsing`) is imported directly, with no publishing step. (Since ADR 0025 the parser is the library `libs/log-templates`.)
 - The Taskfile discovers Python projects (folders with a `pyproject.toml`) and Go modules (folders with a `go.mod`), so a new service is linted and tested without editing the Taskfile.
 - mypy runs once per Python project, because two projects may each have a `tests/test_config.py`, which would clash in a single run. pytest avoids the same clash with `--import-mode=importlib`.
 - CI has to use path filters (Phase 9) so a dashboard change does not rebuild every image.

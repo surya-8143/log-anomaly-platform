@@ -332,8 +332,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command == "download":
         print(fetch(DATASETS[args.dataset], args.raw_dir))
     elif args.command == "parse":
+        from log_templates import DrainSettings, TemplateParser
         from logad.hdfs import parse_log
-        from logad.parsing import DrainSettings, TemplateParser
 
         overrides = {"sim_th": args.sim_th, "depth": args.depth}
         settings = DrainSettings(**{k: v for k, v in overrides.items() if v is not None})

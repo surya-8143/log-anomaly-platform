@@ -16,6 +16,11 @@ stages:
   parse:
     cmd: uv run logad parse --sim-th 0.9 --depth 4
     deps:
+    - path: ../libs/log-templates/src/log_templates
+      hash: md5
+      md5: 3d4a8c58aab0717f32fdcacc31b3b350.dir
+      size: 4664
+      nfiles: 3
     - path: data/raw/HDFS_v1/HDFS.log
       hash: md5
       md5: 203a5f50203972827ec72f9b949b9dd7
@@ -26,12 +31,8 @@ stages:
       size: 696
     - path: src/logad/hdfs.py
       hash: md5
-      md5: 05fdc59f694c76ea4ad4d29bd2288402
+      md5: 7874aba1841ab3376e80c7785e64a1a6
       size: 6478
-    - path: src/logad/parsing.py
-      hash: md5
-      md5: 23b1c619851e0bebc3927d4247ec220a
-      size: 4367
     - path: src/logad/schemas.py
       hash: md5
       md5: 78bba25af0f40cb038f1598fcbeef337
@@ -44,7 +45,7 @@ stages:
     outs:
     - path: data/interim/hdfs_v1
       hash: md5
-      md5: fe990c7f9e0e15c35dad1103dc6a5d49.dir
+      md5: 882acabd662e2719964cdeaff80dfdfa.dir
       size: 98520062
       nfiles: 3
   sessionize:

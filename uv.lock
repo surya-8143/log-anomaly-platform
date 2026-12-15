@@ -16,6 +16,7 @@ resolution-markers = [
 
 [manifest]
 members = [
+    "log-templates",
     "logad",
     "py-common",
     "shop-orders",
@@ -2325,12 +2326,23 @@ wheels = [
 ]
 
 [[package]]
+name = "log-templates"
+version = "0.1.0"
+source = { editable = "libs/log-templates" }
+dependencies = [
+    { name = "drain3" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "drain3", specifier = ">=0.9.11" }]
+
+[[package]]
 name = "logad"
 version = "0.1.0"
 source = { editable = "ml" }
 dependencies = [
-    { name = "drain3" },
     { name = "joblib" },
+    { name = "log-templates" },
     { name = "matplotlib" },
     { name = "mlflow-skinny" },
     { name = "numpy" },
@@ -2353,8 +2365,8 @@ train = [
 
 [package.metadata]
 requires-dist = [
-    { name = "drain3", specifier = ">=0.9.11" },
     { name = "joblib", specifier = ">=1.6.0" },
+    { name = "log-templates", editable = "libs/log-templates" },
     { name = "matplotlib", specifier = ">=3.11.2" },
     { name = "mlflow-skinny", specifier = ">=3.18.1" },
     { name = "numpy", specifier = ">=2.5.5" },

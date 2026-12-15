@@ -27,8 +27,8 @@ import polars as pl
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from log_templates import TemplateParser
 from logad.files import write_json
-from logad.parsing import TemplateParser
 from logad.schemas import EVENTS, TEMPLATES, validated
 
 log = logging.getLogger(__name__)
