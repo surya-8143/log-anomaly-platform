@@ -69,7 +69,7 @@ func run(ctx context.Context, getenv func(string) string, stdout io.Writer) int 
 	}
 	logger.Info("payments started", "address", "http://"+listener.Addr().String())
 	if cfg.faultToken != "" {
-		go srv.faults.leakLoop(ctx) // grows a memory leak fault, if one is switched on
+		go srv.faults.leakLoop(ctx, time.Second) // grows a memory leak fault, if one is switched on
 	}
 
 	served := make(chan error, 1)

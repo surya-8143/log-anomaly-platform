@@ -226,11 +226,13 @@ log-anomaly-platform/
 - [x] 3.5 Fault hooks in each service: an internal admin endpoint, protected by a token, that can set an error rate, add latency, leak memory or crash the service.
 - [x] 3.6 Traffic generator: a k6 container running realistic user journeys, with traffic that varies over time.
 - [x] 3.7 Compose `shop` profile: healthchecks, memory limits, Postgres and Toxiproxy.
-- [ ] 3.8 Tests:
+- [x] 3.8 Tests:
   - storefront: Vitest + supertest
   - orders: pytest + Testcontainers Postgres
   - payments: Go table tests
 - **Done when:** after `task up`, traffic flows and the JSON logs carry trace_ids that match across all 3 services.
+- **Explain-back:** How does one checkout's trace_id end up in all three services' logs? Why does orders reach Postgres through Toxiproxy? Why is there no coverage target for the shop's tests?
+- **Your turn:** make shop-payments decline currencies the shop does not take (402 `currency_not_supported`, accepted currencies from a setting), test first with a new row in a Go table test.
 
 ### Phase 4: Log pipeline
 

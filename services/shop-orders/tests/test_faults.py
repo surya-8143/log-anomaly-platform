@@ -3,6 +3,7 @@
 None of these tests needs the database: a fault strikes before the route reaches it.
 """
 
+import asyncio
 import json
 import time
 from datetime import UTC, datetime, timedelta
@@ -14,7 +15,7 @@ from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
 from orders_testing import log_line, running_shop
-from shop_orders.faults import Faults, FaultSettings
+from shop_orders.faults import Faults, FaultSettings, leak_loop
 
 TOKEN = "test-token-0123456789abcdef"  # made up for these tests
 AUTHORIZED = {"Authorization": f"Bearer {TOKEN}"}
@@ -192,6 +193,49 @@ def test_a_leak_grows_up_to_the_cap_and_is_freed() -> None:
 
         assert leaked == [2, 4, 5, 5]
         assert cleared == ALL_OFF
+
+
+class FaultsThatReportTheCap(Faults):
+    """Faults that set `at_cap` once the leak reaches its cap, so a test can wait for it."""
+
+    def __init__(self, leak_cap_mb: int) -> None:
+        super().__init__(leak_cap_mb=leak_cap_mb)
+        self.at_cap = asyncio.Event()
+
+    def grow(self) -> None:
+        super().grow()
+        if self.state()["leaked_mb"] >= self.leak_cap_mb:
+            self.at_cap.set()
+
+
+def test_the_leak_loop_grows_the_leak_until_cancelled() -> None:
+    faults = FaultsThatReportTheCap(leak_cap_mb=3)
+    faults.apply(FaultSettings(leak_mb_per_s=1))
+
+    async def leak_to_the_cap() -> None:
+        # Every millisecond instead of every second; still 1 MB a step.
+        loop = asyncio.create_task(leak_loop(faults, every_s=0.001))
+        await faults.at_cap.wait()
+        loop.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await loop
+
+    asyncio.run(asyncio.wait_for(leak_to_the_cap(), timeout=5))
+
+    assert faults.state()["leaked_mb"] == 3
+
+
+def test_a_fault_body_over_64_kb_is_refused() -> None:
+    body = json.dumps({"latency_ms": 10, "padding": "x" * 70_000})
+    with running_shop(None, fault_token=TOKEN) as shop:
+        answer = shop.http.put("/admin/faults", content=body, headers=AUTHORIZED)
+
+        assert answer.status_code == 400
+        assert answer.json() == {
+            "error": "invalid_request",
+            "message": "the body is larger than 64 KB",
+        }
+        assert shop.http.get("/admin/faults", headers=AUTHORIZED).json() == ALL_OFF
 
 
 def test_a_crash_answers_then_ends_the_process() -> None:

@@ -1,9 +1,17 @@
 /** Starts the storefront. `npm run dev` runs this file directly on Node 24. */
 import { buildApp } from "./app.ts";
-import { loadConfig } from "./config.ts";
+import { loadConfig, type Config } from "./config.ts";
 import { createLogger } from "./logger.ts";
 
-const config = loadConfig();
+let config: Config;
+try {
+  config = loadConfig();
+} catch (error) {
+  // One JSON line and exit code 2, as orders and payments do, not a stack trace.
+  const detail = error instanceof Error ? error.message : String(error);
+  createLogger("info").fatal({ detail }, "invalid settings");
+  process.exit(2);
+}
 const logger = createLogger(config.logLevel);
 const app = buildApp({ config, logger });
 

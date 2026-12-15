@@ -128,8 +128,23 @@ describe("checkout when shop-orders fails", () => {
       reason: "bad_response",
     },
     {
+      what: "answers with JSON that is not an object",
+      answer: (response: ServerResponse) => json(response, 201, "pending"),
+      status: 502,
+      reason: "bad_response",
+    },
+    {
       what: "does not answer in time",
       answer: () => undefined, // never answers; checkout waits 200 ms
+      status: 504,
+      reason: "timeout",
+    },
+    {
+      what: "sends its answer's start but not the rest in time",
+      answer: (response: ServerResponse) => {
+        response.writeHead(201, { "content-type": "application/json" });
+        response.write('{"order_id": '); // and then nothing; checkout waits 200 ms in all
+      },
       status: 504,
       reason: "timeout",
     },

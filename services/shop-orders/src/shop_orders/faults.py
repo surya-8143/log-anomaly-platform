@@ -119,10 +119,11 @@ class Faults:
             self.clear()
 
 
-async def leak_loop(faults: Faults) -> None:
-    """Grow the leak every second, until cancelled."""
+async def leak_loop(faults: Faults, every_s: float = 1.0) -> None:
+    """Grow the leak once every `every_s` seconds (one second in the service, the leak's
+    unit), until cancelled."""
     while True:
-        await asyncio.sleep(1)
+        await asyncio.sleep(every_s)
         faults.grow()
 
 

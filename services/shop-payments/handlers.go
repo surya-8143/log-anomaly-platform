@@ -179,22 +179,24 @@ func (s *server) getPayment(w http.ResponseWriter, r *http.Request) {
 }
 
 // process waits the simulated card network time. It returns false, having answered
-// nothing, when the caller hangs up first (shop-orders' deadline passed).
+// nothing, when the caller has hung up (shop-orders' deadline passed): during that time,
+// or before, such as during a latency fault.
 func (s *server) process(ctx context.Context, w http.ResponseWriter, step string) bool {
-	if s.cfg.processingDelay <= 0 {
-		return true
+	if s.cfg.processingDelay > 0 {
+		wait := time.Duration(float64(s.cfg.processingDelay) * (0.5 + s.random()))
+		timer := time.NewTimer(wait)
+		select {
+		case <-timer.C:
+		case <-ctx.Done():
+		}
+		timer.Stop()
 	}
-	wait := time.Duration(float64(s.cfg.processingDelay) * (0.5 + s.random()))
-	timer := time.NewTimer(wait)
-	defer timer.Stop()
-	select {
-	case <-timer.C:
-		return true
-	case <-ctx.Done():
+	if ctx.Err() != nil {
 		loggerFrom(ctx).WarnContext(ctx, "caller gave up", "step", step)
 		w.WriteHeader(statusClientGaveUp) // only for the request log line
 		return false
 	}
+	return true
 }
 
 func notFoundRoute(w http.ResponseWriter, r *http.Request) {
@@ -207,8 +209,11 @@ func paymentNotFound(w http.ResponseWriter) {
 
 // decodeJSON reads one JSON object of at most 1 MB into v. Numbers must be numbers:
 // "6993" (text) or 69.93 for amount_cents are refused, not converted.
+// maxBodyBytes is the largest request body payments reads.
+const maxBodyBytes = 1 << 20
+
 func decodeJSON(w http.ResponseWriter, r *http.Request, v any) error {
-	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBodyBytes))
 	if err := decoder.Decode(v); err != nil {
 		return fmt.Errorf("the body is not a valid JSON object: %s", strings.TrimPrefix(err.Error(), "json: "))
 	}

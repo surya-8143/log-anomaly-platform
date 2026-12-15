@@ -94,6 +94,24 @@ tasks:
 
   # ---------------------------------------------------------------- Demo shop
   # Ports 8100-8102 on the laptop (ADR 0015): 3000 and 8001 are often taken.
+  shop:cover:
+    desc: Which lines the shop's tests run, per service (ADR 0022); HTML in each service's coverage/ folder
+    cmds:
+      - cd services/shop-storefront && npx vitest run --coverage
+      # A folder path, not the package name: Alembic loads migrations/env.py under
+      # another module name, and coverage would not count it.
+      - >-
+        mkdir -p services/shop-orders/coverage &&
+        COVERAGE_FILE=services/shop-orders/coverage/.coverage
+        uv run pytest services/shop-orders
+        --cov=services/shop-orders/src/shop_orders
+        --cov-report=term --cov-report=html:services/shop-orders/coverage
+      - >-
+        cd services/shop-payments && mkdir -p coverage
+        && go test -coverprofile=coverage/cover.out ./...
+        && go tool cover -func=coverage/cover.out
+        && go tool cover -html=coverage/cover.out -o coverage/index.html
+
   shop:storefront:
     desc: Run shop-storefront on http://127.0.0.1:8100, restarting on changes (Node 24)
     dir: services/shop-storefront

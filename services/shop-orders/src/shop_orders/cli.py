@@ -2,6 +2,7 @@
 
 import argparse
 import logging
+import socket
 
 import uvicorn
 from alembic import command
@@ -75,8 +76,23 @@ def serve(settings: Settings) -> int:
         database=settings.database_for_logs,
         fault_hooks=settings.fault_hooks,
     )
-    build_server(settings).run()  # stops on SIGTERM or Ctrl+C, after open requests finish
+    try:
+        listener = bind(settings.host, settings.port)
+    except OSError as exc:
+        logger.critical("orders failed to start", err=exc)
+        return 1
+    # Stops on SIGTERM or Ctrl+C, after open requests finish.
+    build_server(settings).run(sockets=[listener])
     return 0
+
+
+def bind(host: str, port: int) -> socket.socket:
+    """The listening socket, opened before the server starts. Left to uvicorn, a port in
+    use would come after "orders started" (written when the app starts), as an error with
+    the address inside its text, and exit code 3; here it is one "orders failed to start"
+    line and exit code 1, as in the other shop services."""
+    family = socket.AF_INET6 if ":" in host else socket.AF_INET
+    return socket.create_server((host, port), family=family)
 
 
 def build_server(settings: Settings, app: FastAPI | None = None) -> uvicorn.Server:
