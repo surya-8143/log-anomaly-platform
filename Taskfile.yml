@@ -121,6 +121,24 @@ tasks:
     cmds:
       - go run .
 
+  # Simulated shoppers (ADR 0019) with the k6 installed on this machine. Settings are
+  # TRAFFIC_* variables: `task shop:traffic -- -e TRAFFIC_RUN_MINUTES=10`.
+  shop:traffic:
+    desc: "Simulated shoppers (k6) on the storefront at 127.0.0.1:8100: a day every hour, for 24 h"
+    dir: loadtest
+    env:
+      K6_NO_USAGE_REPORT: "true" # no usage statistics sent to Grafana Labs
+    cmds:
+      - k6 run {{.CLI_ARGS}} src/traffic.ts
+
+  shop:traffic-smoke:
+    desc: Every shopping journey 10 times, without pauses; fails unless the shop answers as it should
+    dir: loadtest
+    env:
+      K6_NO_USAGE_REPORT: "true"
+    cmds:
+      - k6 run --quiet {{.CLI_ARGS}} src/smoke.ts
+
   # ---------------------------------------------------------------- ML (logad)
   ml:download:
     desc: Download, verify and unpack Loghub HDFS_v1 into ml/data/raw/ (178 MB)

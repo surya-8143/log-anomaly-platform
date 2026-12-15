@@ -56,12 +56,14 @@ Local settings live in `.env` (gitignored, made from `.env.example`); Task and C
 
 Demo shop (Phase 3), one service at a time on the laptop, on ports 8100-8102 (3000 and 8001 are taken by other projects' containers). Settings come from environment variables (each service's `config` file).
 
-| Command                 | What it does                                                         |
-| ----------------------- | -------------------------------------------------------------------- |
-| `task up PROFILES=shop` | Start orders-db and Toxiproxy (database on 5433, Toxiproxy API 8474) |
-| `task shop:storefront`  | Run shop-storefront on http://127.0.0.1:8100, restart on changes     |
-| `task shop:orders`      | Migrate orders-db, then run shop-orders on http://127.0.0.1:8101     |
-| `task shop:payments`    | Run shop-payments on http://127.0.0.1:8102 (fake payments)           |
+| Command                   | What it does                                                         |
+| ------------------------- | -------------------------------------------------------------------- |
+| `task up PROFILES=shop`   | Start orders-db and Toxiproxy (database on 5433, Toxiproxy API 8474) |
+| `task shop:storefront`    | Run shop-storefront on http://127.0.0.1:8100, restart on changes     |
+| `task shop:orders`        | Migrate orders-db, then run shop-orders on http://127.0.0.1:8101     |
+| `task shop:payments`      | Run shop-payments on http://127.0.0.1:8102 (fake payments)           |
+| `task shop:traffic`       | Simulated shoppers (k6): a day every hour, for 24 h (ADR 0019)       |
+| `task shop:traffic-smoke` | Every shopping journey 10 times, fast; fails if the shop misbehaves  |
 
 ML (`logad`, run from the repo root). `task ml:repro` runs the whole pipeline (`ml/dvc.yaml`, settings in `ml/params.yaml`); the single steps below are for debugging. With `task up PROFILES=ml` running, evaluations are logged to MLflow at http://127.0.0.1:5000.
 
@@ -93,6 +95,7 @@ ML (`logad`, run from the repo root). `task ml:repro` runs the whole pipeline (`
 | `libs/py-common/` | Shared Python code: settings, logging, Kafka client, models from contracts  |
 | `services/`       | `shop-*` (the monitored demo shop) and the platform services                |
 | `dashboard/`      | React app                                                                   |
+| `loadtest/`       | k6 scripts in TypeScript (run by k6, not Node): the shop's traffic          |
 | `ml/`             | `logad` package: parsing, sessionizing, features, models, evaluation, ONNX  |
 | `contracts/`      | JSON Schemas and `openapi.json`: the source of truth for message/API shapes |
 | `deploy/`         | Helm charts, k3d, Argo CD, Terraform                                        |
@@ -112,5 +115,6 @@ ML (`logad`, run from the repo root). `task ml:repro` runs the whole pipeline (`
 - Services log JSON to stdout. Every line carries `service` and `level`; lines written while handling a request also carry `request_id`, `trace_id` and `span_id`. The full format (fixed `msg` text, values in fields, level names) is in ADR 0014. Library log lines with values inside the text (httpx, uvicorn, Alembic) are turned down to warnings.
 - Traces and metrics (ADR 0017): W3C `traceparent` between services (OpenTelemetry; spans are not exported), and `GET /metrics` with one histogram, `http_server_request_duration_seconds{method, route, status_code}`, the same in every service.
 - Fault hooks (ADR 0018): with `FAULT_TOKEN` set in `.env`, each shop service has `GET/PUT/DELETE /admin/faults` (error rate, latency, memory leak) and `POST /admin/crash`, behind `Authorization: Bearer <token>`. Admin requests are not logged, traced or counted (the detector must see only symptoms); faults hit the shop's routes, not the probes or `/metrics`. Empty token: the routes do not exist.
+- Shop traffic (ADR 0019): k6 journeys (browse, abandon a cart, buy, mistakes) start at a rate that follows a day squeezed into 60 minutes. k6 sends no `traceparent`: one request is one trace. Settings are `TRAFFIC_*` variables; the container is the Compose profile `traffic`.
 - shop-orders' design (order flow, deadlines, database faults) is in ADR 0015. shop-payments' simulation (declines, processing time) is in ADR 0016.
 - At the end of a phase, tick its checkboxes in `docs/PLAN.md`.

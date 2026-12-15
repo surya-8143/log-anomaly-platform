@@ -5,6 +5,7 @@
   "type": "module",
   "workspaces": [
     "services/shop-storefront",
+    "loadtest",
     "dashboard",
     "e2e"
   ],

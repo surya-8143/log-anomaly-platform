@@ -1,0 +1,24 @@
+{
+  // Type-checks the k6 scripts and their tests (`npm run typecheck`). k6 runs the .ts
+  // files itself (it removes the types), so nothing is emitted. The scripts run in k6,
+  // not Node: k6's types, not Node's.
+  "compilerOptions": {
+    "target": "es2022",
+    "lib": ["es2022"],
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "types": ["k6"],
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "exactOptionalPropertyTypes": true,
+    "noImplicitOverride": true,
+    "noFallthroughCasesInSwitch": true,
+    // Imports name the .ts file, as k6 needs; only syntax that can be erased is allowed.
+    "allowImportingTsExtensions": true,
+    "erasableSyntaxOnly": true,
+    "verbatimModuleSyntax": true,
+    "skipLibCheck": true,
+    "noEmit": true
+  },
+  "include": ["src", "test", "vitest.config.ts"]
+}
