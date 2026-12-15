@@ -62,9 +62,11 @@ tasks:
         cmd: uv run mypy "{{.ITEM | toSlash}}"
 
   lint:js:
-    desc: "JS/TS: ESLint, plus Prettier for JS, TS, JSON, YAML and Markdown"
+    desc: "JS/TS: ESLint, the TypeScript type check, and Prettier for JS, TS, JSON, YAML and Markdown"
     cmds:
       - npx eslint .
+      # Node runs .ts files by dropping the types without checking them, so tsc checks them here.
+      - npm run typecheck --workspaces --if-present
       - npx prettier --check .
 
   lint:go:
@@ -83,11 +85,21 @@ tasks:
         cmd: cd "{{.ITEM | toSlash}}" && golangci-lint fmt ./...
 
   test:
-    desc: Run the unit tests (pytest, go test)
+    desc: Run the unit tests (pytest, Vitest, go test)
     cmds:
       - uv run pytest
+      - npm test --workspaces --if-present
       - for: { var: GO_MODULES }
         cmd: cd "{{.ITEM | toSlash}}" && go test ./...
+
+  # ---------------------------------------------------------------- Demo shop
+  shop:storefront:
+    desc: Run shop-storefront on http://127.0.0.1:3000, restarting on changes (Node 24)
+    dir: services/shop-storefront
+    env:
+      HOST: 127.0.0.1 # this laptop only; the container listens on 0.0.0.0 (the default)
+    cmds:
+      - npm run dev
 
   # ---------------------------------------------------------------- ML (logad)
   ml:download:

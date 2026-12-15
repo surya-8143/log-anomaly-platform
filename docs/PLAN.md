@@ -216,7 +216,7 @@ log-anomaly-platform/
 
 ### Phase 3: Demo shop (the system being monitored)
 
-- [ ] 3.1 `shop-storefront` (Fastify + pino JSON logs): `/products`, `/cart`, `/checkout`; checkout calls orders.
+- [x] 3.1 `shop-storefront` (Fastify + pino JSON logs): `/products`, `/cart`, `/checkout`; checkout calls orders.
 - [ ] 3.2 `shop-orders` (FastAPI, SQLAlchemy, Alembic, structlog): creates orders and calls payments. Reaches Postgres **through Toxiproxy**.
 - [ ] 3.3 `shop-payments` (Go, slog JSON): simulated authorize/capture, fake data only.
 - [ ] 3.4 OpenTelemetry in all 3 services:

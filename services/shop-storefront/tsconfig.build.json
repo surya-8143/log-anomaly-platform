@@ -1,0 +1,11 @@
+{
+  // The container image runs plain JavaScript from dist/ (`npm run build`).
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "rootDir": "src",
+    "outDir": "dist",
+    "sourceMap": true
+  },
+  "include": ["src"]
+}

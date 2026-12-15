@@ -1,5 +1,5 @@
 # Runs on every pull request and on pushes to main.
-# Jobs: lint (ruff, mypy, ESLint, Prettier, golangci-lint), test (pytest, go test) and
+# Jobs: lint (ruff, mypy, ESLint, tsc, Prettier, golangci-lint), test (pytest, Vitest, go test) and
 # test-py313 (the ml tests on Kaggle's Python).
 # Phase 9 adds path filters, coverage and image builds.
 name: ci
@@ -74,6 +74,12 @@ jobs:
       - name: Set up uv
         uses: astral-sh/setup-uv@v10.4.2
 
+      - name: Set up Node
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
       - name: Set up Go
         uses: actions/setup-go@v7
         with:
@@ -86,8 +92,10 @@ jobs:
           version: 3.55.0
 
       # --all-extras: the DeepLog tests need PyTorch (ml[train], the CPU build on Linux).
-      - name: Install Python dependencies (exactly as locked)
-        run: uv sync --all-packages --all-extras --locked
+      - name: Install dependencies (exactly as locked)
+        run: |
+          uv sync --all-packages --all-extras --locked
+          npm ci
 
       # Uses the committed fixtures only: no dataset download, no network.
       - name: Test
