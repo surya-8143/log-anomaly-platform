@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -63,6 +64,30 @@ func (b *logBuffer) line(t *testing.T, match map[string]any) map[string]any {
 	}
 }
 
+// atLeast waits up to 2 s until n lines have been written, and returns them.
+func (b *logBuffer) atLeast(t *testing.T, n int) []map[string]any {
+	t.Helper()
+	var lines []map[string]any
+	eventually(t, fmt.Sprintf("%d log lines", n), func() bool {
+		lines = b.lines(t)
+		return len(lines) >= n
+	})
+	return lines
+}
+
+// eventually waits up to 2 s for done to be true. A request's log line, metric and span
+// are finished a moment after its answer is sent.
+func eventually(t *testing.T, what string, done func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for !done() {
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for %s", what)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
 func matches(line, match map[string]any) bool {
 	for key, want := range match {
 		if got, ok := line[key]; !ok || got != want {
@@ -91,10 +116,14 @@ func testConfig() config {
 	}
 }
 
-func newTestShop(t *testing.T, cfg config, random func() float64) *testShop {
+// newTestShop starts the service; each change (if any) is applied to it first.
+func newTestShop(t *testing.T, cfg config, random func() float64, changes ...func(*server)) *testShop {
 	t.Helper()
 	logs := &logBuffer{}
 	srv := newServer(cfg, newLogger(logs, cfg.logLevel), random)
+	for _, change := range changes {
+		change(srv)
+	}
 	ts := httptest.NewServer(srv.handler())
 	t.Cleanup(ts.Close)
 	return &testShop{t: t, url: ts.URL, logs: logs, server: srv}

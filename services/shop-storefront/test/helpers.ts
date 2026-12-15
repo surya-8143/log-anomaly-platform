@@ -1,8 +1,14 @@
 /** Test helpers: settings, a log capture and a stand-in for shop-orders on a real port. */
-import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import {
+  createServer,
+  type IncomingHttpHeaders,
+  type IncomingMessage,
+  type ServerResponse,
+} from "node:http";
 import type { AddressInfo } from "node:net";
 import { Writable } from "node:stream";
 
+import type { TracerProvider } from "@opentelemetry/sdk-trace";
 import supertest from "supertest";
 import { vi } from "vitest";
 
@@ -67,13 +73,20 @@ export interface Shop {
 
 /** The storefront on a free port, logging into memory. */
 export async function startShop(
-  options: { config?: Partial<Config>; orders?: OrdersClient } = {},
+  options: {
+    config?: Partial<Config>;
+    orders?: OrdersClient;
+    tracerProvider?: TracerProvider;
+  } = {},
 ): Promise<Shop> {
   const { logger, lines } = captureLogs();
   const config = testConfig(options.config);
-  const app = buildApp(
-    options.orders === undefined ? { config, logger } : { config, logger, orders: options.orders },
-  );
+  const app = buildApp({
+    config,
+    logger,
+    ...(options.orders === undefined ? {} : { orders: options.orders }),
+    ...(options.tracerProvider === undefined ? {} : { tracerProvider: options.tracerProvider }),
+  });
   await app.listen({ host: config.host, port: 0 });
   return { http: supertest(app.server), lines, close: () => app.close() };
 }
@@ -82,6 +95,8 @@ export interface FakeOrders {
   readonly url: string;
   /** The bodies checkout sent, in order. */
   readonly received: unknown[];
+  /** The headers of those requests. */
+  readonly headers: IncomingHttpHeaders[];
   close(): Promise<void>;
 }
 
@@ -90,7 +105,9 @@ type Handler = (body: unknown, response: ServerResponse) => void;
 /** An HTTP server standing in for shop-orders; `handle` decides each answer. */
 export async function fakeOrders(handle: Handler): Promise<FakeOrders> {
   const received: unknown[] = [];
+  const headers: IncomingHttpHeaders[] = [];
   const server = createServer((request: IncomingMessage, response: ServerResponse) => {
+    headers.push(request.headers);
     const chunks: Buffer[] = [];
     request.on("data", (chunk: Buffer) => chunks.push(chunk));
     request.on("end", () => {
@@ -104,6 +121,7 @@ export async function fakeOrders(handle: Handler): Promise<FakeOrders> {
   return {
     url: `http://127.0.0.1:${port}`,
     received,
+    headers,
     close: () =>
       new Promise<void>((resolve) => {
         server.closeAllConnections();

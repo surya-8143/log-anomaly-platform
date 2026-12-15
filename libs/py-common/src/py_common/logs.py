@@ -3,7 +3,7 @@
 One JSON object per line, on stdout::
 
     {"level":"info","time":"2026-12-15T09:00:00.000Z","service":"shop-orders",
-     "request_id":"…","order_id":"…","msg":"order paid"}
+     "request_id":"…","trace_id":"4bf9…","span_id":"00f0…","order_id":"…","msg":"order paid"}
 
 - ``msg`` is fixed text, so the log parser (Drain3) sees one template per kind of event.
   Values go in their own fields: ``log.info("order paid", order_id=order_id)``.
@@ -12,7 +12,8 @@ One JSON object per line, on stdout::
   Alembic) get the same shape, with a ``logger`` field that names the library.
 - An exception goes in an ``err`` field: ``{"type", "message", "stack"}``. Pass it as
   ``err=exc``, or call ``log.exception(...)`` inside an ``except`` block.
-- ``trace_id`` and ``span_id`` join in task 3.4 (OpenTelemetry).
+- A line written inside an OpenTelemetry span (while handling a request) carries the
+  span's ``trace_id`` and ``span_id`` (ADR 0017); a line outside any span has neither.
 
 Fields bound with ``structlog.contextvars.bound_contextvars(request_id=...)`` appear on
 every line written inside that block, also from other functions.
@@ -28,6 +29,7 @@ from datetime import UTC, datetime
 from typing import Any, Literal, TextIO, get_args
 
 import structlog
+from opentelemetry import trace
 from structlog.typing import EventDict, Processor, WrappedLogger
 
 LogLevel = Literal["debug", "info", "warn", "error", "fatal"]
@@ -53,6 +55,7 @@ def configure_logging(service: str, level: LogLevel = "info", stream: TextIO | N
     shared format. Calling it again replaces the earlier setup (tests do this)."""
     shared: list[Processor] = [
         structlog.contextvars.merge_contextvars,  # fields bound per request
+        _add_trace,
         structlog.stdlib.add_log_level,
         _rename_level,
         _add_time,
@@ -99,6 +102,16 @@ def get_logger(**fields: Any) -> structlog.stdlib.BoundLogger:
     """
     logger: structlog.stdlib.BoundLogger = structlog.stdlib.get_logger(**fields)
     return logger
+
+
+def _add_trace(_: WrappedLogger, __: str, event_dict: EventDict) -> EventDict:
+    """The IDs of the span in progress, so the detector can group one request's lines
+    across services. Lines outside any span (start, stop) get none."""
+    ids = trace.get_current_span().get_span_context()
+    if ids.is_valid:
+        event_dict.setdefault("trace_id", trace.format_trace_id(ids.trace_id))
+        event_dict.setdefault("span_id", trace.format_span_id(ids.span_id))
+    return event_dict
 
 
 def _rename_level(_: WrappedLogger, __: str, event_dict: EventDict) -> EventDict:

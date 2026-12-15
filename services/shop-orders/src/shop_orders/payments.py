@@ -17,6 +17,9 @@ from typing import Any, Literal, Protocol
 from urllib.parse import quote
 
 import httpx
+from opentelemetry.sdk.trace import TracerProvider
+
+from shop_orders.telemetry import trace_calls
 
 # timeout: no answer in time; unreachable: no connection; error_status: a non-2xx answer;
 # bad_response: a 2xx answer without a payment ID and status.
@@ -49,13 +52,15 @@ class PaymentsClient(Protocol):
 
 
 class HttpPaymentsClient:
-    """shop-payments over HTTP. `transport` replaces the network in tests."""
+    """shop-payments over HTTP. `transport` replaces the network in tests. With a
+    `tracer_provider`, each call gets a client span and sends its traceparent (ADR 0017)."""
 
     def __init__(
         self,
         base_url: str,
         timeout_ms: int,
         transport: httpx.AsyncBaseTransport | None = None,
+        tracer_provider: TracerProvider | None = None,
     ) -> None:
         self._timeout_ms = timeout_ms
         # trust_env=False: a proxy set for the laptop's internet must not catch calls
@@ -63,6 +68,8 @@ class HttpPaymentsClient:
         self._client = httpx.AsyncClient(
             base_url=base_url, timeout=timeout_ms / 1000, transport=transport, trust_env=False
         )
+        if tracer_provider is not None:
+            trace_calls(self._client, tracer_provider)
 
     async def authorize(self, order_id: uuid.UUID, amount_cents: int, currency: str) -> Payment:
         body = {"order_id": str(order_id), "amount_cents": amount_cents, "currency": currency}

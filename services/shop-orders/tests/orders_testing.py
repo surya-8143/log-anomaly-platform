@@ -17,6 +17,7 @@ from typing import Any
 
 import httpx
 import pytest
+from opentelemetry.sdk.trace import TracerProvider
 from sqlalchemy import create_engine, text
 from testcontainers.community.postgres import PostgresContainer
 from testcontainers.core.config import testcontainers_config
@@ -29,7 +30,6 @@ from py_common.logs import configure_logging
 from shop_orders.app import create_app
 from shop_orders.cli import build_server, migrate
 from shop_orders.config import SERVICE, Settings
-from shop_orders.payments import HttpPaymentsClient
 
 POSTGRES_IMAGE = "postgres:17-alpine"  # the same image as Compose's databases
 TOXIPROXY_IMAGE = "ghcr.io/shopify/toxiproxy:2.13.0"
@@ -156,13 +156,16 @@ class FakePayments:
     answer: Answer = payments_ok
     received: list[tuple[str, dict[str, Any]]] = field(default_factory=list)
 
-    def client(self, timeout_ms: int) -> HttpPaymentsClient:
+    headers: list[httpx.Headers] = field(default_factory=list)
+
+    def transport(self) -> httpx.MockTransport:
         async def handle(request: httpx.Request) -> httpx.Response:
             self.received.append((request.url.path, json.loads(request.content or b"{}")))
+            self.headers.append(request.headers)
             reply = self.answer(request)
             return await reply if inspect.isawaitable(reply) else reply
 
-        return HttpPaymentsClient(PAYMENTS_URL, timeout_ms, transport=httpx.MockTransport(handle))
+        return httpx.MockTransport(handle)
 
     @property
     def paths(self) -> list[str]:
@@ -199,7 +202,10 @@ def log_line(lines: LogLines, timeout_s: float = 2, **match: Any) -> dict[str, A
 
 @contextlib.contextmanager
 def running_shop(
-    database: Database, answer: Answer = payments_ok, **settings: Any
+    database: Database,
+    answer: Answer = payments_ok,
+    tracer_provider: TracerProvider | None = None,
+    **settings: Any,
 ) -> Iterator[Shop]:
     """shop-orders on a free port, served by uvicorn as in production, with a fake
     shop-payments; it stops when the block ends."""
@@ -208,9 +214,10 @@ def running_shop(
         host="127.0.0.1", port=0, database_url=database.url, payments_url=PAYMENTS_URL, **settings
     )
     payments = FakePayments(answer)
-    server = build_server(
-        config, create_app(config, payments=payments.client(config.payments_timeout_ms))
+    app = create_app(
+        config, payments_transport=payments.transport(), tracer_provider=tracer_provider
     )
+    server = build_server(config, app)
     thread = threading.Thread(target=server.run, daemon=True)
     thread.start()
     while not server.started:

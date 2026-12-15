@@ -83,6 +83,10 @@ def build_server(settings: Settings, app: FastAPI | None = None) -> uvicorn.Serv
     # uvicorn's own lines put the address inside the text ("Uvicorn running on …");
     # "orders started" is written instead. Its warnings and errors still come through.
     logging.getLogger("uvicorn.error").setLevel(logging.WARNING)
+    # httpx logs every call with its URL inside the text ("HTTP Request: POST …/pay_…/
+    # capture"): a new template for each payment ID. The request lines and the payments
+    # client's own errors already say what happened.
+    logging.getLogger("httpx").setLevel(logging.WARNING)
     return uvicorn.Server(
         uvicorn.Config(
             app or create_app(settings),

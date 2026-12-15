@@ -3,8 +3,12 @@
  *
  * This file defines the request and answer until the shop's API contract moves to
  * `contracts/` (task 4.4). Every failure becomes an `OrdersError` with a reason, so
- * checkout can answer 502 or 504 and log why (ADR 0014).
+ * checkout can answer 502 or 504 and log why (ADR 0014). The call has its own client span
+ * and sends its `traceparent`, so orders continues the checkout's trace (ADR 0017).
  */
+import { SpanKind, SpanStatusCode, trace, type Context, type Tracer } from "@opentelemetry/api";
+
+import { traceHeaders } from "./telemetry.ts";
 
 export interface OrderLine {
   readonly product_id: string;
@@ -43,52 +47,72 @@ export class OrdersError extends Error {
 }
 
 export interface OrdersClient {
-  createOrder(order: OrderRequest): Promise<OrderCreated>;
+  /** `context` holds the checkout's span, the parent of the call's own span. */
+  createOrder(order: OrderRequest, context: Context): Promise<OrderCreated>;
 }
 
-export function httpOrdersClient(baseUrl: string, timeoutMs: number): OrdersClient {
+export function httpOrdersClient(baseUrl: string, timeoutMs: number, tracer: Tracer): OrdersClient {
   return {
-    async createOrder(order) {
-      // One deadline for the whole exchange: connecting, the answer and its body.
-      const signal = AbortSignal.timeout(timeoutMs);
-      let response: Response;
+    async createOrder(order, context) {
+      const span = tracer.startSpan(
+        "POST",
+        { kind: SpanKind.CLIENT, attributes: { "http.request.method": "POST" } },
+        context,
+      );
       try {
-        response = await fetch(`${baseUrl}/orders`, {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify(order),
-          signal,
-        });
+        const created = await post(order, traceHeaders(trace.setSpan(context, span)));
+        span.setAttribute("http.response.status_code", 201);
+        return created;
       } catch (error) {
-        throw failure(error, timeoutMs);
-      }
-      if (response.status === 402) {
-        await response.body?.cancel();
-        throw new OrdersError("payment_declined", "orders answered 402: payment declined", 402);
-      }
-      if (!response.ok) {
-        await response.body?.cancel(); // free the connection; the body is not needed
-        throw new OrdersError(
-          "error_status",
-          `orders answered ${response.status}`,
-          response.status,
-        );
-      }
-      let body: unknown;
-      try {
-        body = await response.json();
-      } catch (error) {
-        if (isTimeout(error)) {
-          throw failure(error, timeoutMs);
+        if (error instanceof OrdersError) {
+          if (error.status !== undefined) {
+            span.setAttribute("http.response.status_code", error.status);
+          }
+          span.setStatus({ code: SpanStatusCode.ERROR, message: error.reason });
         }
-        throw new OrdersError("bad_response", "orders answered with a body that is not JSON");
+        throw error;
+      } finally {
+        span.end();
       }
-      if (!isOrderCreated(body)) {
-        throw new OrdersError("bad_response", "orders answered without order_id and status");
-      }
-      return { order_id: body.order_id, status: body.status };
     },
   };
+
+  async function post(order: OrderRequest, headers: Record<string, string>): Promise<OrderCreated> {
+    // One deadline for the whole exchange: connecting, the answer and its body.
+    const signal = AbortSignal.timeout(timeoutMs);
+    let response: Response;
+    try {
+      response = await fetch(`${baseUrl}/orders`, {
+        method: "POST",
+        headers: { "content-type": "application/json", ...headers },
+        body: JSON.stringify(order),
+        signal,
+      });
+    } catch (error) {
+      throw failure(error, timeoutMs);
+    }
+    if (response.status === 402) {
+      await response.body?.cancel();
+      throw new OrdersError("payment_declined", "orders answered 402: payment declined", 402);
+    }
+    if (!response.ok) {
+      await response.body?.cancel(); // free the connection; the body is not needed
+      throw new OrdersError("error_status", `orders answered ${response.status}`, response.status);
+    }
+    let body: unknown;
+    try {
+      body = await response.json();
+    } catch (error) {
+      if (isTimeout(error)) {
+        throw failure(error, timeoutMs);
+      }
+      throw new OrdersError("bad_response", "orders answered with a body that is not JSON");
+    }
+    if (!isOrderCreated(body)) {
+      throw new OrdersError("bad_response", "orders answered without order_id and status");
+    }
+    return { order_id: body.order_id, status: body.status };
+  }
 }
 
 function failure(error: unknown, timeoutMs: number): OrdersError {

@@ -1,7 +1,9 @@
-"""One flat log line per request, and a JSON 500 for a bug (ADR 0014).
+"""One flat log line per request, its duration metric, and a JSON 500 for a bug
+(ADR 0014, ADR 0017).
 
 A plain ASGI middleware: it sees every request before FastAPI does and the answer's
-status code on its way out.
+status code on its way out. It runs inside the request's span (the tracing middleware is
+outermost), so its lines carry trace_id and span_id.
 """
 
 import time
@@ -12,6 +14,7 @@ from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from py_common.logs import get_logger
+from shop_orders.telemetry import METRICS_PATH, Metrics
 
 logger = get_logger()
 
@@ -20,11 +23,13 @@ _MAX_REQUEST_ID = 128
 
 
 class RequestLogMiddleware:
-    def __init__(self, app: ASGIApp) -> None:
+    def __init__(self, app: ASGIApp, metrics: Metrics) -> None:
         self.app = app
+        self.metrics = metrics
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] != "http":  # lifespan events pass through
+        # Lifespan events, and Prometheus' scrapes (not the shop's traffic), pass through.
+        if scope["type"] != "http" or scope["path"] == METRICS_PATH:
             await self.app(scope, receive, send)
             return
 
@@ -51,12 +56,15 @@ class RequestLogMiddleware:
                 )
                 await response(scope, receive, send_and_note_status)
             finally:
+                elapsed = time.perf_counter() - started
                 route = scope.get("route")  # set by the router when a route matched
+                pattern = getattr(route, "path", None)  # /orders/{order_id}, not the URL
+                self.metrics.observe(scope["method"], pattern, status, elapsed)
                 fields = {
                     "method": scope["method"],
-                    "route": getattr(route, "path", None),  # the pattern: /orders/{order_id}
+                    "route": pattern,
                     "status_code": status,
-                    "duration_ms": round((time.perf_counter() - started) * 1000, 2),
+                    "duration_ms": round(elapsed * 1000, 2),
                 }
                 # 5xx means the shop failed; a 4xx is the client's mistake and stays at info.
                 if status >= 500:

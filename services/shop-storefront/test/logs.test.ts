@@ -1,4 +1,4 @@
-/** The log line format every shop service shares (ADR 0014). */
+/** The log line format every shop service shares (ADR 0014, ADR 0017). */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { logLine, startShop, type Shop } from "./helpers.ts";
@@ -23,12 +23,22 @@ describe("log lines", () => {
       time: expect.stringMatching(ISO_TIME),
       service: "shop-storefront",
       request_id: "req-123",
+      trace_id: expect.stringMatching(/^[0-9a-f]{32}$/),
+      span_id: expect.stringMatching(/^[0-9a-f]{16}$/),
       method: "POST",
       route: "/cart",
       status_code: 201,
       duration_ms: expect.any(Number),
       msg: "request completed",
     });
+    expect(Object.keys(line).slice(0, 6)).toEqual([
+      "level",
+      "time",
+      "service",
+      "request_id",
+      "trace_id",
+      "span_id",
+    ]);
   });
 
   it("carry the request ID on every line of a request", async () => {
@@ -67,6 +77,10 @@ describe("log lines", () => {
   it("say where the storefront listens in a field, not in the message", async () => {
     const line = await logLine(shop.lines, { msg: "storefront started" });
     expect(line["address"]).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
+    // Outside any request: no request or trace to name.
+    expect(line).not.toHaveProperty("request_id");
+    expect(line).not.toHaveProperty("trace_id");
+    expect(line).not.toHaveProperty("span_id");
   });
 
   it("have no pid or hostname: the container already says where a line came from", async () => {

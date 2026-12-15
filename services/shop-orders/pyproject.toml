@@ -7,6 +7,11 @@ dependencies = [
     "alembic>=1.20.1", # database migrations
     "fastapi>=0.168.0",
     "httpx>=0.29.0", # calls shop-payments
+    "opentelemetry-api>=1.46.1",
+    "opentelemetry-instrumentation-fastapi>=0.67b1",
+    "opentelemetry-instrumentation-httpx>=0.67b1",
+    "opentelemetry-sdk>=1.46.1",
+    "prometheus-client>=0.26.0",
     "psycopg[binary]>=3.3.10", # Postgres driver
     "py-common",
     "pydantic-settings>=2.16.4",
