@@ -29,7 +29,7 @@ This writes `ml/data/kaggle/hdfs_v1_sessions.parquet` (about 9.5 MB). The comman
 ## 4. Open the notebook on Kaggle
 
 1. Go to **Code**, then **New Notebook**.
-2. In the notebook's **File** menu, choose **Import Notebook**. Upload `ml/notebooks/kaggle_logbert.ipynb` from the repo, or paste the file's GitHub link.
+2. In the notebook's **File** menu, choose **Import Notebook**. Upload `ml/notebooks/kaggle_logbert.ipynb` from the repo, or paste the file's GitHub link. Kaggle keeps its own copy, so import the notebook again whenever the file changes on `main`.
 3. In the right-hand panel:
    - **Add Input:** pick your dataset from step 3. The notebook finds the file in any dataset folder.
    - **Accelerator:** **GPU T4 x2**. The notebook uses one of the two GPUs.
@@ -39,7 +39,7 @@ Menu names on Kaggle change now and then. If one is missing, look for the same w
 
 ## 5. Run it
 
-1. Optional: run the first cells interactively. The setup cell should print a GPU name, such as `Tesla T4`.
+1. Optional: run the first cells interactively. The first cell prints the Python version (Kaggle ran 3.13 in December 2026); the setup cell should print a GPU name, such as `Tesla T4`.
 2. Click **Save Version**, choose **Save & Run All (Commit)**, and save.
 3. Wait for the version to finish. No timing has been measured on Kaggle yet; expect tens of minutes rather than hours. Installing packages and scoring on the CPU take a large part of it.
 
@@ -48,7 +48,8 @@ The run stops with an error if anything is wrong. Common errors:
 | Message                                 | Fix                                                                              |
 | --------------------------------------- | -------------------------------------------------------------------------------- |
 | `logad needs Python 3.12 or newer`      | Kaggle's image is too old: use Colab (below).                                    |
-| pip cannot reach github.com             | Internet is off, or the phone is not verified yet (step 2).                      |
+| pip: `ResolutionImpossible`             | An old copy of the notebook (it used pip): import it again (step 4).             |
+| pip or uv cannot reach a server         | Internet is off, or the phone is not verified yet (step 2).                      |
 | `no hdfs_v1_sessions.parquet under ...` | The dataset is not attached: **Add Input** (step 4).                             |
 | `No GPU: training will be slow`         | Accelerator is off: choose **GPU T4 x2** and run again.                          |
 | `ParityError: ONNX output differs ...`  | The export disagrees with PyTorch. Download the output and share `metrics.json`. |

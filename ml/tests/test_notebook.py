@@ -7,7 +7,9 @@ The numbers are meaningless at that size; the tests prove every cell still works
 
 from __future__ import annotations
 
+import ast
 import json
+import tomllib
 import zipfile
 from pathlib import Path
 
@@ -113,3 +115,27 @@ def test_the_kaggle_notebook_trains_exports_and_zips_locally(
         metrics = json.loads(archive.read("metrics.json"))
     assert metrics["parity"]["passed"] is True
     assert metrics["environment"]["device"] in ("cpu", "cuda")
+
+
+def _install_settings() -> dict[str, list[str]]:
+    """The list constants (EXTRAS, OVERRIDES) of the Kaggle notebook's install cell."""
+    notebook = nbformat.read(KAGGLE_NOTEBOOK, as_version=4)
+    (cell,) = [c for c in notebook.cells if c.cell_type == "code" and "OVERRIDES = " in c.source]
+    return {
+        node.targets[0].id: ast.literal_eval(node.value)
+        for node in ast.parse(cell.source).body
+        if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name)
+        if isinstance(node.value, ast.List)
+    }
+
+
+def test_the_kaggle_install_overrides_the_same_pins_as_the_repo() -> None:
+    """pip refuses logad without the repo's uv override (found on Kaggle in task 2.7)."""
+    workspace = tomllib.loads((ML.parent / "pyproject.toml").read_text(encoding="utf-8"))
+    assert _install_settings()["OVERRIDES"] == workspace["tool"]["uv"]["override-dependencies"]
+
+
+def test_the_kaggle_install_adds_the_train_extras_except_pytorch() -> None:
+    project = tomllib.loads((ML / "pyproject.toml").read_text(encoding="utf-8"))
+    train = project["project"]["optional-dependencies"]["train"]
+    assert _install_settings()["EXTRAS"] == [r for r in train if not r.startswith("torch")]
