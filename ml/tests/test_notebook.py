@@ -17,7 +17,9 @@ import nbformat
 import polars as pl
 import pytest
 from nbclient import NotebookClient
+from nbclient.exceptions import CellExecutionError
 
+from logad import cli
 from logad.features import featurize_hdfs
 from logad.hdfs import parse_log
 from logad.kaggle import OUTPUT_FILES
@@ -93,14 +95,29 @@ def test_the_kaggle_notebook_trains_exports_and_zips_locally(
     pytest.importorskip("onnxscript")
     sessions = tmp_path / "hdfs_v1_sessions.parquet"
     _kaggle_bundle(sessions)
-    for variable in ("KAGGLE_KERNEL_RUN_TYPE", "COLAB_RELEASE_TAG", "COLAB_GPU"):
-        monkeypatch.delenv(variable, raising=False)  # nothing is pip-installed
-    monkeypatch.setenv("LOGAD_SESSIONS", str(sessions))
-    monkeypatch.setenv("LOGAD_OUTPUT", str(tmp_path / "logbert"))
-    monkeypatch.setenv("LOGAD_LOGBERT_SETTINGS", json.dumps(TINY_LOGBERT))
+    _local_kaggle_env(monkeypatch, sessions, tmp_path / "logbert")
 
     notebook = nbformat.read(KAGGLE_NOTEBOOK, as_version=4)
     assert all(c.get("outputs", []) == [] for c in notebook.cells)  # committed without outputs
+    # Kaggle's kernel holds an older NumPy: the kernel itself must not import logad's stack.
+    code = "\n".join(c.source for c in notebook.cells if c.cell_type == "code")
+    assert "import torch" not in code
+    assert "from logad" not in code
+    assert "import logad" not in code
+    _run_kaggle_notebook(notebook)
+
+    outputs = [o for cell in notebook.cells if cell.cell_type == "code" for o in cell.outputs]
+    assert [o for o in outputs if o.output_type == "error"] == []
+    printed = "".join(o.get("text", "") for o in outputs)
+    assert "logbert_output.zip" in printed  # the training process's log reached the notebook
+    with zipfile.ZipFile(tmp_path / "logbert_output.zip") as archive:
+        assert set(archive.namelist()) == set(OUTPUT_FILES)
+        metrics = json.loads(archive.read("metrics.json"))
+    assert metrics["parity"]["passed"] is True
+    assert metrics["environment"]["device"] in ("cpu", "cuda")
+
+
+def _run_kaggle_notebook(notebook: nbformat.NotebookNode) -> None:
     NotebookClient(
         notebook,
         timeout=300,
@@ -108,13 +125,46 @@ def test_the_kaggle_notebook_trains_exports_and_zips_locally(
         resources={"metadata": {"path": str(KAGGLE_NOTEBOOK.parent)}},
     ).execute()
 
-    outputs = [o for cell in notebook.cells if cell.cell_type == "code" for o in cell.outputs]
-    assert [o for o in outputs if o.output_type == "error"] == []
+
+def _local_kaggle_env(monkeypatch: pytest.MonkeyPatch, sessions: Path, output: Path) -> None:
+    """Run as on the laptop (nothing pip-installed), with the given files and a tiny model."""
+    for variable in ("KAGGLE_KERNEL_RUN_TYPE", "COLAB_RELEASE_TAG", "COLAB_GPU"):
+        monkeypatch.delenv(variable, raising=False)
+    monkeypatch.setenv("LOGAD_SESSIONS", str(sessions))
+    monkeypatch.setenv("LOGAD_OUTPUT", str(output))
+    monkeypatch.setenv("LOGAD_LOGBERT_SETTINGS", json.dumps(TINY_LOGBERT))
+
+
+@pytest.mark.filterwarnings("ignore:Proactor event loop:RuntimeWarning")
+def test_the_kaggle_notebook_stops_and_shows_why_when_training_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pytest.importorskip("torch")
+    _local_kaggle_env(monkeypatch, tmp_path / "missing" / "x.parquet", tmp_path / "logbert")
+    notebook = nbformat.read(KAGGLE_NOTEBOOK, as_version=4)
+    with pytest.raises(CellExecutionError, match="training stopped"):
+        _run_kaggle_notebook(notebook)
+    printed = "".join(
+        o.get("text", "") for c in notebook.cells if c.cell_type == "code" for o in c.outputs
+    )
+    assert "no hdfs_v1_sessions.parquet under" in printed  # the process's own error, shown
+
+
+def test_kaggle_train_writes_the_zip_and_prints_the_metrics(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    pytest.importorskip("torch")
+    pytest.importorskip("onnxscript")
+    sessions = tmp_path / "hdfs_v1_sessions.parquet"
+    _kaggle_bundle(sessions)
+    _local_kaggle_env(monkeypatch, sessions, tmp_path / "logbert")
+
+    assert cli.main(["kaggle-train"]) == 0
+
+    printed = capsys.readouterr().out
+    assert json.loads(printed[: printed.rindex("}") + 1])["parity"]["passed"] is True
     with zipfile.ZipFile(tmp_path / "logbert_output.zip") as archive:
         assert set(archive.namelist()) == set(OUTPUT_FILES)
-        metrics = json.loads(archive.read("metrics.json"))
-    assert metrics["parity"]["passed"] is True
-    assert metrics["environment"]["device"] in ("cpu", "cuda")
 
 
 def _install_settings() -> dict[str, list[str]]:
