@@ -5,8 +5,10 @@
 #   ml        MLflow tracking server (Phase 1)   task up PROFILES=ml
 #   shop      demo shop with Postgres, Toxiproxy and k6 traffic (Phase 3, ADR 0020)
 #             task up PROFILES=shop
-#   pipeline  Redpanda and its topics (ADR 0023), the OpenTelemetry Collector (ADR 0024);
-#             later log-ingestor (Phase 4). task up PROFILES=pipeline
+#   pipeline  Redpanda and its topics (ADR 0023), the OpenTelemetry Collector (ADR 0024),
+#             platform-db and log-ingestor (ADR 0026). task up PROFILES=pipeline
+#   chaos     chaos-controller (ADR 0030): named faults in the shop, with their ground
+#             truth in platform-db. Needs the other two: task up PROFILES=shop,pipeline,chaos
 #
 # Settings come from .env (made from .env.example by `task setup`).
 name: log-anomaly-platform
@@ -165,6 +167,9 @@ services:
       start_period: 10s
       start_interval: 1s
     mem_limit: 64m
+    # No swap, as in Kubernetes: at the limit the kernel kills the process. Docker's
+    # default adds as much swap as the limit, where a leak only slows down (ADR 0020).
+    memswap_limit: 64m
     restart: unless-stopped
     logging: *shop-logs
 
@@ -198,6 +203,7 @@ services:
       start_period: 20s
       start_interval: 1s
     mem_limit: 256m
+    memswap_limit: 256m # no swap (see shop-payments)
     restart: unless-stopped
     logging: *shop-logs
 
@@ -228,6 +234,7 @@ services:
       start_period: 10s
       start_interval: 1s
     mem_limit: 192m
+    memswap_limit: 192m # no swap (see shop-payments)
     restart: unless-stopped
     logging: *shop-logs
 
@@ -417,6 +424,73 @@ services:
     mem_limit: 256m
     # On any failure it stops (crash-only); started again, it reads on from the last
     # batch it marked as read.
+    restart: unless-stopped
+
+  # ---------------------------------------------------------------- chaos (Phase 5)
+  # Creates or updates the chaos schema in platform-db (its own tables, ADR 0030), then exits.
+  chaos-migrate:
+    build:
+      context: .
+      dockerfile: services/chaos-controller/Dockerfile
+    image: log-anomaly-platform/chaos-controller:local
+    profiles: [chaos]
+    command: ["chaos-controller", "migrate"]
+    environment:
+      FAULT_TOKEN: ${FAULT_TOKEN:-}
+      DATABASE_URL: postgresql+psycopg://platform:${PLATFORM_DB_PASSWORD:-platform-local}@platform-db:5432/platform
+    depends_on:
+      platform-db:
+        condition: service_healthy
+    mem_limit: 256m
+    restart: "no"
+
+  # Breaks the shop on purpose, one named fault at a time (task chaos -- db_outage), and
+  # records when each fault really ran. Needs FAULT_TOKEN in .env. Its own log lines are
+  # not collected (no `logging: *shop-logs`): the detector must find the symptoms, not
+  # read "fault started".
+  chaos-controller:
+    image: log-anomaly-platform/chaos-controller:local
+    profiles: [chaos]
+    environment:
+      FAULT_TOKEN: ${FAULT_TOKEN:-}
+      DATABASE_URL: postgresql+psycopg://platform:${PLATFORM_DB_PASSWORD:-platform-local}@platform-db:5432/platform
+      TOXIPROXY_URL: http://toxiproxy:8474
+      STOREFRONT_URL: http://shop-storefront:8100
+      ORDERS_URL: http://shop-orders:8101
+      PAYMENTS_URL: http://shop-payments:8102
+      LOG_LEVEL: ${PIPELINE_LOG_LEVEL:-info}
+    # The Docker API, for crashes. It could reach every container on this machine, so the
+    # controller acts only on this project's shop services (backend.py). The socket
+    # belongs to the root group on Docker Desktop: that group, not the root user.
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    group_add:
+      - "${DOCKER_SOCKET_GID:-0}"
+    ports:
+      - "127.0.0.1:8120:8120" # its API, this machine only
+    depends_on:
+      chaos-migrate:
+        condition: service_completed_successfully
+      toxiproxy:
+        condition: service_healthy
+      shop-storefront:
+        condition: service_healthy
+      shop-orders:
+        condition: service_healthy
+      shop-payments:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request; urllib.request.urlopen('http://127.0.0.1:8120/healthz', timeout=2)
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 20s
+      start_interval: 1s
+    mem_limit: 256m
     restart: unless-stopped
 
 volumes:

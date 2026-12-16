@@ -1,0 +1,28 @@
+[project]
+name = "chaos-controller"
+version = "0.1.0"
+description = "Breaks the demo shop on purpose, one named fault at a time, and records when each fault really ran (the ground truth for evaluating the detector)."
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "alembic>=1.20.1", # database migrations
+    "docker>=7.2.0", # the Docker API: crashes in Compose
+    "fastapi>=0.168.0",
+    "httpx>=0.29.0", # Toxiproxy's API and the shop's fault hooks
+    "prometheus-client>=0.26.0",
+    "psycopg[binary]>=3.3.10", # Postgres driver
+    "py-common",
+    "pydantic-settings>=2.16.4",
+    "sqlalchemy>=2.1.10",
+    "uvicorn>=0.56.0",
+]
+
+[project.scripts]
+chaos-controller = "chaos_controller.cli:main"
+
+[tool.uv.sources]
+py-common = { workspace = true }
+
+[build-system]
+requires = ["uv_build>=0.13.14,<0.14"]
+build-backend = "uv_build"

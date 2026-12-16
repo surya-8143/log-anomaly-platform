@@ -197,6 +197,29 @@ tasks:
     cmds:
       - docker compose exec platform-db psql -U platform -d platform
 
+  # ---------------------------------------------------------------- chaos (Phase 5)
+  # The client side of chaos-controller (ADR 0030); it runs in Compose:
+  # task up PROFILES=shop,pipeline,chaos. FAULT_TOKEN comes from .env.
+  chaos:
+    desc: "Start a fault in the shop: task chaos -- db_outage [--duration 30] [--wait] (task chaos:scenarios lists them)"
+    cmds:
+      - uv run chaos-controller inject {{.CLI_ARGS}}
+
+  chaos:scenarios:
+    desc: The named faults, their targets and default lengths
+    cmds:
+      - uv run chaos-controller scenarios
+
+  chaos:faults:
+    desc: The latest faults with their ground-truth windows, newest first
+    cmds:
+      - uv run chaos-controller faults {{.CLI_ARGS}}
+
+  chaos:stop:
+    desc: Heal the running fault now
+    cmds:
+      - uv run chaos-controller stop {{.CLI_ARGS}}
+
   # ---------------------------------------------------------------- ML (logad)
   ml:download:
     desc: Download, verify and unpack Loghub HDFS_v1 into ml/data/raw/ (178 MB)

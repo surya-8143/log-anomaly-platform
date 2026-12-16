@@ -79,9 +79,11 @@ known-first-party = [
     "py_common",
     "shop_orders",
     "log_ingestor",
+    "chaos_controller",
     "contracts_testing",
     "orders_testing",
     "ingestor_testing",
+    "chaos_testing",
     "deploy_testing",
 ]
 
@@ -106,8 +108,9 @@ mypy_path = ["libs/py-common/tests"]
 
 [[tool.mypy.overrides]]
 # These ship no type hints. logad wraps them behind typed functions; jsonschema is used
-# by the contract tests only.
+# by the contract tests only; chaos-controller wraps docker in its backend.
 module = [
+    "docker.*",
     "drain3.*",
     "joblib.*",
     "jsonschema.*",
@@ -128,6 +131,7 @@ pythonpath = [
     "libs/py-common/tests",
     "services/shop-orders/tests",
     "services/log-ingestor/tests",
+    "services/chaos-controller/tests",
     "deploy/tests",
 ]
 
