@@ -103,8 +103,9 @@ pretty = true
 # These ship type information but leave a few functions unannotated; calls into them are
 # allowed: nbformat's read/writes, and PyTorch's Tensor.backward.
 untyped_calls_exclude = ["nbformat", "torch._tensor.Tensor.backward"]
-# Test helpers shared between projects: the contract tests' (each writer's tests use them).
-mypy_path = ["libs/py-common/tests"]
+# Test helpers shared between projects: the contract tests' (each writer's tests use them),
+# and log-ingestor's Postgres (logad's export tests read a platform-db made with it).
+mypy_path = ["libs/py-common/tests", "services/log-ingestor/tests"]
 
 [[tool.mypy.overrides]]
 # These ship no type hints. logad wraps them behind typed functions; jsonschema is used

@@ -2572,6 +2572,9 @@ dependencies = [
 ]
 
 [package.optional-dependencies]
+platform = [
+    { name = "psycopg", extra = ["binary"] },
+]
 train = [
     { name = "onnx" },
     { name = "onnxscript" },
@@ -2591,6 +2594,7 @@ requires-dist = [
     { name = "onnxscript", marker = "extra == 'train'", specifier = ">=0.7.0" },
     { name = "pandera", extras = ["polars"], specifier = ">=0.36.0" },
     { name = "polars", specifier = ">=2.2.0" },
+    { name = "psycopg", extras = ["binary"], marker = "extra == 'platform'", specifier = ">=3.3.10" },
     { name = "pyarrow", specifier = ">=26.0.1" },
     { name = "pyyaml", specifier = ">=6" },
     { name = "scikit-learn", specifier = ">=1.10.0" },
@@ -2598,7 +2602,7 @@ requires-dist = [
     { name = "torch", marker = "sys_platform == 'linux' and extra == 'train'", specifier = ">=2.15.0", index = "https://download.pytorch.org/whl/cpu" },
     { name = "torch", marker = "sys_platform != 'linux' and extra == 'train'", specifier = ">=2.15.0" },
 ]
-provides-extras = ["train"]
+provides-extras = ["platform", "train"]
 
 [[package]]
 name = "mako"
