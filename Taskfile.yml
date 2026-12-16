@@ -188,6 +188,7 @@ tasks:
       # platform-db on 127.0.0.1:5434; Redpanda on 127.0.0.1:19092 (the default).
       - >-
         export DATABASE_URL="postgresql+psycopg://platform:${PLATFORM_DB_PASSWORD:-platform-local}@127.0.0.1:5434/platform"
+        RETENTION_DAYS="${LOG_RETENTION_DAYS:-7}"
         && uv run log-ingestor migrate
         && uv run log-ingestor run
 

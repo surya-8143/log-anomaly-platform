@@ -1,7 +1,6 @@
 """The database part: one transaction per batch, a partition per day, nothing twice."""
 
 import threading
-from collections.abc import Iterator
 from dataclasses import replace
 
 import pytest
@@ -10,13 +9,6 @@ from sqlalchemy.exc import DataError, IntegrityError
 from ingestor_testing import DAY_NS, SHOP_PAYMENTS, T0, Database, message, record
 from log_ingestor.events import LogEvent, decode
 from log_ingestor.store import Store
-
-
-@pytest.fixture
-def store(database: Database) -> Iterator[Store]:
-    store = Store(database.url)
-    yield store
-    store.close()
 
 
 def events(*records: dict[str, object]) -> list[LogEvent]:
@@ -75,7 +67,7 @@ def test_a_restart_makes_a_partition_dropped_meanwhile_again(
     store: Store, database: Database
 ) -> None:
     store.save_batch([(event, 1) for event in events(record("a"))], {1: "x"}, None)
-    database.reset()  # the day dropped while the ingestor runs (task 4.5 drops old days)
+    database.reset()  # the day dropped by hand, behind the ingestor's back
 
     # The store remembers the days it made, so the batch fails: the ingestor stops...
     with pytest.raises(IntegrityError, match="no partition"):

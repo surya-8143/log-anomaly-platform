@@ -5,6 +5,7 @@ from collections.abc import Iterator
 import pytest
 
 from ingestor_testing import Database, database_container
+from log_ingestor.store import Store
 
 
 @pytest.fixture(scope="session")
@@ -19,3 +20,11 @@ def database(database_once: Database) -> Iterator[Database]:
     """The database, empty again after each test."""
     yield database_once
     database_once.reset()
+
+
+@pytest.fixture
+def store(database: Database) -> Iterator[Store]:
+    """The ingestor's store on that database."""
+    store = Store(database.url)
+    yield store
+    store.close()

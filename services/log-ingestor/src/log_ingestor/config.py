@@ -43,6 +43,9 @@ class Settings(BaseSettings):
     batch_messages: int = Field(default=100, ge=1, le=10_000)
     batch_wait_ms: int = Field(default=500, ge=1, le=60_000)
     database_url: Annotated[str, AfterValidator(_database_url)] = DEFAULT_DATABASE_URL
+    # Days of log lines kept in the database, at least (ADR 0028). Older days are dropped
+    # whole, once an hour. Postgres needs about 250 MB per day of the shop's traffic.
+    retention_days: int = Field(default=7, ge=1, le=3_650)
     # Prometheus metrics on http://HOST:METRICS_PORT/metrics.
     host: str = "0.0.0.0"  # noqa: S104 (in a container, every interface is the point)
     metrics_port: int = Field(default=8110, ge=0, le=65_535)

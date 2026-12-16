@@ -15,7 +15,7 @@ from ingestor_testing import SHOP_PAYMENTS, message, record
 from log_ingestor.config import Settings
 from log_ingestor.events import LogEvent
 from log_ingestor.ingest import Ingestor
-from log_ingestor.runner import PublishError, loop
+from log_ingestor.runner import Every, PublishError, loop
 from log_ingestor.templates import Templates
 
 Delivered = Callable[[KafkaError | None, Message], None]
@@ -98,15 +98,12 @@ class Run:
         self.store = MemoryStore(self.timeline)
         self.consumer = FakeConsumer(list(batches), self.stop, self.timeline)
         self.producer = FakeProducer(self.timeline, error, unconfirmed)
-        self.lag_updates = 0
 
     def __call__(self) -> None:
-        def lag() -> None:
-            self.lag_updates += 1
-
         settings = Settings(parsed_topic="logs.parsed", batch_wait_ms=1)
         ingestor = Ingestor(self.store, Templates())
-        loop(settings, ingestor, self.consumer, self.producer, self.stop, lag)
+        chores = [lambda: self.timeline.append("chores")]
+        loop(settings, ingestor, self.consumer, self.producer, self.stop, chores)
 
 
 def kafka(*payloads: bytes) -> list[Message]:
@@ -118,7 +115,8 @@ def test_a_batch_is_marked_as_read_only_after_logs_parsed_confirmed_it() -> None
 
     run()
 
-    assert run.timeline == ["store", *["produce"] * 4, "flush", "commit"]
+    # The chores run after the commit, never inside a batch; also after the empty poll.
+    assert run.timeline == ["store", *["produce"] * 4, "flush", "commit", "chores", "chores"]
     topics = {topic for topic, _, _ in run.producer.sent}
     assert topics == {"logs.parsed"}
     assert {key for _, key, _ in run.producer.sent} == {b"shop-payments"}
@@ -135,7 +133,7 @@ def test_batch_after_batch_until_stopped() -> None:
     assert run.timeline.count("commit") == 2  # the empty poll marks nothing
     assert len(run.store.events) == 5
     assert run.stop.is_set()
-    assert run.lag_updates == 1  # at start, then every few seconds
+    assert run.timeline.count("chores") == 4  # after each poll
 
 
 def test_a_delivery_error_stops_before_marking_the_batch_as_read() -> None:
@@ -172,7 +170,7 @@ def test_a_batch_of_unreadable_messages_is_still_marked_as_read() -> None:
 
     run()
 
-    assert run.timeline == ["store", "flush", "commit"]
+    assert run.timeline == ["store", "flush", "commit", "chores", "chores"]
     assert run.producer.sent == []
 
 
@@ -183,7 +181,7 @@ def test_a_passing_kafka_error_is_skipped() -> None:
     run()
 
     assert len(run.store.events) == 4
-    assert run.timeline[-1] == "commit"
+    assert "commit" in run.timeline
 
 
 def test_a_fatal_kafka_error_stops_the_loop() -> None:
@@ -194,3 +192,15 @@ def test_a_fatal_kafka_error_stops_the_loop() -> None:
         run()
 
     assert run.timeline == []
+
+
+def test_a_chore_runs_at_once_then_when_it_is_due_again() -> None:
+    clock = [100.0]
+    runs: list[float] = []
+    chore = Every(60.0, lambda: runs.append(clock[0]), clock=lambda: clock[0])
+
+    for now in (100.0, 130.0, 159.9, 160.0, 200.0, 220.0):
+        clock[0] = now
+        chore()
+
+    assert runs == [100.0, 160.0, 220.0]
