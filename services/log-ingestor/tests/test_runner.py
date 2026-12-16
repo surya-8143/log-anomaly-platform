@@ -1,6 +1,6 @@
 """The Kafka loop's order: store, pass on, wait for logs.parsed to confirm, then mark the
-batch as read; and stop on any failure before marking it. Kafka here is a fake; task 4.6
-runs the loop against a real Redpanda."""
+batch as read; and stop on any failure before marking it. Kafka here is a fake;
+test_pipeline.py runs the whole ingestor against a real Redpanda."""
 
 import json
 import threading
