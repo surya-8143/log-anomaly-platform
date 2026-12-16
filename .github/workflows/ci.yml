@@ -140,3 +140,7 @@ jobs:
 
       - name: Build the pipeline's images
         run: docker compose --profile pipeline build log-ingestor
+
+      - name: Build the chaos controller's image
+        # Its services depend on the shop's and the pipeline's, so all three profiles.
+        run: docker compose --profile shop --profile pipeline --profile chaos build chaos-migrate

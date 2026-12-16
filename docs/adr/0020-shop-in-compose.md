@@ -67,6 +67,7 @@ Together with orders-db (256 MB) and Toxiproxy (64 MB), the shop is capped at ab
 - **The services restart unless stopped** (`restart: unless-stopped`). Two faults end in a restart, as they would in production:
   - **A crash** (`POST /admin/crash`, ADR 0018): the process exits with code 1 and Docker restarts it. Tested: the restart count went from 0 to 1.
   - **A memory leak:** it reaches the container's limit long before the 512 MB cap in the code. The kernel kills the process (an `oom` event, exit code 137), and Docker restarts it. Tested with 50 MB/s on the storefront: killed about 6 s later, running again 1 s after that.
+  - **No swap** (added in task 5.1): unless `memswap_limit` says otherwise, Docker gives a container as much swap as its memory limit. At 2 MB/s (the chaos controller's `memory_leak`, ADR 0030), the leak went to swap instead: the storefront slowed down and was never killed. The three services therefore set `memswap_limit` equal to `mem_limit`, so the limit kills, as in Kubernetes, where containers have no swap. The 50 MB/s test above filled the swap within seconds as well, which hid the difference.
 - `FAULT_TOKEN` from `.env` reaches all three services. Empty, the hooks are off.
 
 ### Ports and settings
