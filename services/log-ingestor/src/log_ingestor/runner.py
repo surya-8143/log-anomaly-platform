@@ -6,13 +6,17 @@ committed) only after it is stored and logs.parsed has confirmed every event. A 
 before that point means the batch is read again: the database skips events it already
 has, and logs.parsed may get some events twice (each carries its event ID). Nothing is
 lost. On any error the process stops, and Compose or Kubernetes starts it again.
+
+Between two batches the loop does its chores: refreshing the lag metric every few seconds,
+and dropping days older than the retention every hour (retention.py).
 """
 
 import logging
 import signal
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
+from datetime import UTC, datetime
 from functools import partial
 from types import FrameType
 from typing import Any, Literal, Protocol
@@ -27,7 +31,7 @@ from confluent_kafka import (
 )
 from prometheus_client import start_http_server
 
-from log_ingestor import metrics
+from log_ingestor import metrics, retention
 from log_ingestor.config import SERVICE, Settings
 from log_ingestor.ingest import Ingestor
 from log_ingestor.store import Store
@@ -37,6 +41,7 @@ from py_common.logs import get_logger
 logger = get_logger()
 
 LAG_EVERY_S = 5.0  # how often the consumer lag metric is refreshed
+RETENTION_EVERY_S = 3_600.0  # how often days older than the retention are dropped
 FLUSH_TIMEOUT_S = 30.0  # how long logs.parsed may take to confirm a batch
 
 # What signal.signal takes and returns.
@@ -45,6 +50,27 @@ Handler = Callable[[int, FrameType | None], Any] | int | signal.Handlers | None
 
 class PublishError(RuntimeError):
     """logs.parsed did not confirm every event of a batch."""
+
+
+class Every:
+    """A chore: runs `action` on the first call, then on calls at least `seconds` apart."""
+
+    def __init__(
+        self,
+        seconds: float,
+        action: Callable[[], object],
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self._seconds = seconds
+        self._action = action
+        self._clock = clock
+        self._last: float | None = None
+
+    def __call__(self) -> None:
+        now = self._clock()
+        if self._last is None or now - self._last >= self._seconds:
+            self._action()
+            self._last = now
 
 
 class Reader(Protocol):
@@ -77,6 +103,7 @@ def run(settings: Settings) -> None:
         topic=settings.raw_topic,
         database=settings.database_for_logs,
         metrics_port=settings.metrics_port,
+        retention_days=settings.retention_days,
     )
     stop = threading.Event()
     previous = _stop_on_signals(stop)
@@ -90,8 +117,17 @@ def run(settings: Settings) -> None:
             producer = Producer(_producer_config(settings))
             consumer.subscribe([settings.raw_topic])
             logger.info("ingestor started", templates=len(templates.texts()))
+            chores = [
+                Every(LAG_EVERY_S, partial(_update_lag, consumer)),
+                Every(
+                    RETENTION_EVERY_S,
+                    lambda: retention.drop_old_days(
+                        store, settings.retention_days, datetime.now(UTC)
+                    ),
+                ),
+            ]
             try:
-                loop(settings, ingestor, consumer, producer, stop, partial(_update_lag, consumer))
+                loop(settings, ingestor, consumer, producer, stop, chores)
             finally:
                 consumer.close()  # leaves the group at once, so a restart need not wait
                 producer.flush(FLUSH_TIMEOUT_S)
@@ -109,16 +145,16 @@ def loop(
     consumer: Reader,
     producer: Writer,
     stop: threading.Event,
-    lag: Callable[[], None] = lambda: None,
+    chores: Sequence[Callable[[], None]] = (),
 ) -> None:
-    """Batch after batch, until `stop` is set."""
+    """Batch after batch, until `stop` is set. After each poll, even one that brought
+    nothing, the chores run (each one knows itself whether it is due)."""
     failures: list[KafkaError] = []
 
     def delivered(error: KafkaError | None, _: Message) -> None:
         if error is not None:
             failures.append(error)
 
-    lag_at = 0.0
     while not stop.is_set():
         messages = consumer.consume(settings.batch_messages, settings.batch_wait_ms / 1_000)
         payloads = _payloads(messages)
@@ -140,9 +176,8 @@ def loop(
                 )
             consumer.commit(asynchronous=False)
             metrics.BATCH_SECONDS.observe(time.perf_counter() - started)
-        if time.monotonic() - lag_at >= LAG_EVERY_S:
-            lag()
-            lag_at = time.monotonic()
+        for chore in chores:
+            chore()
 
 
 def _payloads(messages: list[Message]) -> list[bytes]:

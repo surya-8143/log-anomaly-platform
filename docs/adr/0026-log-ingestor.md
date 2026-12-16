@@ -99,7 +99,7 @@ Measured on the laptop, with the shop and k6 running:
 - **Delay:** from a line being written to it being stored, 1.2 s at the median and 2.0 s at p95 (390 lines over one minute). Most of that is the Collector's 1 s batch.
 - **Resources:**
   - The ingestor uses 88 MiB and under 1 % of a core; `platform-db` uses 64 MiB. The image is 287 MB.
-  - Postgres needs about 600 bytes per line, with indexes: about 250 MB per day at today's traffic. Task 4.5 decides how many days to keep.
+  - Postgres needs about 600 bytes per line, with indexes: about 250 MB per day at today's traffic. Task 4.5 decides how many days to keep (ADR 0028: 7).
 - **Nothing twice:** after rewinding the consumer group to the start, all 25,696 lines were read again. Only the 138 lines written since were stored, and the 22 templates kept their IDs and texts.
 - **Nothing lost:** with `platform-db` stopped for 20 s, the ingestor stopped and restarted 3 times, one line each time, then went on. Afterwards, every one of the 26,638 records in `logs.raw` was in `platform-db` exactly once.
 
@@ -108,7 +108,7 @@ What becomes harder, or needs looking after:
 - **One ingestor.** About 1,200 lines per second, far more than the shop writes. More would need templates shared between processes (a template service), not just more consumers.
 - Two lines that are identical in everything (service, millisecond, fields, trace) count as one. The shop's lines carry a request ID and a trace ID, so this does not happen in practice.
 - `logs.parsed` can hold repeats after a crash. The detector (Phase 5) must drop them by `event_id`.
-- If a day's partition is dropped while the ingestor runs, its next line for that day fails once; the restart makes the day again. Task 4.5 should drop only days well past what `logs.raw` keeps (1 day): no line for those days can still arrive.
+- If a day's partition is dropped while the ingestor runs, its next line for that day fails once; the restart makes the day again. Task 4.5 should drop only days well past what `logs.raw` keeps (1 day): no line for those days can still arrive. (ADR 0028: the ingestor drops old days itself, so this cannot happen.)
 - The `logs.parsed` message is a de-facto contract until task 4.4 writes it down as a JSON Schema.
 
 ## Alternatives considered

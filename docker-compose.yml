@@ -395,6 +395,7 @@ services:
       KAFKA_BROKERS: redpanda:9092
       DATABASE_URL: postgresql+psycopg://platform:${PLATFORM_DB_PASSWORD:-platform-local}@platform-db:5432/platform
       LOG_LEVEL: ${PIPELINE_LOG_LEVEL:-info}
+      RETENTION_DAYS: ${LOG_RETENTION_DAYS:-7} # older days are dropped hourly (ADR 0028)
     ports:
       - "127.0.0.1:8110:8110" # Prometheus metrics, this machine only
     depends_on:

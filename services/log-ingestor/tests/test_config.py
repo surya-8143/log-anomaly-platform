@@ -16,6 +16,7 @@ def test_the_defaults_reach_the_pipeline_from_the_laptop(monkeypatch: pytest.Mon
     assert settings.raw_topic == "logs.raw"
     assert settings.parsed_topic == "logs.parsed"
     assert settings.database_url.endswith("@127.0.0.1:5434/platform")
+    assert settings.retention_days == 7
 
 
 def test_the_database_password_is_hidden_in_logs() -> None:
@@ -30,3 +31,11 @@ def test_the_database_password_is_hidden_in_logs() -> None:
 def test_only_postgres_with_psycopg_3(url: str) -> None:
     with pytest.raises(ValidationError, match="database_url"):
         Settings(database_url=url)
+
+
+@pytest.mark.parametrize("days", ["0", "-1", "3651", "a week"])
+def test_at_least_one_day_is_kept(monkeypatch: pytest.MonkeyPatch, days: str) -> None:
+    monkeypatch.setenv("RETENTION_DAYS", days)
+
+    with pytest.raises(ValidationError, match="retention_days"):
+        Settings()

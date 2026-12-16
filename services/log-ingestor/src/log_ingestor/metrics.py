@@ -34,6 +34,16 @@ BATCH_SECONDS = Histogram(
     "Time for one batch: parse, store, pass on to logs.parsed, mark as read",
     buckets=(0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0),
 )
+DAYS_DROPPED = Counter(
+    "ingestor_days_dropped_total", "Days of log lines dropped from Postgres by retention"
+)
+STORED_DAYS = Gauge(
+    "ingestor_stored_days", "Days of log lines in Postgres (refreshed by retention, hourly)"
+)
+STORED_BYTES = Gauge(
+    "ingestor_stored_bytes",
+    "Disk used by the stored log lines, indexes included (refreshed by retention, hourly)",
+)
 CONSUMER_LAG = Gauge(
     "ingestor_consumer_lag_messages",
     "Kafka messages in logs.raw not read yet, per partition (each holds many records)",

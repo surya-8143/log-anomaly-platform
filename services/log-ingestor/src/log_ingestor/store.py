@@ -1,14 +1,17 @@
 """Postgres (platform-db): log events, templates and the parser's state.
 
 `log_events` is split into one partition per UTC day, so old days can be dropped whole
-(task 4.5) instead of deleted row by row. Partitions are created as days appear.
+instead of deleted row by row (retention.py, ADR 0028). Partitions are created as days
+appear. Only the ingestor, which holds the writer lock, creates or drops them.
 """
 
+import re
 from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager, suppress
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
+from psycopg.errors import LockNotAvailable
 from sqlalchemy import (
     CheckConstraint,
     Column,
@@ -30,7 +33,7 @@ from sqlalchemy import (
     text,
 )
 from sqlalchemy.dialects.postgresql import JSONB, insert
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import OperationalError, SQLAlchemyError
 
 from log_ingestor.events import LogEvent
 
@@ -87,6 +90,15 @@ parser_state = Table(
 
 # The number of the Postgres advisory lock that only the running ingestor holds.
 WRITER_LOCK = 0x4C4F47  # "LOG"
+
+
+# The partitions of log_events, with their names and sizes (indexes included).
+PARTITIONS = text(
+    "SELECT c.relname AS name, pg_total_relation_size(c.oid) AS bytes"
+    " FROM pg_inherits i JOIN pg_class c ON c.oid = i.inhrelid"
+    " WHERE i.inhparent = 'log_events'::regclass"
+)
+DAY_PARTITION = re.compile(r"log_events_(\d{8})")
 
 
 def partition_name(day: date) -> str:
@@ -167,6 +179,38 @@ class Store:
         # Only now that the transaction committed do the new partitions surely exist.
         self._partitions |= new_days
         return stored
+
+    def days(self) -> dict[date, int]:
+        """The days stored, oldest first, each with its size in bytes (indexes included).
+        A partition made by hand, with a name the ingestor does not give, is left out."""
+        with self.engine.connect() as connection:
+            rows = connection.execute(PARTITIONS).all()
+        days = {}
+        for name, size in rows:
+            match = DAY_PARTITION.fullmatch(name)
+            if match:
+                days[date.fromisoformat(match[1])] = size  # 20261216 is ISO 8601 too
+        return dict(sorted(days.items()))
+
+    def drop_day(self, day: date, lock_timeout_s: float = 2.0) -> bool:
+        """Drops a day's partition, with its rows and indexes. Returns False, leaving it,
+        if readers kept log_events busy for longer than `lock_timeout_s`.
+
+        Dropping a partition needs log_events to itself for a moment. Without a timeout, a
+        long query would make the drop wait, and every query after it would wait too."""
+        try:
+            with self.engine.begin() as connection:
+                connection.execute(
+                    select(func.set_config("lock_timeout", f"{lock_timeout_s * 1000:.0f}ms", True))
+                )
+                # DDL takes no bound parameters; the name is made from a date.
+                connection.execute(text(f"DROP TABLE IF EXISTS {partition_name(day)}"))
+        except OperationalError as exc:
+            if isinstance(exc.orig, LockNotAvailable):
+                return False
+            raise
+        self._partitions.discard(day)  # a line for that day arriving late makes it again
+        return True
 
     def close(self) -> None:
         self.engine.dispose()

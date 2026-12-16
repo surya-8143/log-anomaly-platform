@@ -103,6 +103,15 @@ class Database:
         finally:
             engine.dispose()
 
+    def execute(self, sql: str) -> None:
+        """Runs a statement and commits it."""
+        engine = create_engine(self.url)
+        try:
+            with engine.begin() as connection:
+                connection.execute(text(sql))
+        finally:
+            engine.dispose()
+
     def partitions(self) -> list[str]:
         """The partitions of log_events, by name."""
         return [
