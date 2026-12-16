@@ -31,9 +31,11 @@ exclude = ["services/shop-storefront", "services/shop-payments"]
 [dependency-groups]
 # Dev tools shared by every package. `uv sync` installs this group by default.
 dev = [
+    "datamodel-code-generator>=0.112.0",
     "dvc>=3.67.1",
     "hypothesis>=6.173.3",
     "ipykernel>=7.4.0",
+    "jsonschema>=4.26.0",
     "mypy>=2.4.1",
     "nbclient>=0.11.0",
     "nbformat>=5.11.1",
@@ -77,6 +79,7 @@ known-first-party = [
     "py_common",
     "shop_orders",
     "log_ingestor",
+    "contracts_testing",
     "orders_testing",
     "ingestor_testing",
     "deploy_testing",
@@ -86,6 +89,8 @@ known-first-party = [
 # `assert` is how pytest checks things; test data (real log lines) can be long; test
 # databases have made-up passwords.
 "**/tests/**" = ["S101", "E501", "S105", "S106"]
+# Generated from contracts/*.schema.json: the schemas' descriptions become long docstrings.
+"libs/py-common/src/py_common/contracts/*.py" = ["E501"]
 
 # ---------------------------------------------------------------- mypy
 [tool.mypy]
@@ -96,10 +101,21 @@ pretty = true
 # These ship type information but leave a few functions unannotated; calls into them are
 # allowed: nbformat's read/writes, and PyTorch's Tensor.backward.
 untyped_calls_exclude = ["nbformat", "torch._tensor.Tensor.backward"]
+# Test helpers shared between projects: the contract tests' (each writer's tests use them).
+mypy_path = ["libs/py-common/tests"]
 
 [[tool.mypy.overrides]]
-# These ship no type hints. logad wraps them behind typed functions.
-module = ["drain3.*", "joblib.*", "onnxruntime.*", "pyarrow.*", "scipy.*", "sklearn.*"]
+# These ship no type hints. logad wraps them behind typed functions; jsonschema is used
+# by the contract tests only.
+module = [
+    "drain3.*",
+    "joblib.*",
+    "jsonschema.*",
+    "onnxruntime.*",
+    "pyarrow.*",
+    "scipy.*",
+    "sklearn.*",
+]
 ignore_missing_imports = true
 
 # ---------------------------------------------------------------- pytest
@@ -108,7 +124,12 @@ ignore_missing_imports = true
 addopts = ["--import-mode=importlib", "-ra", "--strict-markers", "--strict-config"]
 testpaths = ["libs", "services", "ml", "deploy"]
 # Test helper modules imported by name (importlib mode puts no test folder on the path).
-pythonpath = ["services/shop-orders/tests", "services/log-ingestor/tests", "deploy/tests"]
+pythonpath = [
+    "libs/py-common/tests",
+    "services/shop-orders/tests",
+    "services/log-ingestor/tests",
+    "deploy/tests",
+]
 
 # ---------------------------------------------------------------- coverage (task shop:cover)
 [tool.coverage.run]

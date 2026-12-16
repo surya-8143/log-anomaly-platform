@@ -1,0 +1,22 @@
+{
+  "name": "contracts",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Message contracts: JSON Schemas (the source of truth), shared examples, and the TypeScript types generated from them (ADR 0027).",
+  "type": "module",
+  "exports": {
+    ".": "./ts/index.ts",
+    "./*.schema.json": "./*.schema.json"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.5",
+    "ajv": "^8.20.0",
+    "ajv-formats": "^3.0.1",
+    "json-schema-to-typescript": "^16.0.0",
+    "vitest": "^5.1.2"
+  }
+}

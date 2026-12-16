@@ -101,7 +101,7 @@ jobs:
       - name: Test
         run: task test
         env:
-          HYPOTHESIS_PROFILE: ci # same generated examples on every run (ml/tests/conftest.py)
+          HYPOTHESIS_PROFILE: ci # same generated examples on every run (conftest.py)
 
   # The repo runs Python 3.12, but Kaggle's notebooks run 3.13 (seen in task 2.7). The
   # LogBERT notebook runs logad there, so the ml tests run on 3.13 too, before Kaggle does.

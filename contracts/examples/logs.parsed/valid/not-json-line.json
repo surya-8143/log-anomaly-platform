@@ -1,0 +1,13 @@
+{
+  "event_id": "0b9f4c2e7d1a8536e4f2c9a07b1d3e58",
+  "time": "2026-12-15T22:05:20Z",
+  "service": "shop-payments",
+  "severity": null,
+  "message": "panic: runtime error: index out of range [3] with length 3",
+  "template_id": 23,
+  "template": "panic: runtime error: index out of range [<NUM>] with length <NUM>",
+  "attributes": {},
+  "trace_id": null,
+  "span_id": null,
+  "stream": "stderr"
+}

@@ -164,6 +164,13 @@ def test_a_line_that_was_not_json_keeps_its_text_and_has_no_level() -> None:
     assert event.stream == "stderr"
 
 
+@pytest.mark.parametrize("iostream", ["stdin", "", "STDOUT"])
+def test_a_stream_other_than_stdout_or_stderr_is_unknown(iostream: str) -> None:
+    [event] = decode(message("shop-orders", record("x", stream=iostream))).events
+
+    assert event.stream is None
+
+
 def test_a_resource_without_a_service_name() -> None:
     payload = json.dumps(
         {"resourceLogs": [{"scopeLogs": [{"logRecords": [record("x")]}]}]}

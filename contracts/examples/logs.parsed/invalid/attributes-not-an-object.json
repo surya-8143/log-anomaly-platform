@@ -1,0 +1,13 @@
+{
+  "event_id": "44aa184c9221479f6120ad90d79813d4",
+  "time": "2026-12-15T22:04:38.566000Z",
+  "service": "shop-orders",
+  "severity": "error",
+  "message": "payment failed",
+  "template_id": 20,
+  "template": "payment failed",
+  "attributes": [],
+  "trace_id": "3c7b6287e2bc44cd195c0f8f10babdd6",
+  "span_id": "7a5ffd488f86b884",
+  "stream": "stdout"
+}

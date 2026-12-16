@@ -74,6 +74,7 @@ Log pipeline (Phase 4), Compose profile `pipeline` (ADR 0023). Kafka is `redpand
 | `task pipeline:topics`      | List the topics and their partitions                                                                                                   |
 | `task pipeline:ingestor`    | Migrate platform-db, then run log-ingestor on the laptop (stop its container first: `docker compose stop log-ingestor`)                |
 | `task pipeline:psql`        | A SQL prompt in platform-db (`log_events`, `log_templates`, `parser_state`)                                                            |
+| `task contracts:generate`   | Write the Pydantic models and TypeScript types from `contracts/*.schema.json` (`task lint` fails if they are out of date)              |
 
 ML (`logad`, run from the repo root). `task ml:repro` runs the whole pipeline (`ml/dvc.yaml`, settings in `ml/params.yaml`); the single steps below are for debugging. With `task up PROFILES=ml` running, evaluations are logged to MLflow at http://127.0.0.1:5000.
 
@@ -100,17 +101,17 @@ ML (`logad`, run from the repo root). `task ml:repro` runs the whole pipeline (`
 
 ## Repo layout
 
-| Path                  | Contents                                                                            |
-| --------------------- | ----------------------------------------------------------------------------------- |
-| `libs/py-common/`     | Shared Python code: settings, logging, Kafka client, models from contracts          |
-| `libs/log-templates/` | Log messages to templates (masking + Drain3), for `ml/` and the ingestor (ADR 0025) |
-| `services/`           | `shop-*` (the monitored demo shop) and the platform services                        |
-| `dashboard/`          | React app                                                                           |
-| `loadtest/`           | k6 scripts in TypeScript (run by k6, not Node): the shop's traffic                  |
-| `ml/`                 | `logad` package: parsing, sessionizing, features, models, evaluation, ONNX          |
-| `contracts/`          | JSON Schemas and `openapi.json`: the source of truth for message/API shapes         |
-| `deploy/`             | Configs mounted into Compose containers (and their tests); later Helm, k3d          |
-| `docs/`               | Plan, ADRs, results, runbooks                                                       |
+| Path                  | Contents                                                                              |
+| --------------------- | ------------------------------------------------------------------------------------- |
+| `libs/py-common/`     | Shared Python code: settings, logging, Kafka client, models from contracts            |
+| `libs/log-templates/` | Log messages to templates (masking + Drain3), for `ml/` and the ingestor (ADR 0025)   |
+| `services/`           | `shop-*` (the monitored demo shop) and the platform services                          |
+| `dashboard/`          | React app                                                                             |
+| `loadtest/`           | k6 scripts in TypeScript (run by k6, not Node): the shop's traffic                    |
+| `ml/`                 | `logad` package: parsing, sessionizing, features, models, evaluation, ONNX            |
+| `contracts/`          | JSON Schemas, the source of truth for message shapes (ADR 0027); later `openapi.json` |
+| `deploy/`             | Configs mounted into Compose containers (and their tests); later Helm, k3d            |
+| `docs/`               | Plan, ADRs, results, runbooks                                                         |
 
 ## Tooling
 
@@ -130,6 +131,7 @@ ML (`logad`, run from the repo root). `task ml:repro` runs the whole pipeline (`
 - Shop images and Compose (ADR 0020): one small image per service, built from the repo root (`services/*/Dockerfile`, root `.dockerignore`), not running as root; health checks on `/healthz`; memory limits; `restart: unless-stopped`, so a crash or an out-of-memory kill ends in a restart. CI builds the three images.
 - Log collection (ADR 0024): the OpenTelemetry Collector reads Docker's log files and keeps only lines whose Compose project label is `log-anomaly-platform`, so a new shop service needs `logging: *shop-logs` in Compose. Records in `logs.raw` are OTLP JSON: body = `msg`, severity = `level`, resource `service.name`, the other fields as attributes (JSON numbers become floats). After editing `deploy/otel-collector/config.yaml`, run `docker compose restart otel-collector`.
 - log-ingestor (ADR 0026): `logs.raw` → templates (`libs/log-templates`) → platform-db and `logs.parsed`. A line's `event_id` is a hash of its content: Postgres stores it once, and readers of `logs.parsed` (at least once) drop repeats by `event_id`. `log_events` has one partition per UTC day. On any database or Kafka error it exits (crash-only) and Compose restarts it. Its tests (Postgres via Testcontainers) are in `services/log-ingestor/tests/`, helpers in `ingestor_testing.py`.
+- Message contracts (ADR 0027): each topic's message is a JSON Schema in `contracts/<topic>.schema.json` (draft 2020-12), with valid and invalid examples in `contracts/examples/<topic>/`. Never edit the generated code (`py_common.contracts`, `contracts/ts/`): change the schema, then `task contracts:generate`. Every field is required (no value = `null`); readers ignore unknown fields (Python: `Model.model_validate_json(value, strict=True)`), writers send only declared ones (a writer-side test with jsonschema); no integers beyond 2⁵³. Shared test helpers: `contracts_testing.py` in `libs/py-common/tests/`.
 - Topics (ADR 0023): made only by `deploy/redpanda/create-topics.sh` (automatic creation is off), which also sets their retention; a new topic or setting goes there and into `deploy/tests/test_redpanda_topics.py`.
 - shop-orders' design (order flow, deadlines, database faults) is in ADR 0015. shop-payments' simulation (declines, processing time) is in ADR 0016.
 - At the end of a phase, tick its checkboxes in `docs/PLAN.md`.

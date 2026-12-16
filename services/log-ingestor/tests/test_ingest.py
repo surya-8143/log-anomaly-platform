@@ -2,12 +2,13 @@
 
 import json
 from collections.abc import Iterator
+from dataclasses import replace
 
 import pytest
 from prometheus_client import REGISTRY
 
 from ingestor_testing import SHOP_PAYMENTS, Database, message, record
-from log_ingestor.events import LogEvent
+from log_ingestor.events import Decoded, LogEvent, decode
 from log_ingestor.ingest import Ingestor, ParsedEvent
 from log_ingestor.store import Store
 from log_ingestor.templates import Templates
@@ -65,8 +66,8 @@ def test_what_goes_to_logs_parsed() -> None:
     assert parsed.key == b"shop-payments"
     assert json.loads(parsed.to_json()) == {
         "event_id": "a" * 32,
+        # To the microsecond: nanoseconds as a JSON number would not survive JavaScript.
         "time": "2026-12-15T21:55:15.293000Z",
-        "time_unix_nano": 1_797_371_715_293_000_123,
         "service": "shop-payments",
         "severity": "info",
         "message": "payment authorized",
@@ -134,6 +135,23 @@ def test_records_and_stored_events_are_counted(store: Store) -> None:
 
     assert metric("ingestor_records_total", service="shop-payments") == records + 8
     assert metric("ingestor_events_stored_total") == stored + 4
+
+
+def test_an_event_that_breaks_the_contract_is_stored_but_not_passed_on(
+    store: Store, database: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # decode() cleans every line (test_contract.py); this one is made by hand to get past it.
+    [good] = decode(message("shop-orders", record("order paid"))).events
+    bad = replace(good, event_id="b" * 32, severity="")  # the contract wants null, not ""
+    monkeypatch.setattr("log_ingestor.ingest.decode", lambda _: Decoded([good, bad], 0))
+    violations = metric("ingestor_contract_violations_total")
+
+    result = Ingestor(store, Templates()).process([b"two events"])
+
+    assert [p.event.event_id for p in result.parsed] == [good.event_id]
+    assert result.stored == 2
+    assert metric("ingestor_contract_violations_total") == violations + 1
+    assert database.scalar("SELECT count(*) FROM log_events") == 2
 
 
 class FailingStore:

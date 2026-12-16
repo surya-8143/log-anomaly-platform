@@ -52,6 +52,7 @@ tasks:
       - task: lint:py
       - task: lint:js
       - task: lint:go
+      - task: lint:contracts
 
   lint:py:
     desc: "Python: ruff (lint + format check) and mypy (strict, once per project)"
@@ -61,9 +62,11 @@ tasks:
       - for: { var: PY_PROJECTS }
         cmd: uv run mypy "{{.ITEM | toSlash}}"
       # Python outside the projects: the shared test fixtures, and deploy/'s tests (apart:
-      # both folders have a conftest.py, and mypy refuses two modules of one name).
+      # both folders have a conftest.py, and mypy refuses two modules of one name), and
+      # the contracts' code generator.
       - uv run mypy conftest.py
       - uv run mypy deploy/
+      - uv run mypy contracts/
 
   lint:js:
     desc: "JS/TS: ESLint, the TypeScript type check, and Prettier for JS, TS, JSON, YAML and Markdown"
@@ -78,6 +81,16 @@ tasks:
     cmds:
       - for: { var: GO_MODULES }
         cmd: cd "{{.ITEM | toSlash}}" && golangci-lint run ./...
+
+  lint:contracts:
+    desc: "Contracts: the code generated from contracts/*.schema.json is up to date (ADR 0027)"
+    cmds:
+      - uv run python contracts/generate.py --check
+
+  contracts:generate:
+    desc: "Write the Pydantic models (py_common.contracts) and TypeScript types (contracts/ts) from contracts/*.schema.json"
+    cmds:
+      - uv run python contracts/generate.py
 
   format:
     desc: Auto-fix formatting and simple lint issues in every language
