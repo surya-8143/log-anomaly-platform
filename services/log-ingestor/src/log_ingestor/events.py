@@ -12,9 +12,10 @@ import math
 import re
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, Literal
 
 UNKNOWN_SERVICE = "unknown"
+Stream = Literal["stdout", "stderr"]
 _HEX = re.compile("[0-9a-f]+")
 # Postgres refuses these in text: one bad line would stop the ingestor at every restart.
 _NOT_STORABLE = re.compile("[\x00\ud800-\udfff]")  # NUL, and half of a UTF-16 pair
@@ -32,7 +33,7 @@ class LogEvent:
     attributes: dict[str, Any]  # the line's other fields: status_code, route, err, ...
     trace_id: str | None
     span_id: str | None
-    stream: str | None  # stdout or stderr
+    stream: Stream | None  # None if the Collector said neither
 
     @property
     def time(self) -> datetime:
@@ -81,13 +82,13 @@ def decode(payload: bytes) -> Decoded:
 def _event(service: str, record: dict[str, Any]) -> LogEvent:
     time_unix_nano = int(record.get("timeUnixNano") or 0) or int(record["observedTimeUnixNano"])
     attributes = _attributes(record.get("attributes", []))
-    stream = attributes.pop("log.iostream", None)
+    iostream = attributes.pop("log.iostream", None)
     body = _value(record.get("body", {}))
     message = body if isinstance(body, str) else "" if body is None else _canonical(body)
     severity = _text(str(record.get("severityText") or "")).lower()[:16] or None
     trace_id = _hex_id(record.get("traceId"), 32)
     span_id = _hex_id(record.get("spanId"), 16)
-    stream = None if stream is None else _text(str(stream))[:8]
+    stream: Stream | None = iostream if iostream in ("stdout", "stderr") else None
     fields = [
         service,
         time_unix_nano,

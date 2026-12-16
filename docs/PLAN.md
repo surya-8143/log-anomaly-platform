@@ -245,7 +245,7 @@ log-anomaly-platform/
   - Parses with Drain3 online, **reusing the HDFS parser** (moved from `logad.parsing` to `libs/log-templates`, ADR 0025); parser state is persisted.
   - Batch-inserts into Postgres (idempotent via an event-ID hash) and produces to `logs.parsed`.
   - Metrics: logs/sec, parse latency, consumer lag, new templates.
-- [ ] 4.4 `contracts/*.schema.json` is the source of truth. Pydantic and TypeScript types are generated from it, with contract tests on both the producer and consumer side.
+- [x] 4.4 `contracts/*.schema.json` is the source of truth (ADR 0027). Pydantic and TypeScript types are generated from it, with contract tests on both the producer and consumer side.
 - [ ] 4.5 Retention job: drop day partitions older than N days, to keep disk use small.
 - [ ] 4.6 Tests: unit (normalizer, idempotency) and integration (Testcontainers Redpanda + Postgres).
 - **Done when:** shop logs show up parsed in Postgres within ~2 s, and consumer lag stays near 0 under k6 load.

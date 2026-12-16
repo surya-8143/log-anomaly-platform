@@ -1,0 +1,19 @@
+{
+  "event_id": "5176ec1fd0077137a60707d158926b11",
+  "time": "2026-12-15T22:27:26.018000Z",
+  "service": "shop-storefront",
+  "severity": "info",
+  "message": "request completed",
+  "template_id": 1,
+  "template": "request completed",
+  "attributes": {
+    "route": "/checkout",
+    "method": "POST",
+    "request_id": "9d6d4301-a7f3-4a61-b12d-187b7661e971",
+    "duration_ms": 88.95,
+    "status_code": 201
+  },
+  "trace_id": "8f7aae6ce3e8843190e777f8edca693d",
+  "span_id": "cd4595697434ab3b",
+  "stream": "stdout"
+}

@@ -1,0 +1,76 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/surya-8143/log-anomaly-platform/blob/main/contracts/logs.parsed.schema.json",
+  "title": "ParsedLogEvent",
+  "description": "One message on the topic logs.parsed: one log line of a monitored service, with its template. Written by log-ingestor (ADR 0026); the Kafka key is the service name, so one service's lines stay in order. Delivered at least once: readers drop repeats by event_id. Readers ignore fields they do not know (ADR 0027).",
+  "type": "object",
+  "required": [
+    "event_id",
+    "time",
+    "service",
+    "severity",
+    "message",
+    "template_id",
+    "template",
+    "attributes",
+    "trace_id",
+    "span_id",
+    "stream"
+  ],
+  "properties": {
+    "event_id": {
+      "description": "The line's ID: a hash of its content, so the same line always has the same ID.",
+      "type": "string",
+      "pattern": "^[0-9a-f]{32}$"
+    },
+    "time": {
+      "description": "When the service wrote the line. log-ingestor writes UTC (Z), to the microsecond.",
+      "type": "string",
+      "format": "date-time"
+    },
+    "service": {
+      "description": "The service that wrote the line, such as shop-orders.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "severity": {
+      "description": "The line's level in lowercase: debug, info, warn, error or fatal for the shop (ADR 0014). Null for a line that was not JSON.",
+      "type": ["string", "null"],
+      "minLength": 1,
+      "maxLength": 16
+    },
+    "message": {
+      "description": "The line's fixed text (msg), or the whole line if it was not JSON.",
+      "type": "string"
+    },
+    "template_id": {
+      "description": "The template's ID from Drain3. It never changes, also across restarts of log-ingestor.",
+      "type": "integer",
+      "minimum": 1
+    },
+    "template": {
+      "description": "The template's text when the line was parsed. <*> marks a word that varies; <NUM>, <IP>, <PATH> mark masked values. It can grow more general later; the ID stays.",
+      "type": "string"
+    },
+    "attributes": {
+      "description": "The line's other fields (status_code, route, err, ...), as JSON values.",
+      "type": "object",
+      "additionalProperties": true
+    },
+    "trace_id": {
+      "description": "The W3C trace ID of the request the line belongs to (ADR 0017), or null.",
+      "type": ["string", "null"],
+      "pattern": "^[0-9a-f]{32}$"
+    },
+    "span_id": {
+      "description": "The span ID within that trace, or null.",
+      "type": ["string", "null"],
+      "pattern": "^[0-9a-f]{16}$"
+    },
+    "stream": {
+      "description": "Where the service wrote the line, or null if unknown.",
+      "enum": ["stdout", "stderr", null]
+    }
+  }
+}

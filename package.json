@@ -4,6 +4,7 @@
   "description": "npm workspace root: shared JS/TS tooling for the storefront, dashboard and e2e tests.",
   "type": "module",
   "workspaces": [
+    "contracts",
     "services/shop-storefront",
     "loadtest",
     "dashboard",

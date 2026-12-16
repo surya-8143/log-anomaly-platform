@@ -2,14 +2,16 @@
 caller reads the messages, then publishes the parsed events and marks the batch as read
 (runner.py), so this part can be tested with a real database and no broker."""
 
-import json
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Protocol
+
+from pydantic import ValidationError
 
 from log_ingestor import metrics
 from log_ingestor.events import LogEvent, NotOtlpJsonError, decode
 from log_ingestor.templates import Templates
+from py_common.contracts import ParsedLogEvent
 from py_common.logs import get_logger
 
 logger = get_logger()
@@ -17,11 +19,31 @@ logger = get_logger()
 
 @dataclass(frozen=True)
 class ParsedEvent:
-    """An event with its template: what goes to logs.parsed (task 4.4 makes it a contract)."""
+    """An event with its template, and the logs.parsed message made from them with the
+    contract's model (contracts/logs.parsed.schema.json, ADR 0027). Making the message
+    checks it: an event that breaks the contract raises pydantic's ValidationError."""
 
     event: LogEvent
     template_id: int
     template: str
+    message: ParsedLogEvent = field(init=False, repr=False, compare=False)
+
+    def __post_init__(self) -> None:
+        event = self.event
+        message = ParsedLogEvent(
+            event_id=event.event_id,
+            time=event.time,
+            service=event.service,
+            severity=event.severity,
+            message=event.message,
+            template_id=self.template_id,
+            template=self.template,
+            attributes=event.attributes,
+            trace_id=event.trace_id,
+            span_id=event.span_id,
+            stream=event.stream,
+        )
+        object.__setattr__(self, "message", message)  # frozen: set once, here
 
     @property
     def key(self) -> bytes:
@@ -29,25 +51,7 @@ class ParsedEvent:
         return self.event.service.encode()
 
     def to_json(self) -> bytes:
-        event = self.event
-        return json.dumps(
-            {
-                "event_id": event.event_id,
-                "time": event.time.isoformat().replace("+00:00", "Z"),
-                "time_unix_nano": event.time_unix_nano,
-                "service": event.service,
-                "severity": event.severity,
-                "message": event.message,
-                "template_id": self.template_id,
-                "template": self.template,
-                "attributes": event.attributes,
-                "trace_id": event.trace_id,
-                "span_id": event.span_id,
-                "stream": event.stream,
-            },
-            separators=(",", ":"),
-            ensure_ascii=False,
-        ).encode()
+        return self.message.model_dump_json().encode()
 
 
 class Storage(Protocol):
@@ -92,8 +96,28 @@ class Ingestor:
         metrics.STORED.inc(stored)
         for event in events:
             metrics.RECORDS.labels(service=event.service).inc()
-        parsed = [ParsedEvent(event, tid, texts[tid]) for event, tid in with_ids]
-        return BatchResult(parsed=parsed, stored=stored, new_templates=new_templates)
+        return BatchResult(
+            parsed=self._parsed(with_ids, texts), stored=stored, new_templates=new_templates
+        )
+
+    def _parsed(
+        self, with_ids: list[tuple[LogEvent, int]], texts: dict[int, str]
+    ) -> list[ParsedEvent]:
+        parsed: list[ParsedEvent] = []
+        for event, template_id in with_ids:
+            try:
+                parsed.append(ParsedEvent(event, template_id, texts[template_id]))
+            except ValidationError as exc:
+                # A bug in log-ingestor (events.py should have cleaned the line). The event
+                # is stored, but not passed on: one line must not stop the pipeline.
+                logger.error(
+                    "event not passed on",
+                    reason="breaks_contract",
+                    event_id=event.event_id,
+                    err=exc,
+                )
+                metrics.CONTRACT_VIOLATIONS.inc()
+        return parsed
 
     def _decode(self, payloads: list[bytes]) -> list[LogEvent]:
         events: list[LogEvent] = []

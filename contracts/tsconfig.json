@@ -1,0 +1,24 @@
+{
+  // Type-checks the generated types and the tests (`npm run typecheck`). Nothing is
+  // emitted: readers (the dashboard, Phase 7) import the .ts files and their bundler
+  // drops the types.
+  "compilerOptions": {
+    "target": "es2024",
+    "lib": ["es2024"],
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "types": ["node"],
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "exactOptionalPropertyTypes": true,
+    "noImplicitOverride": true,
+    "noFallthroughCasesInSwitch": true,
+    // Imports name the .ts file; only syntax that can be erased is allowed.
+    "allowImportingTsExtensions": true,
+    "erasableSyntaxOnly": true,
+    "verbatimModuleSyntax": true,
+    "skipLibCheck": true,
+    "noEmit": true
+  },
+  "include": ["ts", "test", "vitest.config.ts"]
+}
