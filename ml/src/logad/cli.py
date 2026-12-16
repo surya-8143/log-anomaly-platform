@@ -6,9 +6,11 @@ import argparse
 import io
 import json
 import logging
+import os
 import sys
 from collections.abc import Sequence
 from dataclasses import asdict
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -203,7 +205,43 @@ def _build_parser() -> argparse.ArgumentParser:
     check.add_argument("--reference", type=Path, default=Path("data/raw/HDFS_v1/preprocessed"))
     check.add_argument("--out", type=Path, default=Path("data/processed/hdfs_v1/parse_check.json"))
 
+    shop = commands.add_parser(
+        "export",
+        help="the shop's logs from platform-db as traces and windows (Parquet), with fault labels",
+    )
+    period = shop.add_mutually_exclusive_group()
+    period.add_argument("--campaign", type=int, help="the period of this chaos campaign")
+    period.add_argument(
+        "--since",
+        type=_moment,
+        help="ISO time, UTC unless it says otherwise (default: oldest line)",
+    )
+    shop.add_argument("--until", type=_moment, help="ISO time, excluded (default: newest line)")
+    shop.add_argument("--window", type=int, default=60, help="window length in seconds")
+    shop.add_argument(
+        "--margin",
+        type=int,
+        default=120,
+        help="seconds after a fault ends that still count as the fault (recovery)",
+    )
+    shop.add_argument(
+        "--out-dir",
+        type=Path,
+        help="default data/processed/shop/baseline, or .../campaign-<id> with --campaign",
+    )
+    shop.add_argument(
+        "--database-url",
+        default=os.environ.get("PLATFORM_DATABASE_URL"),
+        help="platform-db (default: PLATFORM_DATABASE_URL, else the local stack's)",
+    )
+
     return parser
+
+
+def _moment(value: str) -> datetime:
+    """An ISO 8601 time; one without a zone is UTC."""
+    moment = datetime.fromisoformat(value)
+    return moment if moment.tzinfo else moment.replace(tzinfo=UTC)
 
 
 #: Where ONNX files are: the export stage's, then the LogBERT import's (ADR 0013).
@@ -309,6 +347,38 @@ def _import_external(args: argparse.Namespace) -> int:
         return 1
     run_id, existed = log_import(report, args.model_dir, uri=uri)
     print(f"{'already logged' if existed else 'logged'} to MLflow: {uri} (run {run_id})")
+    return 0
+
+
+def _export_shop(args: argparse.Namespace) -> int:
+    """Write the shop's dataset from platform-db (task 5.2, ADR 0032)."""
+    from logad.shop import DEFAULT_DATABASE_URL, ExportError, UnreachableError, export_shop
+
+    if args.campaign is not None and args.until is not None:
+        print("--until goes with --since, not with --campaign (a campaign has its own end)")
+        return 1
+    name = "baseline" if args.campaign is None else f"campaign-{args.campaign}"
+    out_dir = args.out_dir or Path("data/processed/shop") / name
+    try:
+        summary = export_shop(
+            args.database_url or DEFAULT_DATABASE_URL,
+            out_dir,
+            window_s=args.window,
+            margin_s=args.margin,
+            since=args.since,
+            until=args.until,
+            campaign=args.campaign,
+        )
+    except ModuleNotFoundError as error:
+        if error.name != "psycopg":
+            raise
+        print("logad export needs psycopg: uv sync --all-packages --all-extras")
+        return 1
+    except (ExportError, UnreachableError) as error:
+        print(f"nothing exported: {error}")
+        return 1
+    print(json.dumps(summary, indent=2))
+    print(f"wrote {out_dir}")
     return 0
 
 
@@ -462,6 +532,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                 f"{args.alias}: version {got.version}, {got.tags['title']} ({got.path});"
                 f" alert when score >= {got.threshold:g}"
             )
+    elif args.command == "export":
+        return _export_shop(args)
     elif args.command == "check-parse":
         from logad.reference import check_hdfs_parsing
 

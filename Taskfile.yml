@@ -332,6 +332,14 @@ tasks:
     cmds:
       - uv run logad check-parse
 
+  ml:export-shop:
+    desc: "The shop's logs from platform-db as traces and windows with fault labels, into ml/data/processed/shop/ (`-- --since T --until T`, `-- --campaign N`; needs platform-db)"
+    dir: ml
+    cmds:
+      - >-
+        export PLATFORM_DATABASE_URL="postgresql://platform:${PLATFORM_DB_PASSWORD:-platform-local}@127.0.0.1:5434/platform"
+        && uv run logad export {{.CLI_ARGS}}
+
   ml:eda:
     desc: Re-run the EDA notebook on the pipeline's data and save its outputs (run ml:repro first)
     cmds:

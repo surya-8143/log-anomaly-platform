@@ -23,6 +23,9 @@ dependencies = [
 logad = "logad.cli:main"
 
 [project.optional-dependencies]
+platform = [
+    "psycopg[binary]>=3.3.10", # reads the shop's logs from platform-db (logad export)
+]
 train = [
     "onnx>=1.23.2", # build and check ONNX files (export only)
     "onnxscript>=0.7.0", # PyTorch's ONNX exporter needs it
