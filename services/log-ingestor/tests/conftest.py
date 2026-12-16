@@ -4,7 +4,7 @@ from collections.abc import Iterator
 
 import pytest
 
-from ingestor_testing import Database, database_container
+from ingestor_testing import Database, Kafka, Redpanda, database_container
 from log_ingestor.store import Store
 
 
@@ -28,3 +28,10 @@ def store(database: Database) -> Iterator[Store]:
     store = Store(database.url)
     yield store
     store.close()
+
+
+@pytest.fixture(scope="session")
+def kafka(docker: None) -> Iterator[Kafka]:
+    """Redpanda, started once for the whole test run (a few seconds)."""
+    with Redpanda() as redpanda:
+        yield Kafka(redpanda.get_bootstrap_server())

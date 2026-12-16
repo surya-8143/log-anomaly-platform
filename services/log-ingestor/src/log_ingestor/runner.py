@@ -97,6 +97,19 @@ class Writer(Protocol):
 
 def run(settings: Settings) -> None:
     """Runs until SIGTERM or Ctrl+C. Raises on any error (the caller logs it and exits)."""
+    stop = threading.Event()
+    previous = _stop_on_signals(stop)
+    try:
+        serve(settings, stop)
+    finally:
+        for signum, handler in previous.items():
+            signal.signal(signum, handler)
+
+
+def serve(settings: Settings, stop: threading.Event) -> None:
+    """Runs until `stop` is set. Raises on any error. Unlike run(), it works in any thread
+    (Python sets signal handlers only in the main one): the integration tests run it in
+    one, then set `stop`."""
     logger.info(
         "ingestor starting",
         brokers=settings.kafka_brokers,
@@ -105,8 +118,6 @@ def run(settings: Settings) -> None:
         metrics_port=settings.metrics_port,
         retention_days=settings.retention_days,
     )
-    stop = threading.Event()
-    previous = _stop_on_signals(stop)
     server, _ = start_http_server(settings.metrics_port, addr=settings.host)
     store = Store(settings.database_url)
     try:
@@ -135,8 +146,6 @@ def run(settings: Settings) -> None:
     finally:
         store.close()
         server.shutdown()
-        for signum, handler in previous.items():
-            signal.signal(signum, handler)
 
 
 def loop(

@@ -9,12 +9,14 @@ Reads the shop's log records from Redpanda's `logs.raw` (written by the OpenTele
 
 A batch read twice (after a crash) is stored once; `logs.parsed` may get it twice, and its readers drop repeats by `event_id`. Design and reasons: [ADR 0026](../../docs/adr/0026-log-ingestor.md).
 
+Each `logs.parsed` message follows its contract, `contracts/logs.parsed.schema.json` ([ADR 0027](../../docs/adr/0027-message-contracts.md)). At start and then hourly, the ingestor drops the days of `log_events` older than `RETENTION_DAYS` (default 7, [ADR 0028](../../docs/adr/0028-log-retention.md)).
+
 ## Run it
 
 - In Compose: `task up PROFILES=pipeline` starts `platform-db`, `ingestor-migrate` and `log-ingestor`.
 - On the laptop: `docker compose stop log-ingestor`, then `task pipeline:ingestor`.
 
-Commands: `log-ingestor migrate` (create or update the tables), `log-ingestor run` (until SIGTERM or Ctrl+C). Settings are environment variables (`config.py`): `KAFKA_BROKERS`, `DATABASE_URL`, `BATCH_MESSAGES`, `BATCH_WAIT_MS`, `METRICS_PORT`, `LOG_LEVEL`.
+Commands: `log-ingestor migrate` (create or update the tables), `log-ingestor run` (until SIGTERM or Ctrl+C). Settings are environment variables (`config.py`): `KAFKA_BROKERS`, `DATABASE_URL`, `BATCH_MESSAGES`, `BATCH_WAIT_MS`, `METRICS_PORT`, `RETENTION_DAYS`, `LOG_LEVEL`.
 
 ## Look at it
 
@@ -30,4 +32,7 @@ Commands: `log-ingestor migrate` (create or update the tables), `log-ingestor ru
 
 ## Tests
 
-`uv run pytest services/log-ingestor`. The database tests use a throwaway Postgres (Testcontainers) and need Docker running. Kafka is faked here; tests with a real Redpanda come with task 4.6.
+`uv run pytest services/log-ingestor`. They need Docker running: Testcontainers starts a throwaway Postgres and Redpanda (Compose's images).
+
+- `test_pipeline.py` runs the whole ingestor, in a thread, against both: lines go through, a restart goes on where it stopped, lines read again are stored once, and nothing is lost when the database fails (ADR 0029).
+- `test_runner.py` checks the loop's order with a fake Kafka; the other files test one part each.

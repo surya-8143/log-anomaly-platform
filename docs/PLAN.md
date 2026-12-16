@@ -247,8 +247,10 @@ log-anomaly-platform/
   - Metrics: logs/sec, parse latency, consumer lag, new templates.
 - [x] 4.4 `contracts/*.schema.json` is the source of truth (ADR 0027). Pydantic and TypeScript types are generated from it, with contract tests on both the producer and consumer side.
 - [x] 4.5 Retention (ADR 0028): the ingestor drops day partitions older than `RETENTION_DAYS` (default 7) once an hour, to keep disk use small.
-- [ ] 4.6 Tests: unit (normalizer, idempotency) and integration (Testcontainers Redpanda + Postgres).
+- [x] 4.6 Tests: unit (normalizer, idempotency) and integration (Testcontainers Redpanda + Postgres, ADR 0029).
 - **Done when:** shop logs show up parsed in Postgres within ~2 s, and consumer lag stays near 0 under k6 load.
+- **Explain-back:** Why does the ingestor mark a batch as read only after Postgres stored it and `logs.parsed` confirmed it, and what happens after a crash in between? How can a line be read twice but stored once? Why is `log_events` split into one partition per day?
+- **Your turn:** add `ingested_at` (when the ingestor read the line, RFC 3339 in UTC) to the `logs.parsed` contract, following ADR 0027's "Changing a contract": the schema with a valid and an invalid example first, `task contracts:generate`, then the ingestor, test first.
 
 ### Phase 5: Real-time detection, chaos, alerts
 
