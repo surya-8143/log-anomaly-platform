@@ -1,12 +1,18 @@
 """The controller's HTTP API. JSON in and out; errors answer {"error", "message"}.
 
 GET  /healthz             the process answers
-GET  /metrics             Prometheus metrics: chaos_faults_total, chaos_fault_active
+GET  /metrics             Prometheus metrics: chaos_faults_total, chaos_fault_active,
+                          chaos_campaigns_total, chaos_campaign_active
 GET  /scenarios           the named faults, with their targets and defaults
 POST /faults              start one: {"scenario": "db_outage", "duration_s": 60}
 GET  /faults              the latest faults, newest first (?limit=20)
 GET  /faults/{id}         one fault: its ground-truth window and status
 POST /faults/{id}/stop    heal it now
+POST /campaigns           start one: {"count": 6, "gap_min_s": 300, "gap_max_s": 600,
+                          "scenarios": [...], "duration_s": null, "seed": null}
+GET  /campaigns           the latest campaigns, newest first (?limit=20)
+GET  /campaigns/{id}      one campaign, its plan and its faults so far
+POST /campaigns/{id}/stop end it now, healing its fault if one is in place
 
 Every route but /healthz and /metrics needs "Authorization: Bearer <FAULT_TOKEN>".
 """
@@ -15,16 +21,17 @@ import hashlib
 import hmac
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from typing import Annotated, Any
+from typing import Annotated, Any, Self
 
 from fastapi import Depends, FastAPI, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from starlette.exceptions import HTTPException
 
 from chaos_controller.backend import DockerBackend
+from chaos_controller.campaigns import SEED_LIMIT, Campaigns
 from chaos_controller.config import Settings
 from chaos_controller.faults import BusyError, NotRunningError, Runner
 from chaos_controller.scenarios import SCENARIOS, Targets
@@ -35,6 +42,8 @@ from py_common.logs import get_logger
 logger = get_logger()
 
 MAX_DURATION_S = 3_600
+MAX_CAMPAIGN_FAULTS = 100
+MAX_GAP_S = 3_600
 
 
 class ApiError(Exception):
@@ -50,6 +59,26 @@ class FaultRequest(BaseModel):
 
     scenario: str
     duration_s: int | None = Field(default=None, ge=1, le=MAX_DURATION_S)
+
+
+class CampaignRequest(BaseModel):
+    """The defaults give each of the six scenarios one turn, with 5 to 10 quiet minutes
+    around each: about an hour."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    count: int = Field(default=6, ge=1, le=MAX_CAMPAIGN_FAULTS)
+    gap_min_s: int = Field(default=300, ge=1, le=MAX_GAP_S)
+    gap_max_s: int = Field(default=600, ge=1, le=MAX_GAP_S)
+    scenarios: list[str] | None = Field(default=None, min_length=1)  # default: all
+    duration_s: int | None = Field(default=None, ge=1, le=MAX_DURATION_S)  # for every fault
+    seed: int | None = Field(default=None, ge=0, lt=SEED_LIMIT)
+
+    @model_validator(mode="after")
+    def gaps_in_order(self) -> Self:
+        if self.gap_min_s > self.gap_max_s:
+            raise ValueError("gap_min_s must not be above gap_max_s")
+        return self
 
 
 def real_targets(settings: Settings) -> Targets:
@@ -69,19 +98,22 @@ def real_targets(settings: Settings) -> Targets:
 def create_app(settings: Settings, targets: Targets | None = None) -> FastAPI:
     """The API. Tests pass their own `targets` (fakes, or a test Toxiproxy)."""
     token_digest = hashlib.sha256(settings.fault_token.get_secret_value().encode()).digest()
-    state: dict[str, Runner] = {}
+    state: dict[str, Any] = {}
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         used = targets or real_targets(settings)
         store = Store(settings.database_url)
         runner = Runner(SCENARIOS, used, store)
+        campaigns = Campaigns(runner, store)
+        await campaigns.abort_leftovers()
         await runner.heal_leftovers()
-        state["runner"] = runner
+        state["runner"], state["campaigns"] = runner, campaigns
         logger.info("controller started", database=settings.database_for_logs)
         try:
             yield
         finally:
+            await campaigns.close()
             await runner.close()
             store.close()
             if targets is None:  # made here, so closed here
@@ -94,9 +126,15 @@ def create_app(settings: Settings, targets: Targets | None = None) -> FastAPI:
     app = FastAPI(title="chaos-controller", lifespan=lifespan, docs_url=None, redoc_url=None)
 
     def runner() -> Runner:
-        return state["runner"]
+        used: Runner = state["runner"]
+        return used
+
+    def campaigns() -> Campaigns:
+        used: Campaigns = state["campaigns"]
+        return used
 
     RunnerDep = Annotated[Runner, Depends(runner)]  # noqa: N806 (a type, local to the app)
+    CampaignsDep = Annotated[Campaigns, Depends(campaigns)]  # noqa: N806 (as RunnerDep)
 
     def authorized(request: Request) -> None:
         header = request.headers.get("authorization", "")
@@ -181,5 +219,48 @@ def create_app(settings: Settings, targets: Targets | None = None) -> FastAPI:
         except NotRunningError as exc:
             raise ApiError(409, "not_running", str(exc)) from exc
         return fault.as_json()
+
+    @app.post("/campaigns", status_code=201, dependencies=[Depends(authorized)])
+    async def start_campaign(body: CampaignRequest, run: CampaignsDep) -> dict[str, Any]:
+        unknown = sorted(set(body.scenarios or ()) - set(SCENARIOS))
+        if unknown:
+            known = ", ".join(SCENARIOS)
+            raise ApiError(400, "unknown_scenario", f"{', '.join(unknown)}; known: {known}")
+        try:
+            campaign = await run.start(
+                body.count,
+                body.gap_min_s,
+                body.gap_max_s,
+                scenarios=body.scenarios,
+                duration_s=body.duration_s,
+                seed=body.seed,
+            )
+        except BusyError as exc:
+            raise ApiError(409, "busy", str(exc)) from exc
+        return campaign.as_json()
+
+    @app.get("/campaigns", dependencies=[Depends(authorized)])
+    async def recent_campaigns(
+        run: CampaignsDep, limit: Annotated[int, Query(ge=1, le=500)] = 20
+    ) -> list[dict[str, Any]]:
+        return [campaign.as_json() for campaign in await run.recent(limit)]
+
+    @app.get("/campaigns/{campaign_id}", dependencies=[Depends(authorized)])
+    async def one_campaign(campaign_id: int, run: CampaignsDep) -> dict[str, Any]:
+        campaign = await run.get(campaign_id)
+        if campaign is None:
+            raise ApiError(404, "not_found", f"no campaign {campaign_id}")
+        faults = [fault.as_json() for fault in await run.faults_of(campaign_id)]
+        return {**campaign.as_json(), "faults": faults}
+
+    @app.post("/campaigns/{campaign_id}/stop", dependencies=[Depends(authorized)])
+    async def stop_campaign(campaign_id: int, run: CampaignsDep) -> dict[str, Any]:
+        if await run.get(campaign_id) is None:
+            raise ApiError(404, "not_found", f"no campaign {campaign_id}")
+        try:
+            campaign = await run.stop(campaign_id)
+        except NotRunningError as exc:
+            raise ApiError(409, "not_running", str(exc)) from exc
+        return campaign.as_json()
 
     return app

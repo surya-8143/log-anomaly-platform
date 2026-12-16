@@ -220,6 +220,21 @@ tasks:
     cmds:
       - uv run chaos-controller stop {{.CLI_ARGS}}
 
+  chaos:campaign:
+    desc: "Random faults with quiet gaps (ADR 0031): task chaos:campaign -- [--count 6] [--gap-min 300] [--gap-max 600] [--seed 42] [--wait]"
+    cmds:
+      - uv run chaos-controller campaign {{.CLI_ARGS}}
+
+  chaos:campaigns:
+    desc: The latest campaigns and how they ended, newest first
+    cmds:
+      - uv run chaos-controller campaigns {{.CLI_ARGS}}
+
+  chaos:campaign-stop:
+    desc: End the running campaign now, healing its fault if one is in place
+    cmds:
+      - uv run chaos-controller stop-campaign {{.CLI_ARGS}}
+
   # ---------------------------------------------------------------- ML (logad)
   ml:download:
     desc: Download, verify and unpack Loghub HDFS_v1 into ml/data/raw/ (178 MB)

@@ -9,6 +9,10 @@ Client side, for people (CHAOS_URL, default http://127.0.0.1:8120, and FAULT_TOK
   chaos-controller inject SCENARIO [--duration S] [--wait]
   chaos-controller faults [--limit N]
   chaos-controller stop [FAULT_ID]
+  chaos-controller campaign [--count N] [--gap-min S] [--gap-max S] [--scenarios A,B]
+                            [--duration S] [--seed N] [--wait]
+  chaos-controller campaigns [--limit N]
+  chaos-controller stop-campaign [CAMPAIGN_ID]
 """
 
 import argparse
@@ -63,6 +67,20 @@ def main(argv: list[str] | None = None, transport: httpx.BaseTransport | None = 
     faults.add_argument("--limit", type=int, default=10)
     stop = commands.add_parser("stop", help="heal a fault now (default: the running one)")
     stop.add_argument("fault_id", nargs="?", type=int)
+    campaign = commands.add_parser("campaign", help="start random faults with quiet gaps")
+    campaign.add_argument("--count", type=int, help="how many faults (default 6)")
+    campaign.add_argument("--gap-min", type=int, help="shortest gap, seconds (default 300)")
+    campaign.add_argument("--gap-max", type=int, help="longest gap, seconds (default 600)")
+    campaign.add_argument("--scenarios", help="names to draw from, comma-separated (default: all)")
+    campaign.add_argument("--duration", type=int, help="every fault's length (default: its own)")
+    campaign.add_argument("--seed", type=int, help="the same seed gives the same campaign")
+    campaign.add_argument("--wait", action="store_true", help="follow it until it has ended")
+    campaigns = commands.add_parser("campaigns", help="the latest campaigns, newest first")
+    campaigns.add_argument("--limit", type=int, default=10)
+    stop_campaign = commands.add_parser(
+        "stop-campaign", help="end a campaign now (default: the running one)"
+    )
+    stop_campaign.add_argument("campaign_id", nargs="?", type=int)
     args = parser.parse_args(argv)
 
     if args.command in SERVER_COMMANDS:
@@ -200,6 +218,8 @@ class Client:
 
 
 def _client(client: Client, args: argparse.Namespace) -> int:
+    if args.command in ("campaign", "campaigns", "stop-campaign"):
+        return _campaigns(client, args)
     if args.command == "scenarios":
         for scenario in client.call("GET", "/scenarios"):
             print(
@@ -235,10 +255,86 @@ def _client(client: Client, args: argparse.Namespace) -> int:
     return 0
 
 
-def _describe(fault: dict[str, Any]) -> str:
-    def clock(value: str | None) -> str:
-        return "-" if value is None else f"{datetime.fromisoformat(value):%H:%M:%S}"
+def _campaigns(client: Client, args: argparse.Namespace) -> int:
+    if args.command == "campaign":
+        options = {
+            "count": args.count,
+            "gap_min_s": args.gap_min,
+            "gap_max_s": args.gap_max,
+            "duration_s": args.duration,
+            "seed": args.seed,
+        }
+        body: dict[str, Any] = {name: value for name, value in options.items() if value is not None}
+        if args.scenarios:
+            body["scenarios"] = [name.strip() for name in args.scenarios.split(",") if name.strip()]
+        campaign = client.call("POST", "/campaigns", json=body)
+        print(f"started  {_describe_campaign(campaign)}")
+        for number, step in enumerate(campaign["plan"]["steps"], 1):
+            print(
+                f"  {number:>2}. after {step['gap_before_s']:>6.1f} s quiet: "
+                f"{step['scenario']} for {step['duration_s']:g} s"
+            )
+        print(f"      then {campaign['plan']['final_gap_s']:>6.1f} s quiet", flush=True)
+        if args.wait:
+            _follow(client, campaign["id"])
+        return 0
+    if args.command == "campaigns":
+        for campaign in client.call("GET", "/campaigns", params={"limit": args.limit}):
+            print(f"{campaign['status']:<8} {_describe_campaign(campaign)}")
+        return 0
+    # stop-campaign
+    campaign_id = args.campaign_id
+    if campaign_id is None:
+        latest = client.call("GET", "/campaigns", params={"limit": 1})
+        if not latest or latest[0]["status"] != "running":
+            print("no campaign is running")
+            return 0
+        campaign_id = latest[0]["id"]
+    stopped = client.call("POST", f"/campaigns/{campaign_id}/stop")
+    print(f"stopped  {_describe_campaign(stopped)}")
+    return 0
 
-    window = f"{clock(fault['started_at'])} to {clock(fault['ended_at'] or fault['planned_end'])}"
+
+def _follow(client: Client, campaign_id: int) -> None:
+    """Prints each of the campaign's faults as it starts and ends, then how it ended."""
+    shown: set[tuple[int, str]] = set()
+    while True:
+        campaign = client.call("GET", f"/campaigns/{campaign_id}")
+        for fault in campaign["faults"]:
+            events = ["started"] if fault["started_at"] else []
+            if fault["status"] not in ("starting", "running"):
+                events.append(fault["status"])
+            for event in events:
+                if (fault["id"], event) not in shown:
+                    shown.add((fault["id"], event))
+                    print(f"{event:<8} {_describe(fault)}", flush=True)  # also into a file
+        if campaign["status"] != "running":
+            print(f"{campaign['status']:<8} {_describe_campaign(campaign)}")
+            return
+        time.sleep(2.0)
+
+
+def _clock(value: str | None) -> str:
+    return "-" if value is None else f"{datetime.fromisoformat(value):%H:%M:%S}"
+
+
+def _describe(fault: dict[str, Any]) -> str:
+    window = f"{_clock(fault['started_at'])} to {_clock(fault['ended_at'] or fault['planned_end'])}"
     text = f"fault {fault['id']}: {fault['scenario']} on {fault['target']}, {window} UTC"
+    if fault.get("campaign_id"):
+        text += f", campaign {fault['campaign_id']}"
     return f"{text} ({fault['error']})" if fault["error"] else text
+
+
+def _describe_campaign(campaign: dict[str, Any]) -> str:
+    end = (
+        _clock(campaign["ended_at"])
+        if campaign["ended_at"]
+        else f"about {_clock(campaign['planned_end'])}"
+    )
+    count = len(campaign["plan"]["steps"])
+    text = (
+        f"campaign {campaign['id']}: {count} fault{'s' if count != 1 else ''}, "
+        f"seed {campaign['seed']}, {_clock(campaign['started_at'])} to {end} UTC"
+    )
+    return f"{text} ({campaign['error']})" if campaign["error"] else text

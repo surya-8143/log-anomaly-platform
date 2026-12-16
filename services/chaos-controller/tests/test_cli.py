@@ -145,6 +145,135 @@ def test_the_scenarios_are_listed(capsys: pytest.CaptureFixture[str]) -> None:
     )
 
 
+CAMPAIGN = {
+    "id": 3,
+    "seed": 42,
+    "scenarios": ["db_outage", "error_spike"],
+    "gap_min_s": 300.0,
+    "gap_max_s": 600.0,
+    "duration_s": None,
+    "plan": {
+        "steps": [
+            {"gap_before_s": 312.4, "scenario": "error_spike", "duration_s": 120.0},
+            {"gap_before_s": 455.0, "scenario": "db_outage", "duration_s": 60.0},
+        ],
+        "final_gap_s": 401.2,
+    },
+    "started_at": "2026-12-16T10:00:00.000+00:00",
+    "planned_end": "2026-12-16T10:22:28.600+00:00",
+    "ended_at": None,
+    "status": "running",
+    "error": None,
+}
+
+
+def test_campaign_starts_one_and_shows_its_plan(capsys: pytest.CaptureFixture[str]) -> None:
+    controller = FakeController(lambda _: httpx.Response(201, json=CAMPAIGN))
+
+    code = main(
+        ["campaign", "--count", "2", "--scenarios", "error_spike, db_outage", "--seed", "42"],
+        controller.transport(),
+    )
+
+    assert code == 0
+    body = {"count": 2, "seed": 42, "scenarios": ["error_spike", "db_outage"]}  # only those
+    assert controller.asked == [("POST", "http://127.0.0.1:8120/campaigns", body)]
+    assert capsys.readouterr().out == (
+        "started  campaign 3: 2 faults, seed 42, 10:00:00 to about 10:22:28 UTC\n"
+        "   1. after  312.4 s quiet: error_spike for 120 s\n"
+        "   2. after  455.0 s quiet: db_outage for 60 s\n"
+        "      then  401.2 s quiet\n"
+    )
+
+
+def test_campaign_can_follow_its_faults_to_the_end(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("chaos_controller.cli.time.sleep", lambda _: None)
+    first = {**FAULT, "campaign_id": 3}
+    second = {**first, "id": 8}
+    ended_at = {"status": "ended", "ended_at": "2026-12-16T10:01:00.300+00:00"}
+    finished = {"status": "ended", "ended_at": "2026-12-16T10:22:29.100+00:00"}
+    answers = iter(
+        [
+            httpx.Response(201, json=CAMPAIGN),
+            httpx.Response(200, json={**CAMPAIGN, "faults": []}),
+            httpx.Response(200, json={**CAMPAIGN, "faults": [first]}),
+            httpx.Response(200, json={**CAMPAIGN, "faults": [{**first, **ended_at}, second]}),
+            httpx.Response(
+                200,
+                json={
+                    **CAMPAIGN,
+                    **finished,
+                    "faults": [{**first, **ended_at}, {**second, **ended_at}],
+                },
+            ),
+        ]
+    )
+    controller = FakeController(lambda _: next(answers))
+
+    assert main(["campaign", "--wait"], controller.transport()) == 0
+
+    assert capsys.readouterr().out.splitlines()[4:] == [
+        "started  fault 7: db_outage on orders-db, 10:00:00 to 10:01:00 UTC, campaign 3",
+        "ended    fault 7: db_outage on orders-db, 10:00:00 to 10:01:00 UTC, campaign 3",
+        "started  fault 8: db_outage on orders-db, 10:00:00 to 10:01:00 UTC, campaign 3",
+        "ended    fault 8: db_outage on orders-db, 10:00:00 to 10:01:00 UTC, campaign 3",
+        "ended    campaign 3: 2 faults, seed 42, 10:00:00 to 10:22:29 UTC",
+    ]
+
+
+def test_campaigns_are_listed_with_how_they_ended(capsys: pytest.CaptureFixture[str]) -> None:
+    failed = {
+        **CAMPAIGN,
+        "id": 2,
+        "status": "failed",
+        "ended_at": "2026-12-16T09:10:00.000+00:00",
+        "error": "fault 5 (error_spike): healing: shop-orders: 500",
+    }
+    controller = FakeController(lambda _: httpx.Response(200, json=[CAMPAIGN, failed]))
+
+    assert main(["campaigns", "--limit", "2"], controller.transport()) == 0
+
+    assert controller.asked == [("GET", "http://127.0.0.1:8120/campaigns?limit=2", None)]
+    assert capsys.readouterr().out.splitlines() == [
+        "running  campaign 3: 2 faults, seed 42, 10:00:00 to about 10:22:28 UTC",
+        "failed   campaign 2: 2 faults, seed 42, 10:00:00 to 09:10:00 UTC"
+        " (fault 5 (error_spike): healing: shop-orders: 500)",
+    ]
+
+
+def test_stop_campaign_ends_the_running_one(capsys: pytest.CaptureFixture[str]) -> None:
+    stopped = {**CAMPAIGN, "status": "stopped", "ended_at": "2026-12-16T10:05:00.000+00:00"}
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET":
+            return httpx.Response(200, json=[CAMPAIGN])
+        return httpx.Response(200, json=stopped)
+
+    controller = FakeController(answer)
+
+    assert main(["stop-campaign"], controller.transport()) == 0
+
+    assert [(method, url) for method, url, _ in controller.asked] == [
+        ("GET", "http://127.0.0.1:8120/campaigns?limit=1"),
+        ("POST", "http://127.0.0.1:8120/campaigns/3/stop"),
+    ]
+    assert capsys.readouterr().out == (
+        "stopped  campaign 3: 2 faults, seed 42, 10:00:00 to 10:05:00 UTC\n"
+    )
+
+
+def test_stop_campaign_with_none_running(capsys: pytest.CaptureFixture[str]) -> None:
+    ended = {**CAMPAIGN, "status": "ended", "ended_at": "2026-12-16T10:22:29.100+00:00"}
+    controller = FakeController(lambda _: httpx.Response(200, json=[ended]))
+
+    assert main(["stop-campaign"], controller.transport()) == 0
+
+    assert len(controller.asked) == 1  # nothing to stop
+    assert capsys.readouterr().out == "no campaign is running\n"
+
+
 def test_client_commands_need_the_fault_token(
     capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -164,7 +293,7 @@ def test_migrate_brings_the_database_up_to_date(
 
     line = json.loads(capsys.readouterr().out.splitlines()[-1])
     assert line["msg"] == "database migrated"
-    assert line["revision"] == "0001"
+    assert line["revision"] == "0002"
     assert "platform-test" not in line["database"]  # no password in logs
 
 

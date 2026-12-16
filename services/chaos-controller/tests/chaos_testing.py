@@ -12,6 +12,7 @@ import threading
 import time
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -71,7 +72,7 @@ class Database:
             engine.dispose()
 
     def reset(self) -> None:
-        self.execute("TRUNCATE chaos.faults RESTART IDENTITY")
+        self.execute("TRUNCATE chaos.faults, chaos.campaigns RESTART IDENTITY")
 
 
 @contextlib.contextmanager
@@ -223,6 +224,16 @@ def running_controller(database: Database, targets: Targets) -> Iterator[Control
         server.should_exit = True
         thread.join(timeout=10)
         configure_logging(SERVICE)
+
+
+class SteppedClock:
+    """The wall clock, put ahead on request, as Docker Desktop puts its VM's clock right."""
+
+    def __init__(self) -> None:
+        self.ahead = timedelta(0)
+
+    def __call__(self) -> datetime:
+        return datetime.now(UTC) + self.ahead
 
 
 def wait_until(condition: Callable[[], bool], timeout_s: float = 10.0) -> None:

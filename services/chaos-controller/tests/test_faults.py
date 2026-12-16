@@ -3,6 +3,7 @@ Postgres. The targets' network is a recorder; durations are fractions of a secon
 
 import asyncio
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -10,12 +11,26 @@ import pytest
 from prometheus_client import REGISTRY
 
 from chaos_controller.faults import BusyError, NotRunningError, Runner
-from chaos_controller.scenarios import SCENARIOS, CrashLoop, Scenario
+from chaos_controller.scenarios import SCENARIOS, CrashLoop, Scenario, Targets
 from chaos_controller.store import Store
 from chaos_controller.targets import TargetError
-from chaos_testing import Database, Recorder
+from chaos_testing import Database, Recorder, SteppedClock
 
 FAST_CRASHES = CrashLoop("fast_crash", "shop-payments", "crashes every 0.1 s", 1, every_s=0.1)
+
+
+@dataclass(frozen=True)
+class SlowToInject(Scenario):
+    """Takes 0.2 s to be in place, and says when it begins; healing is instant."""
+
+    injecting: asyncio.Event = field(default_factory=asyncio.Event, kw_only=True)
+
+    async def inject(self, targets: Targets, duration_s: int) -> None:
+        self.injecting.set()
+        await asyncio.sleep(0.2)
+
+    async def heal(self, targets: Targets) -> None:
+        pass
 
 
 def with_runner[T](
@@ -57,16 +72,6 @@ def test_a_fault_lasts_its_time_then_is_healed(database: Database, recorder: Rec
     assert row["planned_end"] - row["started_at"] == timedelta(seconds=0.3)
     assert row["error"] is None
     assert [target for target, _, _ in recorder.made()] == ["toxiproxy"] * 3  # in, heal x2
-
-
-class SteppedClock:
-    """The wall clock, put ahead on request, as Docker Desktop puts its VM's clock right."""
-
-    def __init__(self) -> None:
-        self.ahead = timedelta(0)
-
-    def __call__(self) -> datetime:
-        return datetime.now(UTC) + self.ahead
 
 
 def test_a_fault_ends_by_the_ground_truth_clock_not_the_event_loops(
@@ -132,6 +137,26 @@ def test_only_the_running_fault_can_be_stopped(database: Database, recorder: Rec
             await runner.stop(fault.id)
 
     with_runner(database, recorder, work)
+
+
+def test_a_fault_stopped_while_it_is_injected_is_healed_once_in_place(
+    database: Database, recorder: Recorder
+) -> None:
+    slow = SlowToInject("slow", "orders-db", "slow to inject", 60)
+
+    async def work(runner: Runner) -> Any:
+        starting = asyncio.create_task(runner.start("slow", 60))
+        await slow.injecting.wait()
+        fault_id = runner.current()
+        assert fault_id is not None
+        stopped = await runner.stop(fault_id)
+        await starting
+        return stopped
+
+    stopped = with_runner(database, recorder, work, {"slow": slow})
+
+    assert stopped.status == "stopped"
+    assert stopped.started_at is not None  # it was in place, if only for a moment
 
 
 def test_a_fault_that_cannot_be_injected_is_healed_and_recorded_as_failed(

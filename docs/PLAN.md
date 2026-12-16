@@ -254,7 +254,7 @@ log-anomaly-platform/
 
 ### Phase 5: Real-time detection, chaos, alerts
 
-- [ ] 5.1 `chaos-controller` (FastAPI):
+- [x] 5.1 `chaos-controller` (FastAPI):
   - Scenarios: `db_outage`, `db_latency`, `payments_crash`, `error_spike`, `memory_leak`, `slow_payments`.
   - It acts through Toxiproxy, the fault hooks, and a backend interface: the Docker API in Compose, the Kubernetes API in Kubernetes.
   - Every fault's **ground-truth window** is recorded in Postgres.

@@ -12,6 +12,7 @@ def test_the_health_check_and_metrics_need_no_token(database: Database, recorder
         assert httpx.get(f"{controller.url}/healthz").json() == {"status": "ok"}
         metrics = httpx.get(f"{controller.url}/metrics").text
         assert "chaos_faults_total" in metrics
+        assert "chaos_campaign_active" in metrics
 
 
 @pytest.mark.parametrize("header", [None, "Bearer wrong-token-0123456789", "Basic abc"])
@@ -156,3 +157,124 @@ def test_stopping_the_controller_heals_the_running_fault(
 
     assert database.scalar("SELECT status FROM chaos.faults") == "stopped"
     assert recorder.made() == [("shop-orders", "DELETE", "/admin/faults")]
+
+
+# ---------------------------------------------------------------- campaigns
+
+CAMPAIGN = {
+    "count": 2,
+    "gap_min_s": 1,
+    "gap_max_s": 1,
+    "duration_s": 1,
+    "scenarios": ["db_outage", "error_spike"],
+    "seed": 7,
+}
+LONG_GAPS = {**CAMPAIGN, "gap_min_s": 600, "gap_max_s": 600}
+
+
+def test_a_campaign_from_start_to_end(database: Database, recorder: Recorder) -> None:
+    with running_controller(database, recorder.targets()) as controller:
+        response = controller.http.post("/campaigns", json=CAMPAIGN)
+        assert response.status_code == 201
+        campaign = response.json()
+        busy = controller.http.post("/faults", json={"scenario": "db_outage"})
+        assert (busy.status_code, busy.json()["error"]) == (409, "busy")
+        assert controller.http.post("/campaigns", json=CAMPAIGN).status_code == 409
+        wait_until(
+            lambda: controller.http.get(f"/campaigns/{campaign['id']}").json()["status"] == "ended",
+            timeout_s=20,
+        )
+        ended = controller.http.get(f"/campaigns/{campaign['id']}").json()
+        listed = controller.http.get("/campaigns").json()
+        messages = [line["msg"] for line in controller.lines()]
+
+    assert (campaign["status"], campaign["seed"], campaign["ended_at"]) == ("running", 7, None)
+    planned = [step["scenario"] for step in campaign["plan"]["steps"]]
+    assert sorted(planned) == ["db_outage", "error_spike"]  # one round: each once
+    assert [fault["scenario"] for fault in ended["faults"]] == planned
+    assert {(fault["campaign_id"], fault["status"]) for fault in ended["faults"]} == {
+        (campaign["id"], "ended")
+    }
+    assert [listed_campaign["id"] for listed_campaign in listed] == [campaign["id"]]
+    assert {"campaign started", "campaign ended"} <= set(messages)
+
+
+def test_a_campaign_can_be_stopped(database: Database, recorder: Recorder) -> None:
+    with running_controller(database, recorder.targets()) as controller:
+        campaign = controller.http.post("/campaigns", json=LONG_GAPS).json()
+        stopped = controller.http.post(f"/campaigns/{campaign['id']}/stop")
+        again = controller.http.post(f"/campaigns/{campaign['id']}/stop")
+        missing = controller.http.get("/campaigns/42")
+        missing_stop = controller.http.post("/campaigns/42/stop")
+
+    assert (stopped.status_code, stopped.json()["status"]) == (200, "stopped")
+    assert (again.status_code, again.json()["error"]) == (409, "not_running")
+    assert (missing.status_code, missing.json()["error"]) == (404, "not_found")
+    assert missing_stop.status_code == 404
+
+
+@pytest.mark.parametrize(
+    ("body", "code"),
+    [
+        ({"gap_min_s": 600, "gap_max_s": 300}, "invalid_request"),
+        ({"gap_min_s": 0}, "invalid_request"),
+        ({"count": 0}, "invalid_request"),
+        ({"count": 101}, "invalid_request"),
+        ({"count": "6"}, "invalid_request"),  # text, not a number
+        ({"scenarios": []}, "invalid_request"),
+        ({"scenarios": ["db_outage", "disk_full"]}, "unknown_scenario"),
+        ({"seed": -1}, "invalid_request"),
+        ({"seed": 2**53}, "invalid_request"),  # beyond what JSON keeps exact
+        ({"cuont": 6}, "invalid_request"),  # misspelt
+    ],
+)
+def test_a_wrong_campaign_is_refused(
+    database: Database, recorder: Recorder, body: dict[str, object], code: str
+) -> None:
+    with running_controller(database, recorder.targets()) as controller:
+        response = controller.http.post("/campaigns", json=body)
+
+    assert response.status_code == 400
+    assert response.json()["error"] == code
+    assert database.scalar("SELECT count(*) FROM chaos.campaigns") == 0
+
+
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [
+        ("POST", "/campaigns"),
+        ("GET", "/campaigns"),
+        ("GET", "/campaigns/1"),
+        ("POST", "/campaigns/1/stop"),
+    ],
+)
+def test_the_campaign_routes_need_the_fault_token(
+    database: Database, recorder: Recorder, method: str, path: str
+) -> None:
+    with running_controller(database, recorder.targets()) as controller:
+        response = httpx.request(method, f"{controller.url}{path}", json=CAMPAIGN)
+
+    assert response.status_code == 401
+    assert database.scalar("SELECT count(*) FROM chaos.campaigns") == 0
+
+
+def test_stopping_the_controller_stops_the_campaign(database: Database, recorder: Recorder) -> None:
+    with running_controller(database, recorder.targets()) as controller:
+        controller.http.post("/campaigns", json=LONG_GAPS)
+
+    assert database.scalar("SELECT status FROM chaos.campaigns") == "stopped"
+
+
+def test_at_start_it_aborts_the_campaign_a_dead_controller_left(
+    database: Database, recorder: Recorder
+) -> None:
+    database.execute(
+        "INSERT INTO chaos.campaigns"
+        " (seed, scenarios, gap_min_s, gap_max_s, plan, started_at, planned_end, status)"
+        " VALUES (1, '[]', 1, 1, '{}', now(), now(), 'running')"
+    )
+
+    with running_controller(database, recorder.targets()):
+        pass
+
+    assert database.scalar("SELECT status FROM chaos.campaigns") == "aborted"

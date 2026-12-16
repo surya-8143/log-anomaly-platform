@@ -1,6 +1,6 @@
 # chaos-controller
 
-Breaks the demo shop on purpose, one named fault at a time, and records in platform-db when each fault really started and ended: the **ground truth** that the detector is evaluated against (Phase 5). Design and reasons: [ADR 0030](../../docs/adr/0030-chaos-controller.md).
+Breaks the demo shop on purpose, one named fault at a time, and records in platform-db when each fault really started and ended: the **ground truth** that the detector is evaluated against (Phase 5). A **campaign** runs many faults in a row, drawn at random from a seed, with quiet gaps between them. Design and reasons: [ADR 0030](../../docs/adr/0030-chaos-controller.md) (faults) and [ADR 0031](../../docs/adr/0031-chaos-campaigns.md) (campaigns).
 
 | Scenario         | Target          | What happens                                                     | Default |
 | ---------------- | --------------- | ---------------------------------------------------------------- | ------- |
@@ -18,16 +18,19 @@ Breaks the demo shop on purpose, one named fault at a time, and records in platf
 - `task up PROFILES=shop,pipeline,chaos` starts it in Compose, on http://127.0.0.1:8120, after `chaos-migrate` created its tables.
 - `task chaos -- db_outage` starts a fault (`-- db_outage --duration 30 --wait` to choose the length and wait for the end).
 - `task chaos:faults` lists the latest faults; `task chaos:stop` heals the running one now; `task chaos:scenarios` lists the scenarios.
+- `task chaos:campaign -- --wait` runs a campaign: by default each of the six scenarios once, in random order, with 5 to 10 quiet minutes before each fault and after the last (about an hour). Options: `--count`, `--gap-min`, `--gap-max` (seconds), `--scenarios a,b`, `--duration` (every fault's length), `--seed` (the same seed gives the same campaign).
+- `task chaos:campaigns` lists the latest campaigns; `task chaos:campaign-stop` ends the running one now. While a campaign runs, no other fault or campaign starts.
 
 Commands (`chaos-controller --help`):
 
 - Server side: `migrate`, `serve`. Settings are environment variables (`config.py`): `FAULT_TOKEN`, `DATABASE_URL`, `TOXIPROXY_URL`, `STOREFRONT_URL`, `ORDERS_URL`, `PAYMENTS_URL`, `COMPOSE_PROJECT`, `PORT`, `LOG_LEVEL`.
-- Client side: `scenarios`, `inject`, `faults`, `stop`. They use `CHAOS_URL` (default http://127.0.0.1:8120) and `FAULT_TOKEN`.
+- Client side: `scenarios`, `inject`, `faults`, `stop`, `campaign`, `campaigns`, `stop-campaign`. They use `CHAOS_URL` (default http://127.0.0.1:8120) and `FAULT_TOKEN`.
 
 ## Look at it
 
-- The ground truth: `task pipeline:psql`, then `SELECT id, scenario, started_at, ended_at, status FROM chaos.faults ORDER BY id DESC;`
-- Metrics: http://127.0.0.1:8120/metrics (`chaos_faults_total`, `chaos_fault_active`).
+- The ground truth: `task pipeline:psql`, then `SELECT id, scenario, started_at, ended_at, status, campaign_id FROM chaos.faults ORDER BY id DESC;`
+- Campaigns: `SELECT id, seed, started_at, ended_at, status, error FROM chaos.campaigns ORDER BY id DESC;` A campaign's stretch of time is what the detector is evaluated over: alerts inside a fault's window are hits, alerts in its gaps are false alarms.
+- Metrics: http://127.0.0.1:8120/metrics (`chaos_faults_total`, `chaos_fault_active`, `chaos_campaigns_total`, `chaos_campaign_active`).
 
 ## Tests
 
