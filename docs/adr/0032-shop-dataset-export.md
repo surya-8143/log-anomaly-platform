@@ -22,7 +22,7 @@ What the data is like (platform-db, the chaos checks of 5.1):
 - **The data does not last.** platform-db keeps 7 days (ADR 0028). Training data must be saved to files.
 - **The laptop sleeps.** A 12–24 h run will have gaps when nothing ran at all.
 - **Faults outlast themselves.** A fault (ADR 0030) is recorded from its request to its healing, but a restarted service logs its start-up and a backlog drains after the fault ends.
-- **Volume:** about 8,000 lines an hour on average, up to about 250 a minute. 24 h is about 200,000 lines.
+- **Volume** (one clean hour, which is one squeezed day): 14,066 lines and 9,059 traces. A minute has from 30 lines (the night) to about 500 (the evening peak). 24 h is about 340,000 lines.
 
 ## Decision
 

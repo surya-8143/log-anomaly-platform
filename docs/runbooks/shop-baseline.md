@@ -6,7 +6,7 @@ These are your steps for task 5.2. The models of task 5.3 learn what "normal" lo
 
 **Time:** 12–24 hours with the laptop awake. The longer run is better: the shop's traffic follows a day squeezed into an hour (ADR 0019), so every hour repeats the quiet night and the busy evening, and more hours give more of each.
 
-**Resources:** the shop and the pipeline use about 1.2 GB of RAM. platform-db grows by about 150 MB a day.
+**Resources:** the shop and the pipeline use about 1.2 GB of RAM. platform-db grows by about 200 MB a day; the export of a day is about 20 MB.
 
 ## 1. Before you start
 
@@ -64,7 +64,7 @@ The command prints the summary, which is also saved as `summary.json`:
 | Field                       | What to see                                                                                                                      |
 | --------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
 | `faults`                    | `[]`: no fault ran. If there is one, its rows are labelled, and training will leave them out; mention it.                        |
-| `events`                    | Roughly 8,000 lines for every hour of the period.                                                                                |
+| `events`                    | Roughly 14,000 lines for every hour of the period.                                                                               |
 | `idle_windows_left_out`     | Minutes in which nothing ran (sleep, Docker stopped). A few is fine.                                                             |
 | `services.*.silent_windows` | 0 or a handful for each service. Many silent minutes for one service mean it was down: look at `docker compose ps` for restarts. |
 | `keys`                      | A few dozen. Each is one kind of line: service, level, template, and for requests the route and status code.                     |
