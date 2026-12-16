@@ -8,6 +8,9 @@
 4. The fault lasts its duration, or until stopped. A crash loop repeats meanwhile. Both
    are timed by the clock that stamps the rows (see TICK_S).
 5. The scenario heals, and the row records `ended_at`.
+
+A campaign (campaigns.py) claims the runner for its whole length: meanwhile it starts only
+that campaign's faults.
 """
 
 import asyncio
@@ -38,19 +41,23 @@ or so), so a 120 s fault timed by the loop ended 7 s after the shop's hook had e
 
 
 class BusyError(RuntimeError):
-    """A fault is already running: one at a time keeps each ground-truth window clean."""
-
-    def __init__(self, running: Fault) -> None:
-        super().__init__(
-            f"fault {running.id} ({running.scenario}) runs until {running.planned_end:%H:%M:%S} UTC"
-            if running.planned_end
-            else f"fault {running.id} ({running.scenario}) is starting"
-        )
-        self.running = running
+    """A fault or a campaign is already running: one at a time keeps each ground-truth
+    window clean."""
 
 
 class NotRunningError(RuntimeError):
-    """Stop was asked for a fault that is not the running one."""
+    """Stop was asked for a fault or a campaign that is not the running one."""
+
+
+async def pause_until(now: Callable[[], datetime], until: datetime, stop: asyncio.Event) -> bool:
+    """Waits until `until` by the clock `now`, looking at it every TICK_S. Returns True if
+    `stop` was set (at once, when it is)."""
+    while (left := (until - now()).total_seconds()) > 0:
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(stop.wait(), min(left, TICK_S))
+        if stop.is_set():
+            return True
+    return stop.is_set()
 
 
 @dataclass
@@ -77,18 +84,26 @@ class Runner:
         self._store = store
         self._now = now
         self._running: _Running | None = None
-        self._lock = asyncio.Lock()  # one start or stop at a time
+        self._campaign: int | None = None  # the campaign that has claimed the runner
+        self._lock = asyncio.Lock()  # one start, stop or claim at a time
 
-    async def start(self, name: str, duration_s: float | None = None) -> Fault:
+    async def start(
+        self, name: str, duration_s: float | None = None, *, campaign_id: int | None = None
+    ) -> Fault:
         """Injects the scenario's fault, then returns its row. Raises KeyError for an
-        unknown scenario, BusyError if a fault runs, TargetError if injecting failed."""
+        unknown scenario, BusyError if a fault runs or another campaign has claimed the
+        runner, TargetError if injecting failed."""
         scenario = self.scenarios[name]
         seconds = scenario.duration_s if duration_s is None else duration_s
         async with self._lock:
-            if self._running is not None:
-                raise BusyError(await self._get(self._running.fault_id))
+            await self._refuse_if_busy(campaign_id)
             fault_id = await asyncio.to_thread(
-                self._store.create, scenario.name, scenario.target, scenario.params, int(seconds)
+                self._store.create,
+                scenario.name,
+                scenario.target,
+                scenario.params,
+                int(seconds),
+                campaign_id,
             )
             running = _Running(fault_id, scenario)
             self._running = running
@@ -113,12 +128,28 @@ class Runner:
             running.task = asyncio.create_task(self._last(running, started, seconds))
         return await self._get(fault_id)
 
+    async def claim(self, create: Callable[[], int]) -> int:
+        """For a campaign: once no fault runs and no other campaign has the runner, calls
+        `create` (in a thread), which writes the campaign's row and returns its ID. Until
+        `release`, the runner starts only faults of that campaign."""
+        async with self._lock:
+            await self._refuse_if_busy(None)
+            campaign_id = await asyncio.to_thread(create)
+            self._campaign = campaign_id
+            return campaign_id
+
+    def release(self, campaign_id: int) -> None:
+        if self._campaign == campaign_id:
+            self._campaign = None
+
     async def stop(self, fault_id: int) -> Fault:
-        """Heals the running fault now; returns its row."""
-        running = self._running
-        if running is None or running.fault_id != fault_id or running.task is None:
-            raise NotRunningError(f"fault {fault_id} is not running")
-        running.stop.set()
+        """Heals the running fault now; returns its row. A fault still being injected is
+        stopped once it is in place."""
+        async with self._lock:  # start holds it until the fault is in place
+            running = self._running
+            if running is None or running.fault_id != fault_id or running.task is None:
+                raise NotRunningError(f"fault {fault_id} is not running")
+            running.stop.set()
         await running.task
         return await self._get(fault_id)
 
@@ -155,12 +186,9 @@ class Runner:
         status: Status = "ended"
         error = None
         try:
-            while (now := self._now()) < end:
+            while self._now() < end:
                 wake = end if next_repeat is None else min(end, next_repeat)
-                pause = max(0.0, min((wake - now).total_seconds(), TICK_S))
-                with contextlib.suppress(TimeoutError):
-                    await asyncio.wait_for(running.stop.wait(), pause)
-                if running.stop.is_set():
+                if await pause_until(self._now, wake, running.stop):
                     status = "stopped"
                     break
                 if (
@@ -205,6 +233,19 @@ class Runner:
 
     async def recent(self, limit: int) -> list[Fault]:
         return await asyncio.to_thread(self._store.recent, limit)
+
+    async def _refuse_if_busy(self, campaign_id: int | None) -> None:
+        if self._campaign is not None and campaign_id != self._campaign:
+            raise BusyError(
+                f"campaign {self._campaign} is running; nothing else starts until it ends"
+            )
+        if self._running is not None:
+            fault = await self._get(self._running.fault_id)
+            raise BusyError(
+                f"fault {fault.id} ({fault.scenario}) runs until {fault.planned_end:%H:%M:%S} UTC"
+                if fault.planned_end
+                else f"fault {fault.id} ({fault.scenario}) is starting"
+            )
 
     async def _get(self, fault_id: int) -> Fault:
         fault = await self.get(fault_id)

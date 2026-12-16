@@ -36,15 +36,18 @@ def test_the_migrations_match_the_tables(database: Database) -> None:
 def test_the_chaos_schema_and_log_ingestors_tables_live_side_by_side(database: Database) -> None:
     assert migrate_log_ingestor(database.url) == "0001"
 
-    assert database.scalar("SELECT version_num FROM chaos.alembic_version") == "0001"
+    assert database.scalar("SELECT version_num FROM chaos.alembic_version") == "0002"
     assert database.scalar("SELECT version_num FROM public.alembic_version") == "0001"
     assert database.scalar("SELECT to_regclass('chaos.faults')::text") == "chaos.faults"
+    assert database.scalar("SELECT to_regclass('chaos.campaigns')::text") == "chaos.campaigns"
     assert database.scalar("SELECT to_regclass('public.log_events')::text") == "log_events"
 
 
 def test_the_migrations_can_be_undone_and_applied_again(database: Database) -> None:
     command.downgrade(alembic_config(database.url), "base")
     assert database.scalar("SELECT to_regclass('chaos.faults')::text") is None
+    assert database.scalar("SELECT to_regclass('chaos.campaigns')::text") is None
 
-    assert migrate(database.url) == "0001"
+    assert migrate(database.url) == "0002"
     assert database.scalar("SELECT to_regclass('chaos.faults')::text") == "chaos.faults"
+    assert database.scalar("SELECT to_regclass('chaos.campaigns')::text") == "chaos.campaigns"
