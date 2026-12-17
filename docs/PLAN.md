@@ -259,7 +259,7 @@ log-anomaly-platform/
   - It acts through Toxiproxy, the fault hooks, and a backend interface: the Docker API in Compose, the Kubernetes API in Kubernetes.
   - Every fault's **ground-truth window** is recorded in Postgres.
   - Campaign mode runs N random faults with gaps between them.
-- [ ] 5.2 Normal baseline: run traffic for 12–24 h with no faults. A `logad export` command builds the own-system dataset (per-trace sequences and per-service windows).
+- [x] 5.2 Normal baseline: run traffic for 12–24 h with no faults. A `logad export` command builds the own-system dataset (per-trace sequences and per-service windows). Recorded: [docs/results/shop-baseline.md](results/shop-baseline.md).
 - [ ] 5.3 Train the live models and register them in MLflow:
   - (a) The sequence model: the best architecture from HDFS, retrained on the shop's templates.
   - (b) The window model: Isolation Forest per service.
