@@ -7,7 +7,7 @@ requires-python = ">=3.12"
 dependencies = [
     "alembic>=1.20.1", # database migrations
     "docker>=7.2.0", # the Docker API: crashes in Compose
-    "fastapi>=0.168.0",
+    "fastapi>=0.168.1",
     "httpx>=0.29.0", # Toxiproxy's API and the shop's fault hooks
     "prometheus-client>=0.26.0",
     "psycopg[binary]>=3.3.10", # Postgres driver
