@@ -19,7 +19,7 @@ Two facts about these traces decided the design:
    - The clock of Docker Desktop's VM can step between two lines. A held-out checkout at 09:22:09 UTC has the storefront's "checkout started" and shop-orders' "order created" stamped last, after the payment.
 2. **A fault changes which lines a request writes, not their order:** a 503 instead of a 201, a "database error", a "checkout failed".
 
-A first prototype used LogBERT-lite as on HDFS: keys in time order, and an alert when more of a trace's lines are missed (not among the top g guesses) than in any held-out normal trace. It was blind. For every g from 1 to 16, none of the changed traces (a line missing, the second half missing, two lines swapped, a line never seen) scored above the held-out maximum. The checkout with the clock step set that maximum: all 10 of its lines were missed at g = 1.
+A first prototype used LogBERT-lite as on HDFS: keys in time order, and an alert when more of a trace's lines are missed (not among the top g guesses) than in any held-out normal trace. It was blind. For every g from 1 to 16, none of the changed traces (a line missing, the second half missing, two lines swapped, a line never seen) scored above the held-out maximum. Normal traces that came out in an unusual order scored as high as broken ones: the checkout with the clock step had the most misses of all held-out traces.
 
 ## Decision
 
@@ -67,7 +67,26 @@ LogBERT-lite (ADR 0012), with smaller settings for the CPU: 2 layers of width 64
 | one line replaced by a line never seen | 100 %          | 100 %        |
 | the second half missing                | 100 %          | 100 %        |
 
-DEV-SET-SECTION
+### The dev set
+
+A fault is caught when any trace labelled with it alerts. The labels give a row overlapping two faults' spans to the latest one (ADR 0032). The two models give the same counts for every fault:
+
+| Model          | Faults caught | Alarms outside faults |
+| -------------- | ------------- | --------------------- |
+| Known patterns | 10 of 13      | 1 (10:04:17)          |
+| LogBERT-lite   | 10 of 13      | 1 (10:04:17)          |
+
+That count overstates what traces see, because the checks were run by hand. The results page lists the lines never seen in training behind each fault's alerts, and they show what each alert came from:
+
+| What alerted                                                                                                                                         | Faults                                                             |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| Requests that failed while the fault ran: database errors, 503 and 504 answers, payments cut short (499)                                             | 2, 4, 10, 13 (`db_outage`), 7 (`db_latency`), 12 (`slow_payments`) |
+| A cart lost when the leak killed the storefront (carts live in its memory): a 404, 2 s after its restart                                             | 6 (`memory_leak`)                                                  |
+| Not the fault: requests straight to shop-orders (`GET /orders/{order_id}`, answered 400 or 404), which the shop's traffic never sends                | 1, 3                                                               |
+| Not the fault: a cart lost when the whole stack was restarted at 09:55:50, inside fault 5's margin (all three services at once, which no fault does) | 5                                                                  |
+| Nothing                                                                                                                                              | 8, 9 (`payments_crash`), 11 (`memory_leak`)                        |
+
+**Counting only alerts the faults caused, traces caught 7 of 13 faults:** every fault that made requests fail, and a leak only once it killed the storefront. The crashes left no trace: shop-payments was running again about a second after each kill, and no checkout ran into it. The one alarm outside faults is another direct `GET /orders/{order_id}` (a 404). The window model sees crashes through restarts and missing lines (ADR 0033).
 
 ### Why the lookup, when the two tie
 
@@ -75,7 +94,7 @@ On sorted patterns, the two models agree on every held-out trace, probe and dev 
 
 - **Nothing to tune.** It has no threshold, so no result depends on how odd the held-out data happened to be.
 - **Nothing to run.** The detector needs a set of 15 patterns: no PyTorch, no ONNX file, no export to check.
-- **An alert explains itself:** this request wrote lines that no normal request wrote, and here is the closest normal pattern.
+- **An alert explains itself:** this request wrote a line, or a mix of lines, that no normal request wrote, and the detector can say which lines are new.
 
 LogBERT-lite's strength is judging sequences it has never seen. Here every normal trace has one of 15 patterns. A broken checkout is one line away from a normal one, so the lookup's exactness is the point.
 
@@ -84,8 +103,9 @@ LogBERT-lite's strength is judging sequences it has never seen. Here every norma
 - **The plan changes.** Task 5.3 (a) now reads "known patterns of normal traces, compared with LogBERT-lite", and links here.
 - **The detector (5.4) must build the same pattern:** each line's key as `logad export` builds it (ADR 0032), the trace's keys sorted, then a lookup in `traces.json`.
   - **It must also wait for a trace to finish.** A trace checked before its last line arrives looks cut short, and alerts. When a trace counts as finished (seconds after its last line, or at its entry service's "request completed") is task 5.4's call.
-- **Every trace with an error line alerts,** since no training trace has one. On the dev set, most alerts are such traces.
-- **A new kind of normal request alerts until the model is retrained:** a new route, a new status code, a new client mistake. The dev set's direct `GET /orders/{order_id}` requests are such a case (below). A new baseline means a new export, then `task ml:train-shop` and `task ml:register-shop`.
+- **Every trace with an error line alerts,** since no training trace has one. On the dev set, 53 of the 62 alerting traces are such traces.
+- **A new kind of normal request alerts until the model is retrained:** a new route, a new status code, a new client mistake. The dev set's direct `GET /orders/{order_id}` requests are such a case (above). A new baseline means a new export, then `task ml:train-shop` and `task ml:register-shop`.
+- **Task 5.6's campaign must run with nothing done by hand:** no requests straight to a service, no restarts. The detector cannot tell them from faults: on the dev set they made 8 of the 62 alerting traces.
 - **Anything seen in training is accepted, however rare.** The counts are kept in `traces.json`, so a later rule could treat rare patterns apart.
 - **Repeats count.** A line written twice makes a new pattern. A service that retried a request would alert; the shop does not retry.
 - **Traces cannot see time or silence.** A slow request writes the same lines, and a crashed service is seen only through requests that run into it. The window model covers both (ADR 0033); the trace model adds which request failed, and how.
@@ -94,7 +114,7 @@ LogBERT-lite's strength is judging sequences it has never seen. Here every norma
 ## Alternatives considered
 
 - **LogBERT-lite on keys in time order, as on HDFS:** blind, as the prototype showed (above).
-- **Keys in time order, but per service** (each service's lines in time order, the services in a fixed order). This gave 24 training sequences instead of 15: the clock step and same-millisecond lines also reorder lines within one service. LogBERT-lite's surprise flagged 49 % of checkouts with one line dropped at a threshold above every held-out trace. With a budget of 4 held-out alerts (under one an hour), it flagged 80 %. A lookup of the same sequences flagged 100 % with none.
+- **Keys in time order, but per service** (each service's lines in time order, the services in a fixed order). This gave 24 training sequences instead of 15: the clock step and same-millisecond lines also reorder lines within one service. LogBERT-lite's surprise flagged 49 % of checkouts with one line dropped at a threshold above every held-out trace. With a threshold that allowed one held-out alert an hour (4 alerted), it flagged 80 %. A lookup of the same sequences flagged 100 % with none.
 - **A lookup on keys in time order:** 1 of the 52,610 held-out traces (the checkout with the clock step) would alert. Its 53 training sequences hold the same lines as 15 patterns, so the extra ones are only orders that happened to occur, and a race never seen before would alert.
 - **LogBERT-lite on sorted patterns, deployed:** it ties with the lookup on every measure here, at the cost of a threshold, an ONNX export and a model to run.
 - **DeepLog** (next-line prediction, ADR 0009): it predicts each line from the ones before it, so it needs the reliable order these traces lack.

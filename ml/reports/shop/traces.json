@@ -23,10 +23,10 @@
     }
   },
   "logbert_threshold": 8.48659342210241,
-  "dev_faults": 10,
+  "dev_faults": 13,
   "dev_faults_caught": {
-    "lookup": 7,
-    "logbert": 7
+    "lookup": 10,
+    "logbert": 10
   },
   "dev_alarms_outside_faults": {
     "lookup": 1,

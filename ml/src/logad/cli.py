@@ -478,12 +478,15 @@ def _train_shop_traces(args: argparse.Namespace) -> int:
         f" LogBERT-lite trained in {report['logbert']['fit_seconds']:.0f} s"
     )
     for name, m in report["models"].items():
-        line = f"{TITLES[name]:<16} {m['held_out_alerts']} of {t['calibrate']:,} held-out alert"
+        line = (
+            f"{TITLES[name]:<16} {m['held_out_alerts']} of {t['calibrate']:,} held-out traces alert"
+        )
         if report["dev"] is not None:
             d = report["dev"]["models"][name]
+            alarms = len(d["alarms_outside_faults"])
             line += (
                 f"; dev set: caught {d['faults_caught']} of {d['faults']} faults,"
-                f" {len(d['alarms_outside_faults'])} alarms outside faults"
+                f" {alarms} alarm{'' if alarms == 1 else 's'} outside faults"
             )
         print(line)
     print(f"wrote {args.out_dir} and {args.metrics}")
