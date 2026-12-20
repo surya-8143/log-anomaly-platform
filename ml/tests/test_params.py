@@ -78,3 +78,9 @@ def test_pipeline_shop_window_settings_match_the_code_defaults() -> None:
     from logad.shop_windows import WindowSettings
 
     assert load_params(PARAMS_FILE)["shop_windows"] == asdict(WindowSettings())
+
+
+def test_pipeline_shop_trace_settings_match_the_code_defaults() -> None:
+    from logad.shop_traces import TraceSettings
+
+    assert load_params(PARAMS_FILE)["shop_traces"] == asdict(TraceSettings())

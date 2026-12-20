@@ -18,6 +18,7 @@ onnx = pytest.importorskip("onnx")
 from logad import registry  # noqa: E402 (after the onnx check)
 from logad.cli import main  # noqa: E402
 from logad.export import pca_graph  # noqa: E402
+from logad.files import sha256  # noqa: E402
 from logad.models.pca import PCAResidual  # noqa: E402
 from logad.runtime import PCARuntime  # noqa: E402
 
@@ -152,7 +153,7 @@ def test_an_import_record_proves_only_the_file_it_checked(onnx_dir: Path, tmp_pa
     found = registry.candidates(_evaluation(), [onnx_dir])
     record = onnx_dir / "import.json"
 
-    record.write_text(json.dumps({"onnx_sha256": registry.sha256(onnx_dir / "beta.onnx")}))
+    record.write_text(json.dumps({"onnx_sha256": sha256(onnx_dir / "beta.onnx")}))
     registry.require_parity(report, found)  # beta was checked on import: no error
 
     record.write_text(json.dumps({"onnx_sha256": "0" * 64}))  # the file changed since
@@ -177,7 +178,7 @@ def test_register_creates_versions_with_tags_and_points_the_aliases(
     assert champion.tags["model"] == "alpha"
     assert champion.tags["threshold"] == "2.5"
     assert champion.tags["alert_rule"] == "score >= threshold"
-    assert champion.tags["sha256"] == registry.sha256(onnx_dir / "alpha.onnx")
+    assert champion.tags["sha256"] == sha256(onnx_dir / "alpha.onnx")
     assert challenger.tags["model"] == "beta"
 
 

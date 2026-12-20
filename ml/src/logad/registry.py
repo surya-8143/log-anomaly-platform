@@ -23,7 +23,6 @@ the file's SHA-256 (``require_parity``).
 from __future__ import annotations
 
 import contextlib
-import hashlib
 import json
 import logging
 from collections.abc import Mapping, Sequence
@@ -31,6 +30,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from logad.files import sha256
 from logad.runtime import Detector, load_detector
 from logad.tracking import git_commit
 
@@ -105,10 +105,6 @@ def choose_aliases(found: Sequence[Candidate]) -> dict[str, Candidate]:
     if len(ranked) > 1:
         aliases[CHALLENGER] = ranked[1]
     return aliases
-
-
-def sha256(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def version_tags(candidate: Candidate, digest: str) -> dict[str, str]:

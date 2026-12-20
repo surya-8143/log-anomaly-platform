@@ -19,7 +19,6 @@ logs the import to MLflow, once per zip.
 
 from __future__ import annotations
 
-import hashlib
 import json
 import logging
 import shutil
@@ -31,7 +30,7 @@ from typing import Any
 import polars as pl
 from sklearn.metrics import average_precision_score
 
-from logad.files import write_json
+from logad.files import sha256, write_json
 from logad.kaggle import OUTPUT_FILES
 from logad.runtime import LogBERTRuntime
 from logad.schemas import SCORES, validated
@@ -51,14 +50,6 @@ AP_TOLERANCE = 1e-4
 
 class ImportCheckError(ValueError):
     """The zip is not what the notebook writes, or does not match the local data."""
-
-
-def sha256(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as handle:
-        for block in iter(lambda: handle.read(1 << 20), b""):
-            digest.update(block)
-    return digest.hexdigest()
 
 
 def _read_json(path: Path) -> Any:

@@ -18,8 +18,10 @@ import pytest
 
 from logad import shop_windows as sw
 from logad.cli import main
+from logad.files import sha256
 from logad.models.base import AnomalyScorer
 from logad.schemas import SHOP_TIME, SHOP_WINDOWS
+from logad.shop_registry import CHAMPION
 
 T0 = datetime(2026, 12, 16, 14, 0, tzinfo=UTC)
 MINUTE = timedelta(minutes=1)
@@ -439,7 +441,7 @@ def test_the_stage_writes_one_onnx_file_per_service_and_the_manifest(
     assert manifest["window_s"] == 60
     for service, entry in manifest["services"].items():
         assert (out / entry["file"]).is_file()
-        assert entry["sha256"] == sw.sha256(out / entry["file"])
+        assert entry["sha256"] == sha256(out / entry["file"])
         assert entry["threshold"] == report["services"][service]["thresholds"]["pca"]
         assert sw.keys_of(entry["features"]) == sorted([CACHE, QUERY, REQUEST])
     assert manifest["baseline"]["windows_sha256"] == report["baseline"]["windows_sha256"]
@@ -556,12 +558,12 @@ def test_registering_tags_the_version_and_points_champion_at_it(
     assert sw.register(trained["out"], uri=store) == 1  # the same files: the same version
 
     version = MlflowClient(tracking_uri=store).get_model_version_by_alias(
-        sw.REGISTERED_MODEL, sw.CHAMPION
+        sw.REGISTERED_MODEL, CHAMPION
     )
     assert int(version.version) == 1
     assert version.tags["model"] == "pca"
     assert version.tags["dev_faults_caught"] == "1/2"
-    assert version.tags["sha256"] == sw.sha256(trained["out"] / sw.MANIFEST)
+    assert version.tags["sha256"] == sha256(trained["out"] / sw.MANIFEST)
     threshold = trained["report"]["services"]["shop-a"]["thresholds"]["pca"]
     assert float(version.tags["threshold.shop-a"]) == pytest.approx(threshold, rel=1e-5)
 
@@ -571,7 +573,7 @@ def test_a_fetched_version_scores_like_the_trained_model(
 ) -> None:
     sw.register(trained["out"], uri=store)
 
-    got = sw.fetch(sw.CHAMPION, tmp_path / "dl", uri=store)
+    got = sw.fetch(CHAMPION, tmp_path / "dl", uri=store)
 
     dev = pl.read_parquet(exports["dev"] / "windows.parquet")
     fault = dev.filter((pl.col("service") == "shop-a") & (pl.col("fault_id") == 1))
@@ -593,7 +595,7 @@ def test_fetching_needs_only_the_uri_it_is_given(
     mlflow.set_tracking_uri(elsewhere)
     mlflow.set_registry_uri(elsewhere)
     try:
-        assert sw.fetch(sw.CHAMPION, tmp_path / "dl", uri=store).version == 1
+        assert sw.fetch(CHAMPION, tmp_path / "dl", uri=store).version == 1
     finally:  # None: back to MLflow's defaults (typed as str only)
         mlflow.set_tracking_uri(None)  # type: ignore[arg-type]
         mlflow.set_registry_uri(None)  # type: ignore[arg-type]
@@ -609,7 +611,7 @@ def test_new_files_become_a_new_champion_version(
     )
 
     assert sw.register(other, uri=store) == 2
-    assert sw.fetch(sw.CHAMPION, tmp_path / "dl", uri=store).version == 2
+    assert sw.fetch(CHAMPION, tmp_path / "dl", uri=store).version == 2
 
 
 def test_a_file_that_does_not_match_the_manifest_is_refused(

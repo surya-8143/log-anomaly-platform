@@ -341,16 +341,18 @@ tasks:
         && uv run logad export {{.CLI_ARGS}}
 
   ml:train-shop:
-    desc: "The shop's window model: PCA residual per service (deployed, ONNX) and Isolation Forest to compare, from the baseline export; writes docs/results/shop-windows.md"
+    desc: "The shop's live models from the baseline export: windows (PCA per service, ONNX; Isolation Forest to compare) and traces (known patterns; LogBERT-lite to compare); writes docs/results/shop-*.md"
     dir: ml
     cmds:
       - uv run logad train-shop-windows --params params.yaml
+      - uv run logad train-shop-traces --params params.yaml
 
   ml:register-shop:
-    desc: Register the shop's window model in MLflow as shop_windows, alias champion (needs `task up PROFILES=ml`)
+    desc: Register the shop's live models in MLflow as shop_windows and shop_traces, alias champion (needs `task up PROFILES=ml`)
     dir: ml
     cmds:
       - uv run logad register-shop-windows
+      - uv run logad register-shop-traces
 
   ml:eda:
     desc: Re-run the EDA notebook on the pipeline's data and save its outputs (run ml:repro first)

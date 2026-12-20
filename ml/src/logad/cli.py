@@ -258,6 +258,27 @@ def _build_parser() -> argparse.ArgumentParser:
         "--model-dir", type=Path, default=Path("data/models/shop_windows")
     )
 
+    traces = commands.add_parser(
+        "train-shop-traces",
+        help="the shop's trace model: known patterns (deployed) and LogBERT-lite (needs ml[train])",
+    )
+    traces.add_argument("--baseline", type=Path, default=Path("data/processed/shop/baseline"))
+    traces.add_argument(
+        "--dev",
+        type=Path,
+        default=Path("data/processed/shop/chaos-checks"),
+        help="a labelled export of real faults, to see how each model does (skipped if absent)",
+    )
+    traces.add_argument("--out-dir", type=Path, default=Path("data/models/shop_traces"))
+    traces.add_argument("--metrics", type=Path, default=Path("reports/shop/traces.json"))
+    traces.add_argument("--results", type=Path, default=Path("../docs/results/shop-traces.md"))
+    traces.add_argument("--params", type=Path, help="settings file (shop_traces)")
+
+    register_traces = commands.add_parser(
+        "register-shop-traces", help="register the shop's trace model in MLflow as champion"
+    )
+    register_traces.add_argument("--model-dir", type=Path, default=Path("data/models/shop_traces"))
+
     return parser
 
 
@@ -436,6 +457,54 @@ def _train_shop_windows(args: argparse.Namespace) -> int:
     return 0
 
 
+def _train_shop_traces(args: argparse.Namespace) -> int:
+    """Train the shop's trace model (task 5.3, ADR 0034)."""
+    from logad.params import load_params
+    from logad.shop_traces import TITLES, TraceSettings, train_shop_traces
+
+    if not (args.baseline / "traces.parquet").is_file():
+        print(f"no {args.baseline}: export the baseline first (docs/runbooks/shop-baseline.md)")
+        return 1
+    dev = args.dev if (args.dev / "traces.parquet").is_file() else None
+    if dev is None:
+        print(f"no {args.dev}: training without the dev set of real faults")
+    settings = TraceSettings.from_mapping(load_params(args.params).get("shop_traces"))
+    report = train_shop_traces(
+        args.baseline, args.out_dir, args.metrics, settings, dev_dir=dev, results_path=args.results
+    )
+    t = report["traces"]
+    print(
+        f"{t['train']:,} training traces, {report['patterns']} known patterns;"
+        f" LogBERT-lite trained in {report['logbert']['fit_seconds']:.0f} s"
+    )
+    for name, m in report["models"].items():
+        line = (
+            f"{TITLES[name]:<16} {m['held_out_alerts']} of {t['calibrate']:,} held-out traces alert"
+        )
+        if report["dev"] is not None:
+            d = report["dev"]["models"][name]
+            alarms = len(d["alarms_outside_faults"])
+            line += (
+                f"; dev set: caught {d['faults_caught']} of {d['faults']} faults,"
+                f" {alarms} alarm{'' if alarms == 1 else 's'} outside faults"
+            )
+        print(line)
+    print(f"wrote {args.out_dir} and {args.metrics}")
+    return 0
+
+
+def _register_shop(args: argparse.Namespace, register: Any, name: str) -> int:
+    from logad.tracking import server_is_up, tracking_uri
+
+    uri = tracking_uri()
+    if uri is None or not server_is_up(uri):
+        print("MLflow is not reachable: start it with `task up PROFILES=ml` (MLFLOW_TRACKING_URI)")
+        return 1
+    version = register(args.model_dir, uri=uri)
+    print(f"{name} version {version} is now champion ({uri})")
+    return 0
+
+
 def _use_utf8_output() -> None:
     """Write stdout and stderr as UTF-8, and never crash on a character a stream can't take.
 
@@ -592,16 +661,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _train_shop_windows(args)
     elif args.command == "register-shop-windows":
         from logad import shop_windows
-        from logad.tracking import server_is_up, tracking_uri
 
-        uri = tracking_uri()
-        if uri is None or not server_is_up(uri):
-            print(
-                "MLflow is not reachable: start it with `task up PROFILES=ml` (MLFLOW_TRACKING_URI)"
-            )
-            return 1
-        version = shop_windows.register(args.model_dir, uri=uri)
-        print(f"{shop_windows.REGISTERED_MODEL} version {version} is now champion ({uri})")
+        return _register_shop(args, shop_windows.register, shop_windows.REGISTERED_MODEL)
+    elif args.command == "train-shop-traces":
+        return _train_shop_traces(args)
+    elif args.command == "register-shop-traces":
+        from logad import shop_traces
+
+        return _register_shop(args, shop_traces.register, shop_traces.REGISTERED_MODEL)
     elif args.command == "check-parse":
         from logad.reference import check_hdfs_parsing
 
