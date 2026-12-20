@@ -18,6 +18,7 @@ from logad.sequences import (
     Vocabulary,
     count_misses,
     masked_ranks,
+    masked_surprise,
     ranks,
     stack_windows,
     training_pairs,
@@ -251,6 +252,33 @@ def test_a_session_scores_how_many_hidden_tokens_were_missed() -> None:
 
     assert count_misses(ranks_, owners, sessions=3, top_g=1).tolist() == [2.0, 0.0, 1.0]
     assert count_misses(ranks_, owners, sessions=3, top_g=2).tolist() == [1.0, 0.0, 1.0]
+
+
+def test_surprise_adds_minus_log_p_of_each_hidden_token_and_counts_unknown_apart() -> None:
+    # The fake model's logits: 1 for token 2, 0 for the other candidates (3 and END)
+    p_first, p_other = math.e / (math.e + 2), 1 / (math.e + 2)
+
+    surprise, unseen = masked_surprise(
+        _always_guesses(2), VOCAB, [[3, 5, 3], [9], []], MASK, max_len=10
+    )
+
+    expected = [
+        -2 * math.log(p_first) - 2 * math.log(p_other),  # 2 3 2 END
+        -math.log(p_other),  # UNK END: only END has a surprise
+        -math.log(p_other),  # END alone
+    ]
+    np.testing.assert_allclose(surprise, expected)
+    assert unseen.tolist() == [0.0, 1.0, 0.0]
+
+
+def test_surprise_does_not_depend_on_how_sessions_are_batched() -> None:
+    sequences = [[3, 5, 3, 3], [5], [3, 9, 5], [5, 5, 5, 5, 5, 5]]
+
+    small = masked_surprise(_always_guesses(3), VOCAB, sequences, MASK, 10, budget=4)
+    one_call = masked_surprise(_always_guesses(3), VOCAB, sequences, MASK, 10, budget=10**9)
+
+    np.testing.assert_allclose(small[0], one_call[0])
+    np.testing.assert_array_equal(small[1], one_call[1])
 
 
 def test_no_sessions_no_ranks() -> None:

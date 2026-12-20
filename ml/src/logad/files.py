@@ -7,6 +7,7 @@ the same pipeline would record different hashes on Windows and on Linux.
 
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 
@@ -18,3 +19,12 @@ def write_text(path: Path, text: str) -> None:
 def write_json(path: Path, data: object) -> None:
     """Indented JSON with a final newline (what the pre-commit file checks expect)."""
     write_text(path, json.dumps(data, indent=2) + "\n")
+
+
+def sha256(path: Path) -> str:
+    """The file's SHA-256, read in 1 MiB blocks (a model zip can be large)."""
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for block in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(block)
+    return digest.hexdigest()

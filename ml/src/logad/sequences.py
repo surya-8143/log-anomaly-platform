@@ -17,7 +17,7 @@ hidden, and ranks the hidden token the same way (``masked_ranks``).
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from functools import cached_property
 
@@ -212,14 +212,61 @@ def masked_ranks(
 
     Every position is hidden once (no randomness), so a session always gets the same
     score. Returns the rank of every position and the index of its session.
-    Sessions are grouped by length, so little of each call is padding.
     """
-    encoded = [with_end(vocab.encode(s), vocab.end, max_len) for s in sequences]
-    order = sorted(range(len(encoded)), key=lambda i: len(encoded[i]))
     all_ranks: list[Tokens] = []
     all_owners: list[Tokens] = []
+    for hidden, targets, owners in _hidden_guesses(logits, vocab, sequences, mask, max_len, budget):
+        all_ranks.append(ranks(hidden, targets, vocab))
+        all_owners.append(owners)
+    if not all_ranks:
+        return np.zeros(0, dtype=np.int64), np.zeros(0, dtype=np.int64)
+    return np.concatenate(all_ranks), np.concatenate(all_owners)
 
-    def flush(group: list[int]) -> None:
+
+def masked_surprise(
+    logits: MaskedLogitsFn,
+    vocab: Vocabulary,
+    sequences: Sequence[Sequence[int]],
+    mask: int,
+    max_len: int,
+    budget: int = MASKED_BUDGET,
+) -> tuple[Floats, Floats]:
+    """Hide each position in turn, as ``masked_ranks``; add up how surprised the model is.
+
+    Returns, per session, its **surprise**: the sum over its known tokens of ``-ln p``,
+    where p is the probability the model gives the hidden token among the tokens it
+    can guess (a softmax over them). And how many of its tokens are UNK: the model can
+    never guess those, so they are counted apart, not given a surprise.
+    """
+    surprise = np.zeros(len(sequences), dtype=np.float64)
+    unseen = np.zeros(len(sequences), dtype=np.float64)
+    for hidden, targets, owners in _hidden_guesses(logits, vocab, sequences, mask, max_len, budget):
+        guesses = hidden[:, FIRST_TEMPLATE:].astype(np.float64)
+        top = guesses.max(axis=1, keepdims=True)
+        log_total = top[:, 0] + np.log(np.exp(guesses - top).sum(axis=1))
+        known = targets != UNK
+        column = np.where(known, targets - FIRST_TEMPLATE, 0)
+        nll = log_total - guesses[np.arange(len(targets)), column]
+        np.add.at(surprise, owners, np.where(known, nll, 0.0))
+        np.add.at(unseen, owners, (~known).astype(np.float64))
+    return surprise, unseen
+
+
+def _hidden_guesses(
+    logits: MaskedLogitsFn,
+    vocab: Vocabulary,
+    sequences: Sequence[Sequence[int]],
+    mask: int,
+    max_len: int,
+    budget: int,
+) -> Iterator[tuple[npt.NDArray[np.floating], Tokens, Tokens]]:
+    """The model's guesses at each hidden position, with the true token and the session's
+    index, in batches. Row k of a session hides its position k. Sessions are grouped by
+    length, so little of each call is padding."""
+    encoded = [with_end(vocab.encode(s), vocab.end, max_len) for s in sequences]
+    order = sorted(range(len(encoded)), key=lambda i: len(encoded[i]))
+
+    def batch_of(group: list[int]) -> tuple[npt.NDArray[np.floating], Tokens, Tokens]:
         length = len(encoded[group[-1]])  # the longest: sorted by length
         rows = sum(len(encoded[i]) for i in group)
         batch = np.full((rows, length), PAD, dtype=np.int64)
@@ -237,24 +284,19 @@ def masked_ranks(
             owners[row : row + n] = i
             row += n
         out = logits(batch)
-        hidden = out[np.arange(rows), positions]  # the guess at the hidden position
-        all_ranks.append(ranks(hidden, targets, vocab))
-        all_owners.append(owners)
+        return out[np.arange(rows), positions], targets, owners  # the guess where hidden
 
     group: list[int] = []
     group_rows = 0
     for i in order:
         length = len(encoded[i])
         if group and (group_rows + length) * length > budget:
-            flush(group)
+            yield batch_of(group)
             group, group_rows = [], 0
         group.append(i)
         group_rows += length
     if group:
-        flush(group)
-    if not all_ranks:
-        return np.zeros(0, dtype=np.int64), np.zeros(0, dtype=np.int64)
-    return np.concatenate(all_ranks), np.concatenate(all_owners)
+        yield batch_of(group)
 
 
 def count_misses(ranks_: Tokens, owners: Tokens, sessions: int, top_g: int) -> Floats:

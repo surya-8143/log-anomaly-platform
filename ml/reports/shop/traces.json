@@ -1,0 +1,35 @@
+{
+  "patterns": 15,
+  "held_out_alerts": {
+    "lookup": 0,
+    "logbert": 0
+  },
+  "probes": {
+    "dropped": {
+      "lookup": 1.0,
+      "logbert": 1.0
+    },
+    "twice": {
+      "lookup": 1.0,
+      "logbert": 1.0
+    },
+    "unseen": {
+      "lookup": 1.0,
+      "logbert": 1.0
+    },
+    "cut_short": {
+      "lookup": 1.0,
+      "logbert": 1.0
+    }
+  },
+  "logbert_threshold": 8.48659342210241,
+  "dev_faults": 10,
+  "dev_faults_caught": {
+    "lookup": 7,
+    "logbert": 7
+  },
+  "dev_alarms_outside_faults": {
+    "lookup": 1,
+    "logbert": 1
+  }
+}

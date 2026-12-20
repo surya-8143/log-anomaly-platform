@@ -110,8 +110,8 @@ ML (`logad`, run from the repo root). `task ml:repro` runs the whole pipeline (`
 | `task ml:metrics`         | Compare metrics with the last commit (`dvc metrics diff`)               |
 | `task ml:check-parse`     | Compare templates with Loghub's reference (grouping accuracy)           |
 | `task ml:export-shop`     | The shop's logs from platform-db as traces + windows, fault-labelled    |
-| `task ml:train-shop`      | The shop's window model (PCA per service, ONNX) from the baseline       |
-| `task ml:register-shop`   | Register the window model in MLflow as `shop_windows@champion`          |
+| `task ml:train-shop`      | The shop's window (PCA, ONNX) and trace (known patterns) models         |
+| `task ml:register-shop`   | Register both in MLflow: `shop_windows`, `shop_traces` (`champion`)     |
 | `task ml:eda`             | Re-run the EDA notebook (`ml/notebooks/`) and save its outputs          |
 | `task ml:test`            | Run the `logad` tests                                                   |
 
@@ -153,4 +153,5 @@ ML (`logad`, run from the repo root). `task ml:repro` runs the whole pipeline (`
 - shop-orders' design (order flow, deadlines, database faults) is in ADR 0015. shop-payments' simulation (declines, processing time) is in ADR 0016.
 - The shop's dataset (ADR 0032): `logad export` (`ml/src/logad/shop.py`, extra `logad[platform]` for psycopg) reads platform-db and writes `ml/data/processed/shop/<baseline|campaign-N>/`. A line's key is `service | level | template`, plus `method route status` for request lines; traces are keys in time order; windows are every service × minute, a silent service kept, a minute with no lines at all left out. Rows overlapping a fault (its request to `--margin` s after its end) get its `fault_id`; the export labels, it does not filter. The live detector (5.4) must build the same key. Recording the baseline: `docs/runbooks/shop-baseline.md`.
 - The shop's window model (ADR 0033): `ml/src/logad/shop_windows.py`. One PCA residual model per service (standard weighting: each feature divided by its training spread), on the features listed in `windows.json` (key counts, unseen lines, counts, request times). Trained on the baseline's first 75 % of minutes; the threshold sits just above the highest held-out normal score (`THRESHOLD_MARGIN`), so held-out normal never alerts. Isolation Forest is trained for comparison only and never exported. The dev set (`ml/data/processed/shop/chaos-checks/`, real faults of 2026-12-16) only measures, it never sets a threshold. The detector (5.4) must build the same rows (`feature_matrix`) and uses `score >= threshold`.
+- The shop's trace model (ADR 0034): `ml/src/logad/shop_traces.py`. A trace's pattern is its keys, sorted (the order of lines across services is not reliable); the deployed model is the set of patterns of the baseline's normal training traces (`traces.json`), and a trace alerts when its pattern is not one of them. Traces with an error line never train. LogBERT-lite is trained on the same patterns for comparison only and never exported. The detector (5.4) must build the same keys, wait until a trace is finished, sort its keys and look the pattern up.
 - At the end of a phase, tick its checkboxes in `docs/PLAN.md`.

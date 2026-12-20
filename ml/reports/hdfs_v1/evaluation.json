@@ -295,7 +295,7 @@
     {
       "model": "pca",
       "trained_on": "CPU",
-      "fit_seconds": 1.5,
+      "fit_seconds": 1.41,
       "served_with": "ONNX Runtime",
       "size_bytes": 5070,
       "session_p50_ms": 0.0172,
@@ -304,7 +304,7 @@
     {
       "model": "iforest",
       "trained_on": "CPU",
-      "fit_seconds": 13.55,
+      "fit_seconds": 12.06,
       "served_with": "scikit-learn",
       "size_bytes": 3587229,
       "session_p50_ms": 20.2,
@@ -313,7 +313,7 @@
     {
       "model": "deeplog",
       "trained_on": "CPU",
-      "fit_seconds": 91.87,
+      "fit_seconds": 79.93,
       "served_with": "ONNX Runtime",
       "size_bytes": 234029,
       "session_p50_ms": 0.493,
@@ -331,7 +331,7 @@
     {
       "model": "logreg_reference",
       "trained_on": "CPU",
-      "fit_seconds": 7.15,
+      "fit_seconds": 5.97,
       "served_with": "scikit-learn",
       "size_bytes": 2598,
       "session_p50_ms": 0.495,

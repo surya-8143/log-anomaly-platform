@@ -25,8 +25,8 @@ from logad.external import (
     ImportCheckError,
     import_logbert,
     log_import,
-    sha256,
 )
+from logad.files import sha256
 from logad.schemas import SCORES, SPLITS, validated
 
 TINY = {

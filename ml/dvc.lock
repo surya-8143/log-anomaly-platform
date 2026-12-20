@@ -27,8 +27,8 @@ stages:
       size: 1577982906
     - path: src/logad/files.py
       hash: md5
-      md5: 59be5a90cefc936f03cd191137a24602
-      size: 696
+      md5: 108d2cfff3aaf127116bcbf538ef5be5
+      size: 1014
     - path: src/logad/hdfs.py
       hash: md5
       md5: 7874aba1841ab3376e80c7785e64a1a6
@@ -45,7 +45,7 @@ stages:
     outs:
     - path: data/interim/hdfs_v1
       hash: md5
-      md5: 5649d20de2e93668a87835fe43eb1718.dir
+      md5: 034bbef34b60da05234e779f912d3dd2.dir
       size: 98520061
       nfiles: 3
   sessionize:
@@ -61,8 +61,8 @@ stages:
       size: 18637554
     - path: src/logad/files.py
       hash: md5
-      md5: 59be5a90cefc936f03cd191137a24602
-      size: 696
+      md5: 108d2cfff3aaf127116bcbf538ef5be5
+      size: 1014
     - path: src/logad/schemas.py
       hash: md5
       md5: 2f9f59d22059dbf2791e652fff27c1d0
@@ -98,8 +98,8 @@ stages:
       size: 8259
     - path: src/logad/files.py
       hash: md5
-      md5: 59be5a90cefc936f03cd191137a24602
-      size: 696
+      md5: 108d2cfff3aaf127116bcbf538ef5be5
+      size: 1014
     - path: src/logad/schemas.py
       hash: md5
       md5: 2f9f59d22059dbf2791e652fff27c1d0
@@ -130,8 +130,8 @@ stages:
       size: 8259
     - path: src/logad/files.py
       hash: md5
-      md5: 59be5a90cefc936f03cd191137a24602
-      size: 696
+      md5: 108d2cfff3aaf127116bcbf538ef5be5
+      size: 1014
     - path: src/logad/models
       hash: md5
       md5: 401397a060fc70932a79ca310af48bc5.dir
@@ -163,8 +163,8 @@ stages:
     outs:
     - path: data/models/hdfs_v1
       hash: md5
-      md5: d99ee492953cd1086e2c4bd2a7264214.dir
-      size: 3598865
+      md5: e782937ae906b3d8c09a55913e08f619.dir
+      size: 3598866
       nfiles: 4
     - path: data/processed/hdfs_v1/scores.parquet
       hash: md5
@@ -175,11 +175,11 @@ stages:
     deps:
     - path: data/models/hdfs_v1/train_summary.json
       hash: md5
-      md5: e47d08d0051ebdaf6ebef8bd39e8174c
-      size: 1121
+      md5: 72b23df70804831043985aab8a003224
+      size: 1122
     - path: data/models/hdfs_v1_deeplog/train_summary.json
       hash: md5
-      md5: 280b5b684b8e52650d2cf4b3d50d893b
+      md5: 3afb32a3df0ce6344abeaaca3c0d25c5
       size: 535
     - path: data/models/hdfs_v1_logbert/import.json
       hash: md5
@@ -211,8 +211,8 @@ stages:
       size: 21474
     - path: src/logad/files.py
       hash: md5
-      md5: 59be5a90cefc936f03cd191137a24602
-      size: 696
+      md5: 108d2cfff3aaf127116bcbf538ef5be5
+      size: 1014
     - path: src/logad/plots.py
       hash: md5
       md5: ec441c8df89178f405daf96bb69f03ab
@@ -224,8 +224,8 @@ stages:
     outs:
     - path: ../docs/results/hdfs-benchmark.md
       hash: md5
-      md5: 01dee20036986abbbcdef9fc4dc9760b
-      size: 4590
+      md5: b70dc52a64c270580773cfd0dddd146c
+      size: 4591
     - path: ../docs/results/img/hdfs-pr-curves-dark.png
       hash: md5
       md5: 4dd146ccd29ecb22eecd29e9805b43b7
@@ -236,8 +236,8 @@ stages:
       size: 79251
     - path: reports/hdfs_v1/evaluation.json
       hash: md5
-      md5: 6943a39be49d3224e477fd76f2ebd0c5
-      size: 8938
+      md5: 5c5cf0781fda7ecffd0b4d7f7a40c137
+      size: 8939
     - path: reports/hdfs_v1/metrics.json
       hash: md5
       md5: 732c75a9844efbe34eb7a8821458d8ff
@@ -255,16 +255,16 @@ stages:
       size: 12198
     - path: src/logad/files.py
       hash: md5
-      md5: 59be5a90cefc936f03cd191137a24602
-      size: 696
+      md5: 108d2cfff3aaf127116bcbf538ef5be5
+      size: 1014
     - path: src/logad/schemas.py
       hash: md5
       md5: 2f9f59d22059dbf2791e652fff27c1d0
       size: 8897
     - path: src/logad/sequences.py
       hash: md5
-      md5: 52e3803a6da88b4304fbbaad627758ab
-      size: 10891
+      md5: e1fd9d2cda7c8d37e665959a85f2b6ed
+      size: 12811
     - path: src/logad/train.py
       hash: md5
       md5: ea55ee40f339542e9ef505abf55e54ad
@@ -285,7 +285,7 @@ stages:
     outs:
     - path: data/models/hdfs_v1_deeplog
       hash: md5
-      md5: 7cd11ec38aeafb3f71fb8b8bacaa4902.dir
+      md5: 2d3daded270412f19e96a68809237e87.dir
       size: 229678
       nfiles: 3
     - path: data/processed/hdfs_v1/scores_deeplog.parquet
@@ -325,8 +325,8 @@ stages:
       size: 7136
     - path: src/logad/sequences.py
       hash: md5
-      md5: 52e3803a6da88b4304fbbaad627758ab
-      size: 10891
+      md5: e1fd9d2cda7c8d37e665959a85f2b6ed
+      size: 12811
     outs:
     - path: data/models/hdfs_v1_onnx
       hash: md5
@@ -350,12 +350,12 @@ stages:
       size: 10934662
     - path: src/logad/external.py
       hash: md5
-      md5: 8d35a80f10ab84a5764ba72fbbf7d3f2
-      size: 11178
+      md5: 27735c5b11f3196ed631417a027f8db1
+      size: 10947
     - path: src/logad/files.py
       hash: md5
-      md5: 59be5a90cefc936f03cd191137a24602
-      size: 696
+      md5: 108d2cfff3aaf127116bcbf538ef5be5
+      size: 1014
     - path: src/logad/runtime.py
       hash: md5
       md5: 9c20f87f78dba8e6e0efb0e2b302d2ee
@@ -366,8 +366,8 @@ stages:
       size: 8897
     - path: src/logad/sequences.py
       hash: md5
-      md5: 52e3803a6da88b4304fbbaad627758ab
-      size: 10891
+      md5: e1fd9d2cda7c8d37e665959a85f2b6ed
+      size: 12811
     outs:
     - path: data/models/hdfs_v1_logbert
       hash: md5
@@ -395,8 +395,8 @@ stages:
       size: 3599
     - path: data/processed/shop/chaos-checks/windows.parquet
       hash: md5
-      md5: 43b1c02460a1f84120bb2d70617e20a0
-      size: 28195
+      md5: 46de7978288a1ae229adbfc60b244f05
+      size: 28185
     - path: src/logad/export.py
       hash: md5
       md5: b20cc3be9676f8a437144f080521e2b2
@@ -416,8 +416,8 @@ stages:
       size: 7136
     - path: src/logad/shop_windows.py
       hash: md5
-      md5: 590194b7c24f17a6a82ee3728e97cc32
-      size: 33767
+      md5: e2cebe25d2d5979fe29b3daf4598d1fe
+      size: 31865
     params:
       params.yaml:
         shop_windows:
@@ -428,14 +428,75 @@ stages:
     outs:
     - path: ../docs/results/shop-windows.md
       hash: md5
-      md5: fdd3b8a5c8c64245831858b1c8dd0a57
-      size: 4437
+      md5: de0300bcf7aa9566e22c23cdf8248f25
+      size: 4260
     - path: data/models/shop_windows
       hash: md5
-      md5: dffab18389c2682dbb5fc770febe2f5a.dir
-      size: 23878
+      md5: 281441b511a305bb44271668a52829f8.dir
+      size: 23388
       nfiles: 5
     - path: reports/shop/windows.json
       hash: md5
-      md5: bd0a39b28d7c654846b5cf3a0e2c35bb
-      size: 538
+      md5: f0e74854548d13889f8f90f37701c0f0
+      size: 536
+  shop_traces:
+    cmd: uv run logad train-shop-traces --params params.yaml
+    deps:
+    - path: data/processed/shop/baseline/traces.parquet
+      hash: md5
+      md5: 71a8c98f532cb11d8de8ac95a1c10a4e
+      size: 6397379
+    - path: data/processed/shop/baseline/windows.parquet
+      hash: md5
+      md5: 646ef12740a4c69a908beccab0acbdb6
+      size: 1016355
+    - path: data/processed/shop/chaos-checks/summary.json
+      hash: md5
+      md5: b6d8f20d970de0064a9452b4d7d1fb64
+      size: 3599
+    - path: data/processed/shop/chaos-checks/traces.parquet
+      hash: md5
+      md5: 450594bcd94c9cc3cbb9267e13ed2355
+      size: 144724
+    - path: src/logad/logbert.py
+      hash: md5
+      md5: ec6f0226cefe0c92eb4b5461dc0a35e6
+      size: 21170
+    - path: src/logad/sequences.py
+      hash: md5
+      md5: e1fd9d2cda7c8d37e665959a85f2b6ed
+      size: 12811
+    - path: src/logad/shop_traces.py
+      hash: md5
+      md5: 759ba80d665c63d473808a245361c54e
+      size: 27892
+    - path: src/logad/shop_windows.py
+      hash: md5
+      md5: e2cebe25d2d5979fe29b3daf4598d1fe
+      size: 31865
+    params:
+      params.yaml:
+        shop_traces:
+          train_share: 0.75
+          logbert:
+            d_model: 64
+            heads: 4
+            layers: 2
+            ff_dim: 128
+            max_len: 32
+            epochs: 10
+            samples_per_epoch: 32768
+    outs:
+    - path: ../docs/results/shop-traces.md
+      hash: md5
+      md5: a77046d88dc760e37c3ada3e50757f76
+      size: 2622
+    - path: data/models/shop_traces
+      hash: md5
+      md5: e6c262437e417486775c78d054c5831c.dir
+      size: 10387
+      nfiles: 2
+    - path: reports/shop/traces.json
+      hash: md5
+      md5: 3abc1bcd688e4ac3dccad39057752484
+      size: 561

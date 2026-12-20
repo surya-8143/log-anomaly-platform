@@ -190,3 +190,28 @@ stages:
     metrics:
       - reports/shop/windows.json:
           cache: false
+
+  # The shop's trace model (task 5.3, ADR 0034): the known patterns of normal traces,
+  # with LogBERT-lite (PyTorch, CPU) trained on them for comparison. Same inputs and
+  # split as shop_windows; registering is `task ml:register-shop`'s job.
+  shop_traces:
+    cmd: uv run logad train-shop-traces --params params.yaml
+    deps:
+      - data/processed/shop/baseline/traces.parquet
+      - data/processed/shop/baseline/windows.parquet # the split and the gaps
+      - data/processed/shop/chaos-checks/summary.json
+      - data/processed/shop/chaos-checks/traces.parquet
+      - src/logad/logbert.py
+      - src/logad/sequences.py
+      - src/logad/shop_traces.py
+      - src/logad/shop_windows.py
+    params:
+      - shop_traces
+    outs:
+      - data/models/shop_traces:
+          cache: false
+      - ../docs/results/shop-traces.md:
+          cache: false
+    metrics:
+      - reports/shop/traces.json:
+          cache: false

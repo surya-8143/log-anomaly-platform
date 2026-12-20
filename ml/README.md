@@ -11,7 +11,7 @@ Run from the repo root:
 ```sh
 task ml:download     # fetch and verify Loghub HDFS_v1 into ml/data/raw/
 task ml:export-shop  # the shop's own logs from platform-db (traces, windows, fault labels)
-task ml:train-shop   # the shop's window model: PCA residual per service, as ONNX
+task ml:train-shop   # the shop's live models: windows (PCA per service, ONNX) and traces (known patterns)
 task ml:test         # run the logad tests
 ```
 
@@ -28,5 +28,7 @@ Raw and generated data live in `ml/data/` and are **not committed** (see `.gitig
 The shop's own dataset is made here, not downloaded. `logad export` (installed with `logad[platform]`) reads a period of the demo shop's logs from platform-db, keys every line (service, level, template, and route and status code for requests), and writes per-trace sequences and per-service one-minute windows into `ml/data/processed/shop/`, each row labelled with the chaos fault it overlaps. How and why: [ADR 0032](../docs/adr/0032-shop-dataset-export.md); recording a normal baseline: [the runbook](../docs/runbooks/shop-baseline.md).
 
 The shop's window model is trained on that baseline (`logad train-shop-windows`, `ml/src/logad/shop_windows.py`): one PCA residual model per service, exported as ONNX with a manifest of its features and thresholds, and registered in MLflow as `shop_windows`. Isolation Forest is trained on the same minutes for comparison. Why, and how the threshold is set: [ADR 0033](../docs/adr/0033-shop-window-model.md); the numbers: [results](../docs/results/shop-windows.md).
+
+The shop's trace model is trained on the same baseline (`logad train-shop-traces`, `ml/src/logad/shop_traces.py`): the known patterns of normal traces (a trace's keys, sorted), written as `traces.json` and registered in MLflow as `shop_traces`. A trace alerts when its pattern is not one of them. LogBERT-lite is trained on the same patterns for comparison. Why: [ADR 0034](../docs/adr/0034-shop-trace-model.md); the numbers: [results](../docs/results/shop-traces.md).
 
 Loghub: Jieming Zhu, Shilin He, Pinjia He, Jinyang Liu, Michael R. Lyu. _Loghub: A Large Collection of System Log Datasets for AI-driven Log Analytics._ ISSRE 2023.
