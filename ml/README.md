@@ -11,6 +11,7 @@ Run from the repo root:
 ```sh
 task ml:download     # fetch and verify Loghub HDFS_v1 into ml/data/raw/
 task ml:export-shop  # the shop's own logs from platform-db (traces, windows, fault labels)
+task ml:train-shop   # the shop's window model: PCA residual per service, as ONNX
 task ml:test         # run the logad tests
 ```
 
@@ -25,5 +26,7 @@ Raw and generated data live in `ml/data/` and are **not committed** (see `.gitig
 | HDFS_v1 | [Loghub on Zenodo](https://doi.org/10.5281/zenodo.8196385) (record 8196385, `HDFS_v1.zip`) | CC BY 4.0 | 178 MB zip, ~1.5 GB unpacked |
 
 The shop's own dataset is made here, not downloaded. `logad export` (installed with `logad[platform]`) reads a period of the demo shop's logs from platform-db, keys every line (service, level, template, and route and status code for requests), and writes per-trace sequences and per-service one-minute windows into `ml/data/processed/shop/`, each row labelled with the chaos fault it overlaps. How and why: [ADR 0032](../docs/adr/0032-shop-dataset-export.md); recording a normal baseline: [the runbook](../docs/runbooks/shop-baseline.md).
+
+The shop's window model is trained on that baseline (`logad train-shop-windows`, `ml/src/logad/shop_windows.py`): one PCA residual model per service, exported as ONNX with a manifest of its features and thresholds, and registered in MLflow as `shop_windows`. Isolation Forest is trained on the same minutes for comparison. Why, and how the threshold is set: [ADR 0033](../docs/adr/0033-shop-window-model.md); the numbers: [results](../docs/results/shop-windows.md).
 
 Loghub: Jieming Zhu, Shilin He, Pinjia He, Jinyang Liu, Michael R. Lyu. _Loghub: A Large Collection of System Log Datasets for AI-driven Log Analytics._ ISSRE 2023.

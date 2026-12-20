@@ -72,3 +72,9 @@ def test_pipeline_deeplog_settings_match_the_code_defaults() -> None:
     from logad.deeplog import DeepLogSettings
 
     assert load_params(PARAMS_FILE)["deeplog"] == asdict(DeepLogSettings())
+
+
+def test_pipeline_shop_window_settings_match_the_code_defaults() -> None:
+    from logad.shop_windows import WindowSettings
+
+    assert load_params(PARAMS_FILE)["shop_windows"] == asdict(WindowSettings())

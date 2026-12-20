@@ -79,9 +79,10 @@ class PCAResidual(AnomalyScorer):
         """What ``score`` computes with, to rebuild it elsewhere (the ONNX export).
 
         ``(weights, mean, axes)``: score(x) = |c - (c @ axes.T) @ axes|^2 with
-        c = x * weights - mean (``weights`` is None without TF-IDF weighting).
+        c = x * weights - mean (``weights`` is None with no weighting).
         """
-        weights = getattr(self._weight, "idf_", None)
+        # TF-IDF's idf_, or UnitVariance's weights_; the identity weighting has neither.
+        weights = getattr(self._weight, "idf_", getattr(self._weight, "weights_", None))
         return (
             None if weights is None else np.asarray(weights, dtype=np.float64),
             np.asarray(self._pca.mean_, dtype=np.float64),

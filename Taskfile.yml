@@ -340,6 +340,18 @@ tasks:
         export PLATFORM_DATABASE_URL="postgresql://platform:${PLATFORM_DB_PASSWORD:-platform-local}@127.0.0.1:5434/platform"
         && uv run logad export {{.CLI_ARGS}}
 
+  ml:train-shop:
+    desc: "The shop's window model: PCA residual per service (deployed, ONNX) and Isolation Forest to compare, from the baseline export; writes docs/results/shop-windows.md"
+    dir: ml
+    cmds:
+      - uv run logad train-shop-windows --params params.yaml
+
+  ml:register-shop:
+    desc: Register the shop's window model in MLflow as shop_windows, alias champion (needs `task up PROFILES=ml`)
+    dir: ml
+    cmds:
+      - uv run logad register-shop-windows
+
   ml:eda:
     desc: Re-run the EDA notebook on the pipeline's data and save its outputs (run ml:repro first)
     cmds:

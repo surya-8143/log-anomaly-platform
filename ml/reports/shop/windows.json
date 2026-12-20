@@ -1,0 +1,29 @@
+{
+  "thresholds": {
+    "shop-orders": {
+      "pca": 2.0004674157832087,
+      "iforest": 0.7134074792484081
+    },
+    "shop-payments": {
+      "pca": 2.029700248878332,
+      "iforest": 0.7138672575801167
+    },
+    "shop-storefront": {
+      "pca": 4.379817508892519,
+      "iforest": 0.6249082462917825
+    }
+  },
+  "unusual_minutes_alerted": {
+    "pca": 2,
+    "iforest": 0
+  },
+  "dev_faults": 9,
+  "dev_faults_caught": {
+    "pca": 9,
+    "iforest": 1
+  },
+  "dev_alarms_outside_faults": {
+    "pca": 6,
+    "iforest": 0
+  }
+}

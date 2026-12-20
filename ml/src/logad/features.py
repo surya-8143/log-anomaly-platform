@@ -84,18 +84,50 @@ class EventCountVectorizer(TransformerMixin, BaseEstimator):  # type: ignore[mis
         return sparse.coo_matrix((ones, (rows, cols)), shape=(n_rows, n_cols)).tocsr()
 
 
-Weighting = Literal["none", "tfidf"]
+Weighting = Literal["none", "tfidf", "standard"]
+
+
+class UnitVariance(TransformerMixin, BaseEstimator):  # type: ignore[misc]
+    """Divides each column by its standard deviation in the training rows.
+
+    For features in different units (line counts, milliseconds), so that each
+    weighs by how unusual a value is, not by its size. A column that never varied
+    in training keeps weight 1: any value it takes later is new, in its own units.
+    Centring is left to the model.
+    """
+
+    def fit(self, x: npt.ArrayLike | sparse.spmatrix, y: object = None) -> Self:
+        rows = _dense(x)
+        spread = rows.std(axis=0)
+        ones = np.ones_like(spread)
+        self.weights_: npt.NDArray[np.float64] = np.divide(
+            ones, spread, out=ones.copy(), where=spread > 0
+        )
+        return self
+
+    def transform(self, x: npt.ArrayLike | sparse.spmatrix) -> npt.NDArray[np.float64]:
+        return _dense(x) * self.weights_
+
+
+def _dense(x: npt.ArrayLike | sparse.spmatrix) -> npt.NDArray[np.float64]:
+    """As ``logad.models.base.dense``, which this module cannot import (a cycle)."""
+    if sparse.issparse(x):
+        return np.asarray(x.toarray(), dtype=np.float64)  # type: ignore[union-attr]
+    return np.asarray(x, dtype=np.float64)
 
 
 def make_weighting(weighting: Weighting) -> TransformerMixin:
     """The weighting step of a model pipeline.
 
-    ``tfidf`` multiplies each count by ``ln((1 + N) / (1 + df)) + 1``, where df is
-    the number of training sessions that contain the template: common events
-    weigh less, rare ones more. No row normalisation, so session size still counts.
+    - ``tfidf`` multiplies each count by ``ln((1 + N) / (1 + df)) + 1``, where df is
+      the number of training sessions that contain the template: common events
+      weigh less, rare ones more. No row normalisation, so session size still counts.
+    - ``standard`` divides each column by its spread in training (:class:`UnitVariance`).
     """
     if weighting == "tfidf":
         return TfidfTransformer(norm=None, smooth_idf=True)
+    if weighting == "standard":
+        return UnitVariance()
     if weighting == "none":
         return FunctionTransformer(None, accept_sparse=True)  # identity
     raise ValueError(f"unknown weighting: {weighting!r}")
