@@ -61,11 +61,11 @@ Training time is the fit alone, on the hardware shown. The file is what a servic
 
 | Model | Trained on | Training time | Runtime | File size | One session, ms |
 | --- | --- | ---: | --- | ---: | ---: |
-| PCA residual | CPU | 1.5 s | ONNX Runtime | 5.07 kB | 0.0172 / 0.0184 |
-| Isolation Forest | CPU | 13.6 s | scikit-learn | 3.59 MB | 20.2 / 31.3 |
-| DeepLog (LSTM) | CPU | 91.9 s | ONNX Runtime | 234 kB | 0.493 / 0.875 |
+| PCA residual | CPU | 1.41 s | ONNX Runtime | 5.07 kB | 0.0172 / 0.0184 |
+| Isolation Forest | CPU | 12.1 s | scikit-learn | 3.59 MB | 20.2 / 31.3 |
+| DeepLog (LSTM) | CPU | 79.9 s | ONNX Runtime | 234 kB | 0.493 / 0.875 |
 | LogBERT-lite (transformer) | GPU (Tesla T4) | 103 s | ONNX Runtime | 2.44 MB | 9.67 / 14.7 |
-| Logistic regression (reference, uses labels) | CPU | 7.15 s | scikit-learn | 2.6 kB | 0.495 / 1.33 |
+| Logistic regression (reference, uses labels) | CPU | 5.97 s | scikit-learn | 2.6 kB | 0.495 / 1.33 |
 
 ## Precision-recall curves
 

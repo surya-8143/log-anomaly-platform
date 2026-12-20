@@ -38,7 +38,6 @@ The final evaluation is task 5.6's campaign.
 
 from __future__ import annotations
 
-import hashlib
 import json
 import logging
 from collections.abc import Mapping, Sequence
@@ -51,10 +50,11 @@ import numpy as np
 import numpy.typing as npt
 import polars as pl
 
-from logad.files import write_json, write_text
+from logad.files import sha256, write_json, write_text
 from logad.models.base import AnomalyScorer
 from logad.models.iforest import IsolationForestScorer
 from logad.models.pca import PCAResidual
+from logad.shop_registry import download, register_folder
 
 log = logging.getLogger(__name__)
 
@@ -311,10 +311,6 @@ class Trained:
 
     models: dict[ModelName, dict[str, ServiceModel]]
     report: dict[str, Any] = field(default_factory=dict)
-
-
-def sha256(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def _scores_of(trained: Mapping[ModelName, Mapping[str, ServiceModel]], rows: pl.DataFrame) -> Any:
@@ -686,9 +682,6 @@ def results_markdown(report: Mapping[str, Any]) -> str:
 # ---------------------------------------------------------------- the registry
 
 REGISTERED_MODEL = "shop_windows"
-EXPERIMENT = "shop_registry"
-CHAMPION = "champion"
-ARTIFACT_PATH = "model"
 DESCRIPTION = (
     "The demo shop's window model (ADR 0033): one PCA residual ONNX file per service, and"
     " windows.json with each service's features and threshold. Alert when a service's"
@@ -729,44 +722,17 @@ def version_tags(model_dir: Path) -> dict[str, str]:
 
 
 def register(model_dir: Path, *, uri: str) -> int:
-    """Register the exported files as a version and point `champion` at it. The same
-    files again (same windows.json) keep their version; its tags are refreshed."""
-    import mlflow
-    from mlflow import MlflowClient
-    from mlflow.exceptions import MlflowException
-
+    """Register the exported files as a version and point `champion` at it
+    (``shop_registry``). The same files again keep their version."""
     tags = version_tags(model_dir)
-    client = MlflowClient(tracking_uri=uri, registry_uri=uri)
-    try:
-        client.get_registered_model(REGISTERED_MODEL)
-    except MlflowException:
-        client.create_registered_model(REGISTERED_MODEL, description=DESCRIPTION)
-    existing = client.search_model_versions(
-        f"name='{REGISTERED_MODEL}' and tags.sha256='{tags['sha256']}'"
+    return register_folder(
+        model_dir,
+        name=REGISTERED_MODEL,
+        description=DESCRIPTION,
+        tags=tags,
+        version_description=f"{tags['title']} per service, ONNX; baseline {tags['baseline']}.",
+        uri=uri,
     )
-    if existing:
-        version = min(int(v.version) for v in existing)
-        for key, value in tags.items():
-            client.set_model_version_tag(REGISTERED_MODEL, str(version), key, value)
-        log.info("already registered as version %d; tags refreshed", version)
-    else:
-        mlflow.set_tracking_uri(uri)
-        mlflow.set_registry_uri(uri)
-        mlflow.set_experiment(EXPERIMENT)
-        with mlflow.start_run(run_name="register shop windows") as run:
-            mlflow.set_tags(tags)
-            mlflow.log_artifacts(str(model_dir), artifact_path=ARTIFACT_PATH)
-        created = client.create_model_version(
-            REGISTERED_MODEL,
-            f"runs:/{run.info.run_id}/{ARTIFACT_PATH}",
-            run_id=run.info.run_id,
-            tags=tags,
-            description=f"{tags['title']} per service, ONNX; baseline {tags['baseline']}.",
-        )
-        version = int(created.version)
-        log.info("registered as version %d", version)
-    client.set_registered_model_alias(REGISTERED_MODEL, CHAMPION, str(version))
-    return version
 
 
 @dataclass(frozen=True)
@@ -789,20 +755,9 @@ class FetchedWindows:
 
 def fetch(alias: str, dest: Path, *, uri: str) -> FetchedWindows:
     """Download the version an alias points at, and check every file against its tags."""
-    import mlflow
-    from mlflow import MlflowClient
-
-    client = MlflowClient(tracking_uri=uri, registry_uri=uri)
-    version = client.get_model_version_by_alias(REGISTERED_MODEL, alias)
-    # From the version's run: a models:/ URI would be resolved by MLflow's global
-    # registry URI, which this process may never have set.
-    folder = Path(
-        mlflow.artifacts.download_artifacts(
-            run_id=version.run_id, artifact_path=ARTIFACT_PATH, dst_path=str(dest), tracking_uri=uri
-        )
-    )
-    if sha256(folder / MANIFEST) != version.tags["sha256"]:
-        raise ValueError(f"{folder / MANIFEST}: does not match version {version.version}")
+    version, tags, folder = download(REGISTERED_MODEL, alias, dest, uri=uri)
+    if sha256(folder / MANIFEST) != tags["sha256"]:
+        raise ValueError(f"{folder / MANIFEST}: does not match version {version}")
     version_tags(folder)  # every ONNX file matches windows.json
     manifest = json.loads((folder / MANIFEST).read_text(encoding="utf-8"))
-    return FetchedWindows(int(version.version), dict(version.tags), folder, manifest)
+    return FetchedWindows(version, tags, folder, manifest)

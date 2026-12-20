@@ -42,3 +42,14 @@ shop_windows: # the shop's window model (ADR 0033, docs/results/shop-windows.md)
   pca_variance: 0.95 # share of normal variance the kept components explain
   iforest_trees: 300 # Isolation Forest, trained for comparison only
   seed: 0
+
+shop_traces: # the shop's trace model (ADR 0034, docs/results/shop-traces.md)
+  train_share: 0.75 # as shop_windows: both models hold out the same minutes
+  logbert: # LogBERT-lite, trained for comparison only; small enough for the CPU (~1 min)
+    d_model: 64
+    heads: 4
+    layers: 2
+    ff_dim: 128
+    max_len: 32 # traces are at most 10 lines long
+    epochs: 10
+    samples_per_epoch: 32768
