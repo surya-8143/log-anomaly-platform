@@ -34,7 +34,8 @@ from __future__ import annotations
 import json
 import logging
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections import Counter
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field, fields
 from datetime import datetime
 from pathlib import Path
@@ -335,6 +336,14 @@ def evaluate_dev(alerts: Alerts, dev: pl.DataFrame, name: str) -> DevResult:
     return DevResult(name, caught, missed, alarms)
 
 
+def new_lines(rows: pl.DataFrame, known: Collection[str], top: int = 3) -> list[str]:
+    """The keys never seen in training that most of `rows` wrote (then by text)."""
+    counts = Counter(
+        k for p in rows.get_column("pattern").to_list() for k in set(p) if k not in known
+    )
+    return [k for k, _ in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))[:top]]
+
+
 # ---------------------------------------------------------------- training everything
 
 
@@ -411,7 +420,10 @@ def train_traces(
     }
     if dev is not None:
         dev = with_patterns(dev)
-        results = {name: evaluate_dev(m.alerts(dev), dev, name) for name, m in models.items()}
+        alerts = {name: m.alerts(dev) for name, m in models.items()}
+        results = {name: evaluate_dev(alerts[name], dev, name) for name in models}
+        flagged = dev.filter(pl.Series(alerts[DEPLOYED], dtype=pl.Boolean))
+        known = set(lookup.keys)
         scenario = {int(f["id"]): f for f in dev_faults}
         faults = sorted({fid for r in results.values() for fid in [*r.caught, *r.missed]})
         report["dev"] = {
@@ -426,6 +438,8 @@ def train_traces(
                     "status": scenario.get(fid, {}).get("status"),
                     "traces": int((dev.get_column("fault_id") == fid).sum()),
                     **{name: results[name].caught.get(fid, 0) for name in MODELS},
+                    # What made the deployed model's alerts, so a reader can tell causes apart.
+                    "new_lines": new_lines(flagged.filter(pl.col("fault_id") == fid), known),
                 }
                 for fid in faults
             ],
@@ -608,6 +622,19 @@ def results_markdown(report: Mapping[str, Any]) -> str:
                 f"| {TITLES[name]} | {m['faults_caught']} of {m['faults']}"
                 f" | {len(alarms)}{f' ({where}{more})' if where else ''} |"
             )
+        flagged = [f for f in dev["faults"] if f[DEPLOYED]]
+        if flagged:
+            lines += [
+                "",
+                "Lines never seen in training in each fault's alerting traces (known patterns;"
+                " the most common first). They show what each alert came from:",
+                "",
+            ]
+            for f in flagged:
+                seen = (
+                    ", ".join(f"`{k}`" for k in f["new_lines"]) or "none (known lines, a new mix)"
+                )
+                lines.append(f"- **Fault {f['id']}** ({f['scenario']}): {seen}")
     return "\n".join(lines) + "\n"
 
 

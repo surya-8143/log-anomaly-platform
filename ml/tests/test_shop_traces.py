@@ -246,6 +246,22 @@ def test_a_fault_is_caught_when_any_trace_labelled_with_it_alerts() -> None:
     ]
 
 
+def test_new_lines_are_the_unseen_keys_most_traces_wrote() -> None:
+    rows = st.with_patterns(
+        traces_frame(
+            [
+                trace(0, [*BROWSE, "b", "b"]),  # counted once for this trace
+                trace(1, ["a", "b"]),
+                trace(2, ["c", *CART]),
+                trace(3, ["d"]),
+            ]
+        )
+    )
+
+    assert st.new_lines(rows, known={*BROWSE, *CART}) == ["b", "a", "c"]
+    assert st.new_lines(rows.head(0), known=BROWSE) == []
+
+
 # ---------------------------------------------------------------- the stage, end to end
 
 
@@ -333,8 +349,8 @@ def test_the_report_counts_traces_held_out_alerts_probes_and_the_dev_set(
     assert lookup["faults"] == 2
     assert [a["keys"] for a in lookup["alarms_outside_faults"]] == [[BROKEN]]
     first, second = report["dev"]["faults"]
-    assert first == {**first, "id": 1, "scenario": "db_outage", "lookup": 1}
-    assert second == {**second, "id": 2, "status": "stopped", "lookup": 0}
+    assert first == {**first, "id": 1, "scenario": "db_outage", "lookup": 1, "new_lines": [BROKEN]}
+    assert second == {**second, "id": 2, "status": "stopped", "lookup": 0, "new_lines": []}
     assert report["dev"]["models"]["logbert"]["faults_caught"] >= 1  # a line never seen
 
 
@@ -350,6 +366,8 @@ def test_the_metrics_and_results_page_come_from_the_report(trained: dict[str, An
     assert "| one line missing | 100% |" in page
     assert "| 1 | db_outage | ended |" in page
     assert "| Known patterns | 1 of 2 | 1 (06:42:55) |" in page
+    assert f"- **Fault 1** (db_outage): `{BROKEN}`" in page
+    assert "**Fault 2**" not in page  # nothing of it alerted
     assert page == st.results_markdown(trained["report"])
 
 
@@ -447,6 +465,7 @@ def test_the_commands_train_without_a_dev_set_and_register(
     assert "training without the dev set" in printed
     assert "3 known patterns" in printed
     assert "Known patterns   0 of" in printed
+    assert "held-out traces alert" in printed
     assert "shop_traces version 1 is now champion" in printed
 
 
