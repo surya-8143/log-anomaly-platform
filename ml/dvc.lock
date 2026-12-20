@@ -395,8 +395,8 @@ stages:
       size: 3599
     - path: data/processed/shop/chaos-checks/windows.parquet
       hash: md5
-      md5: 46de7978288a1ae229adbfc60b244f05
-      size: 28185
+      md5: 43b1c02460a1f84120bb2d70617e20a0
+      size: 28195
     - path: src/logad/export.py
       hash: md5
       md5: b20cc3be9676f8a437144f080521e2b2
@@ -428,14 +428,14 @@ stages:
     outs:
     - path: ../docs/results/shop-windows.md
       hash: md5
-      md5: de0300bcf7aa9566e22c23cdf8248f25
-      size: 4260
+      md5: fdd3b8a5c8c64245831858b1c8dd0a57
+      size: 4437
     - path: data/models/shop_windows
       hash: md5
-      md5: 8011ed97c269a3e7e16b67b4556e4cde.dir
-      size: 23388
+      md5: dffab18389c2682dbb5fc770febe2f5a.dir
+      size: 23878
       nfiles: 5
     - path: reports/shop/windows.json
       hash: md5
-      md5: f0e74854548d13889f8f90f37701c0f0
-      size: 536
+      md5: bd0a39b28d7c654846b5cf3a0e2c35bb
+      size: 538

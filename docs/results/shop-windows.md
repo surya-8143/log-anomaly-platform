@@ -47,20 +47,23 @@ The chaos checks of 2026-12-16, 09:47 to 10:49 UTC: 81 service-minutes, of which
 
 | Fault | Scenario | Status | PCA alerted in | Isolation Forest alerted in |
 | --- | --- | --- | --- | --- |
-| 1 | payments_crash | ended | shop-orders, shop-payments, shop-storefront | **missed** |
-| 2 | db_outage | ended | shop-orders, shop-storefront | **missed** |
-| 3 | slow_payments | stopped | shop-storefront | **missed** |
-| 5 | memory_leak | ended | shop-orders, shop-payments, shop-storefront | **missed** |
-| 6 | memory_leak | ended | shop-storefront | **missed** |
-| 7 | db_latency | ended | shop-orders, shop-payments, shop-storefront | shop-orders |
-| 9 | payments_crash | ended | shop-orders, shop-payments, shop-storefront | **missed** |
-| 10 | db_outage | ended | shop-orders, shop-payments, shop-storefront | **missed** |
-| 11 | memory_leak | ended | shop-orders, shop-storefront | **missed** |
+| 2 | db_outage | ended | shop-orders, shop-payments, shop-storefront | **missed** |
+| 3 | slow_payments | stopped | **missed** | **missed** |
+| 4 | db_outage | aborted | shop-orders, shop-storefront | **missed** |
+| 5 | memory_leak | ended | shop-payments, shop-storefront | **missed** |
+| 6 | memory_leak | ended | shop-orders, shop-storefront | **missed** |
+| 7 | db_latency | ended | shop-orders, shop-storefront | shop-orders |
+| 8 | payments_crash | ended | shop-orders, shop-payments, shop-storefront | **missed** |
+| 9 | payments_crash | ended | shop-payments | **missed** |
+| 10 | db_outage | ended | shop-orders, shop-storefront | **missed** |
+| 11 | memory_leak | ended | shop-storefront | **missed** |
+| 12 | slow_payments | stopped | shop-orders, shop-payments, shop-storefront | **missed** |
+| 13 | db_outage | aborted | shop-orders, shop-storefront | **missed** |
 
 | Model | Faults caught | Alarms outside faults |
 | --- | --- | --- |
-| PCA residual | 9 of 9 | 6 (shop-orders 09:47, shop-payments 09:47, shop-storefront 09:47, shop-orders 10:43, shop-payments 10:43, shop-storefront 10:43) |
-| Isolation Forest | 1 of 9 | 0 |
+| PCA residual | 11 of 12 | 6 (shop-orders 09:47, shop-payments 09:47, shop-storefront 09:47, shop-orders 10:43, shop-payments 10:43, shop-storefront 10:43) |
+| Isolation Forest | 1 of 12 | 0 |
 
 ## The deployed files
 

@@ -169,11 +169,14 @@ def with_keys(events: pl.DataFrame) -> pl.DataFrame:
 def with_fault_ids(
     frame: pl.DataFrame, faults: pl.DataFrame, start: str, end: str, *, end_excluded: bool = False
 ) -> pl.DataFrame:
-    """Adds `fault_id`: the earliest fault whose span (`faults`: id, start, end) overlaps
-    the row's [start, end], or [start, end) with `end_excluded`; null if none does."""
+    """Adds `fault_id`: the latest fault whose span (`faults`: id, start, end) overlaps
+    the row's [start, end], or [start, end) with `end_excluded`; null if none does.
+
+    Faults run one at a time (ADR 0030), so where spans overlap, the latest is the fault
+    running then, or else the one that ended last: the likelier cause."""
     label: pl.Expr = pl.lit(None, dtype=pl.Int64)
-    # Latest first, so that the earliest fault's test ends up outermost and wins.
-    for fault in faults.sort("start", "id", descending=True).iter_rows(named=True):
+    # Earliest first, so that the latest fault's test ends up outermost and wins.
+    for fault in faults.sort("start", "id").iter_rows(named=True):
         reaches = pl.col(end) > fault["start"] if end_excluded else pl.col(end) >= fault["start"]
         overlaps = (pl.col(start) <= fault["end"]) & reaches
         label = pl.when(overlaps).then(pl.lit(fault["id"], dtype=pl.Int64)).otherwise(label)

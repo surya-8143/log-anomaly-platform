@@ -17,9 +17,9 @@
     "pca": 2,
     "iforest": 0
   },
-  "dev_faults": 9,
+  "dev_faults": 12,
   "dev_faults_caught": {
-    "pca": 9,
+    "pca": 11,
     "iforest": 1
   },
   "dev_alarms_outside_faults": {
