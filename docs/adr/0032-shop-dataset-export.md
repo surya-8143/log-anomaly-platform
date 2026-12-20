@@ -64,7 +64,8 @@ shop-orders | info  | order created
 Every events, traces and windows row has a `fault_id`: the fault whose span overlaps the row.
 
 - **The span:** from the fault's `requested_at` to `--margin` seconds (default 120) after its `ended_at`, or after the period's end if it has not ended.
-- **Overlaps:** a window's end is not part of it, so a window ending as a fault starts is not that fault's. When two spans overlap a row, the earliest fault wins. Campaign gaps (300–600 s) are longer than the margin, so this only happens with faults started by hand.
+- **Overlaps:** a window's end is not part of it, so a window ending as a fault starts is not that fault's. When two spans overlap a row, the latest fault wins. Faults run one at a time (ADR 0030), so that is the fault running then, or else the one that ended last: the likelier cause. Campaign gaps (300–600 s) are longer than the margin, so this only happens with faults started by hand.
+  - _Changed on 2026-12-21._ The earliest fault won at first. In the dev set, where faults were started by hand less than the margin apart, that gave each fault's failed requests to the fault before it: the four `db_outage` faults' failed checkouts were labelled with the crash, slowdown or leak that had just ended.
 - **Every fault row labels, whatever its status.** A `failed` or `aborted` fault may still have changed the shop. The summary lists each fault's scenario and status, so the evaluation (5.6) can decide what counts.
 - **The export labels; it does not filter.** Training (5.3) drops labelled rows. The evaluation scores them. One file serves both.
 - With no `chaos` schema in platform-db (chaos-controller never ran), nothing is labelled.

@@ -187,10 +187,14 @@ def test_a_fault_still_running_labels_to_the_end_of_the_period_and_its_margin() 
     assert faults.get_column("end").to_list() == [at(130)]
 
 
-def test_where_faults_overlap_the_earliest_one_wins() -> None:
-    faults = faults_frame([fault(2, 30, 40), fault(1, 0, 35)], at(600), 0)
-    rows = with_fault_ids(keyed(line(20), line(33), line(38)), faults, "time", "time")
-    assert rows.get_column("fault_id").to_list() == [1, 1, 2]
+def test_where_spans_overlap_the_latest_fault_wins() -> None:
+    # Fault 1 runs 0-35 s, fault 2 60-70 s; each span runs 120 s past its end.
+    faults = faults_frame([fault(2, 60, 70), fault(1, 0, 35)], at(600), 120)
+    rows = with_fault_ids(
+        keyed(line(20), line(40), line(65), line(100), line(180)), faults, "time", "time"
+    )
+    # 65 s: fault 2 is running, inside fault 1's margin; 100 s: both margins, 2 ended last.
+    assert rows.get_column("fault_id").to_list() == [1, 1, 2, 2, 2]
 
 
 def test_a_window_ending_when_a_fault_starts_is_not_labelled() -> None:
