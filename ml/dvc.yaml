@@ -163,3 +163,30 @@ stages:
     metrics:
       - reports/hdfs_v1/metrics.json:
           cache: false
+
+  # The shop's window model (task 5.3, ADR 0033). Its inputs come from `task ml:export-shop`
+  # (platform-db, outside DVC): the 24 h baseline, and the labelled chaos checks of
+  # 2026-12-16, which only measure (they set no threshold). Registering in MLflow is
+  # `task ml:register-shop`'s job, so DVC never fails because the server is down.
+  shop_windows:
+    cmd: uv run logad train-shop-windows --params params.yaml
+    deps:
+      - data/processed/shop/baseline/windows.parquet
+      - data/processed/shop/baseline/summary.json
+      - data/processed/shop/chaos-checks/windows.parquet
+      - data/processed/shop/chaos-checks/summary.json
+      - src/logad/export.py
+      - src/logad/features.py
+      - src/logad/models
+      - src/logad/runtime.py
+      - src/logad/shop_windows.py
+    params:
+      - shop_windows
+    outs:
+      - data/models/shop_windows:
+          cache: false
+      - ../docs/results/shop-windows.md:
+          cache: false
+    metrics:
+      - reports/shop/windows.json:
+          cache: false

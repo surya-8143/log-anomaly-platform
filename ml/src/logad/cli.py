@@ -235,6 +235,29 @@ def _build_parser() -> argparse.ArgumentParser:
         help="platform-db (default: PLATFORM_DATABASE_URL, else the local stack's)",
     )
 
+    windows = commands.add_parser(
+        "train-shop-windows",
+        help="the shop's window model: PCA (deployed, ONNX) and Isolation Forest per service",
+    )
+    windows.add_argument("--baseline", type=Path, default=Path("data/processed/shop/baseline"))
+    windows.add_argument(
+        "--dev",
+        type=Path,
+        default=Path("data/processed/shop/chaos-checks"),
+        help="a labelled export of real faults, to see how each model does (skipped if absent)",
+    )
+    windows.add_argument("--out-dir", type=Path, default=Path("data/models/shop_windows"))
+    windows.add_argument("--metrics", type=Path, default=Path("reports/shop/windows.json"))
+    windows.add_argument("--results", type=Path, default=Path("../docs/results/shop-windows.md"))
+    windows.add_argument("--params", type=Path, help="settings file (shop_windows)")
+
+    register_windows = commands.add_parser(
+        "register-shop-windows", help="register the shop's window model in MLflow as champion"
+    )
+    register_windows.add_argument(
+        "--model-dir", type=Path, default=Path("data/models/shop_windows")
+    )
+
     return parser
 
 
@@ -379,6 +402,37 @@ def _export_shop(args: argparse.Namespace) -> int:
         return 1
     print(json.dumps(summary, indent=2))
     print(f"wrote {out_dir}")
+    return 0
+
+
+def _train_shop_windows(args: argparse.Namespace) -> int:
+    """Train the shop's window model (task 5.3, ADR 0033)."""
+    from logad.params import load_params
+    from logad.shop_windows import WindowSettings, train_shop_windows
+
+    if not (args.baseline / "windows.parquet").is_file():
+        print(f"no {args.baseline}: export the baseline first (docs/runbooks/shop-baseline.md)")
+        return 1
+    dev = args.dev if (args.dev / "windows.parquet").is_file() else None
+    if dev is None:
+        print(f"no {args.dev}: training without the dev set of real faults")
+    settings = WindowSettings.from_mapping(load_params(args.params).get("shop_windows"))
+    report = train_shop_windows(
+        args.baseline, args.out_dir, args.metrics, settings, dev_dir=dev, results_path=args.results
+    )
+    for service, s in report["services"].items():
+        t = s["thresholds"]
+        print(
+            f"{service:<16} {s['windows']['train']:>5} training minutes, {s['keys']:>2} keys;"
+            f" thresholds: PCA {t['pca']:.4f}, Isolation Forest {t['iforest']:.4f}"
+        )
+    if report["dev"] is not None:
+        for name, m in report["dev"]["models"].items():
+            print(
+                f"dev set, {name:<8} caught {m['faults_caught']} of {m['faults']} faults,"
+                f" {len(m['alarms_outside_faults'])} alarms outside faults"
+            )
+    print(f"wrote {args.out_dir} and {args.metrics}")
     return 0
 
 
@@ -534,6 +588,20 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
     elif args.command == "export":
         return _export_shop(args)
+    elif args.command == "train-shop-windows":
+        return _train_shop_windows(args)
+    elif args.command == "register-shop-windows":
+        from logad import shop_windows
+        from logad.tracking import server_is_up, tracking_uri
+
+        uri = tracking_uri()
+        if uri is None or not server_is_up(uri):
+            print(
+                "MLflow is not reachable: start it with `task up PROFILES=ml` (MLFLOW_TRACKING_URI)"
+            )
+            return 1
+        version = shop_windows.register(args.model_dir, uri=uri)
+        print(f"{shop_windows.REGISTERED_MODEL} version {version} is now champion ({uri})")
     elif args.command == "check-parse":
         from logad.reference import check_hdfs_parsing
 

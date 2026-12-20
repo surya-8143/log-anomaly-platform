@@ -76,7 +76,8 @@ def _strip_node_metadata(proto: onnx.ModelProto) -> None:
             node.doc_string = ""
 
 
-def _save(proto: onnx.ModelProto, path: Path) -> None:
+def save_onnx(proto: onnx.ModelProto, path: Path) -> None:
+    """Check the graph fully, then write it (folders made as needed)."""
     onnx.checker.check_model(proto, full_check=True)
     path.parent.mkdir(parents=True, exist_ok=True)
     onnx.save(proto, path)
@@ -145,7 +146,7 @@ def export_deeplog(model_dir: Path, path: Path) -> None:
             "templates": list(vocab.templates),
         },
     )
-    _save(proto, path)
+    save_onnx(proto, path)
 
 
 @dataclass(frozen=True)
@@ -228,7 +229,7 @@ def export_logbert(model_dir: Path, path: Path) -> None:
             "templates": list(vocab.templates),
         },
     )
-    _save(proto, path)
+    save_onnx(proto, path)
 
 
 @dataclass(frozen=True)
@@ -282,8 +283,13 @@ def logbert_parity(model_dir: Path, onnx_path: Path, sequences: list[list[int]])
 # ---------------------------------------------------------------- PCA residual
 
 
-def pca_graph(model: PCAResidual, features: list[str]) -> onnx.ModelProto:
-    """The PCA residual score as an ONNX graph: counts (float64) -> squared residual."""
+def pca_graph(
+    model: PCAResidual, features: list[str], metadata: Mapping[str, Any] | None = None
+) -> onnx.ModelProto:
+    """The PCA residual score as an ONNX graph: counts (float64) -> squared residual.
+
+    ``metadata`` adds to what the file says about itself (the shop's models add their
+    service and alert threshold)."""
     weights, mean, axes = model.residual_parts()
     n = len(features)
     if mean.shape != (n,):
@@ -330,6 +336,7 @@ def pca_graph(model: PCAResidual, features: list[str]) -> onnx.ModelProto:
             "components": int(axes.shape[0]),
             "default_threshold": model.default_threshold,
             "features": features,
+            **(metadata or {}),
         },
     )
     return proto
@@ -340,7 +347,7 @@ def export_pca(model_path: Path, features: list[str], path: Path) -> None:
     model = joblib.load(model_path)
     if not isinstance(model, PCAResidual):
         raise TypeError(f"{model_path}: expected a PCAResidual, got {type(model).__name__}")
-    _save(pca_graph(model, features), path)
+    save_onnx(pca_graph(model, features), path)
 
 
 @dataclass(frozen=True)

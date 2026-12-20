@@ -36,3 +36,9 @@ deeplog: # next-template LSTM (ADR 0009, docs/results/hdfs-deeplog.md); needs ml
   batch_size: 2048
   learning_rate: 0.003 # Adam, decayed to 0 along a cosine over the epochs
   seed: 0
+
+shop_windows: # the shop's window model (ADR 0033, docs/results/shop-windows.md)
+  train_share: 0.75 # the baseline's first 75 % of minutes train; the rest sets the threshold
+  pca_variance: 0.95 # share of normal variance the kept components explain
+  iforest_trees: 300 # Isolation Forest, trained for comparison only
+  seed: 0

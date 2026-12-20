@@ -262,7 +262,7 @@ log-anomaly-platform/
 - [x] 5.2 Normal baseline: run traffic for 12–24 h with no faults. A `logad export` command builds the own-system dataset (per-trace sequences and per-service windows). Recorded: [docs/results/shop-baseline.md](results/shop-baseline.md).
 - [ ] 5.3 Train the live models and register them in MLflow:
   - (a) The sequence model: the best architecture from HDFS, retrained on the shop's templates.
-  - (b) The window model: Isolation Forest per service.
+  - (b) The window model: PCA residual per service, deployed as ONNX, compared with Isolation Forest on the same minutes ([ADR 0033](adr/0033-shop-window-model.md), [results](results/shop-windows.md)).
 - [ ] 5.4 `detector` service:
   - Consumes `logs.parsed`. Keeps a buffer per trace (flushed when the trace ends or times out) and a sliding window per service (emitted even when empty).
   - Runs inference with ONNX Runtime.

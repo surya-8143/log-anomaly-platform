@@ -9,6 +9,7 @@ from pathlib import Path
 import numpy as np
 import polars as pl
 import pytest
+from scipy import sparse
 from sklearn.pipeline import Pipeline
 
 from logad.features import (
@@ -89,6 +90,18 @@ def test_no_weighting_is_the_identity() -> None:
 
     np.testing.assert_array_equal(
         make_weighting("none").fit_transform(counts).toarray(), counts.toarray()
+    )
+
+
+@pytest.mark.filterwarnings("error")  # no division by a zero spread
+def test_standard_weighting_divides_by_the_training_spread_and_keeps_constant_columns() -> None:
+    train = np.array([[1.0, 10.0, 0.0], [3.0, 30.0, 0.0]])  # spreads 1, 10 and 0
+
+    weighting = make_weighting("standard").fit(train)
+
+    np.testing.assert_allclose(weighting.weights_, [1.0, 0.1, 1.0])
+    np.testing.assert_allclose(
+        weighting.transform(sparse.csr_matrix([[2.0, 20.0, 5.0]])), [[2.0, 2.0, 5.0]]
     )
 
 
