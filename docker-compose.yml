@@ -10,7 +10,8 @@
 #   chaos     chaos-controller (ADR 0030): named faults in the shop, with their ground
 #             truth in platform-db. Needs the other two: task up PROFILES=shop,pipeline,chaos
 #   detector  the detector (ADR 0035-0038): the shop's lines against MLflow's champion
-#             models, anomalies to Kafka and platform-db. Needs the pipeline and MLflow:
+#             models, anomalies to Kafka and platform-db; and the incident correlator
+#             (ADR 0041), anomalies into incidents. Needs the pipeline and MLflow:
 #             task up PROFILES=shop,pipeline,ml,detector
 #
 # Settings come from .env (made from .env.example by `task setup`).
@@ -558,6 +559,55 @@ services:
     mem_limit: 256m
     # On any failure it stops (crash-only); started again, it reads on from the last
     # batch it marked as read, and first sends the anomalies it had not sent.
+    restart: unless-stopped
+
+  # Creates or updates the correlator's tables (the incidents schema) in platform-db.
+  correlator-migrate:
+    build:
+      context: .
+      dockerfile: services/correlator/Dockerfile
+    image: log-anomaly-platform/correlator:local
+    profiles: [detector]
+    command: ["correlator", "migrate"]
+    environment:
+      DATABASE_URL: postgresql+psycopg://platform:${PLATFORM_DB_PASSWORD:-platform-local}@platform-db:5432/platform
+    depends_on:
+      platform-db:
+        condition: service_healthy
+    mem_limit: 128m
+    restart: "no"
+
+  # Reads the anomalies topic and groups the detector's anomalies into incidents in
+  # platform-db: one open at a time, resolved once the detector has judged 3 quiet
+  # minutes (ADR 0041). One copy only: a second waits for the first's lock.
+  correlator:
+    image: log-anomaly-platform/correlator:local
+    profiles: [detector]
+    environment:
+      KAFKA_BROKERS: redpanda:9092
+      DATABASE_URL: postgresql+psycopg://platform:${PLATFORM_DB_PASSWORD:-platform-local}@platform-db:5432/platform
+      LOG_LEVEL: ${PIPELINE_LOG_LEVEL:-info}
+    ports:
+      - "127.0.0.1:8140:8140" # Prometheus metrics, this machine only
+    depends_on:
+      correlator-migrate:
+        condition: service_completed_successfully
+      redpanda-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request; urllib.request.urlopen('http://127.0.0.1:8140/metrics', timeout=2)
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 20s
+      start_interval: 1s
+    mem_limit: 128m
+    # On any failure it stops (crash-only); started again, it loads the open incident
+    # and reads on from the last batch it marked as read.
     restart: unless-stopped
 
 volumes:
