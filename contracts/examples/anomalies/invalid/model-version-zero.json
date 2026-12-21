@@ -1,0 +1,30 @@
+{
+  "anomaly_id": "2efa054af1a4b71d4c14396da6fe7355",
+  "kind": "window",
+  "detected_at": "2026-12-16T10:06:17.250000Z",
+  "start": "2026-12-16T10:05:00Z",
+  "end": "2026-12-16T10:06:00Z",
+  "services": ["shop-orders"],
+  "trace_id": null,
+  "score": 1898.4780286948258,
+  "threshold": 2.0004674157832087,
+  "lines": 33,
+  "errors": 28,
+  "keys": null,
+  "unseen": [
+    {
+      "key": "shop-orders | error | database error",
+      "lines": 14
+    },
+    {
+      "key": "shop-orders | error | request completed | POST /orders 504",
+      "lines": 13
+    },
+    {
+      "key": "shop-orders | error | request completed | GET /orders/{order_id} 504",
+      "lines": 1
+    }
+  ],
+  "model": "shop_windows",
+  "model_version": 0
+}

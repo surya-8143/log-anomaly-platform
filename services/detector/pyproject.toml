@@ -5,10 +5,17 @@ description = "Reads logs.parsed and checks every request (trace) and every serv
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
+    "alembic>=1.20.1", # database migrations
     "numpy>=2.5.5",
     "onnxruntime>=1.32.0", # runs the window model; services use it instead of scikit-learn or PyTorch
+    "psycopg[binary]>=3.3.10", # Postgres driver
     "py-common",
+    "pydantic-settings>=2.16.4",
+    "sqlalchemy>=2.1.10",
 ]
+
+[project.scripts]
+detector = "detector.cli:main"
 
 [tool.uv.sources]
 py-common = { workspace = true }

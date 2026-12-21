@@ -1228,16 +1228,24 @@ name = "detector"
 version = "0.1.0"
 source = { editable = "services/detector" }
 dependencies = [
+    { name = "alembic" },
     { name = "numpy" },
     { name = "onnxruntime" },
+    { name = "psycopg", extra = ["binary"] },
     { name = "py-common" },
+    { name = "pydantic-settings" },
+    { name = "sqlalchemy" },
 ]
 
 [package.metadata]
 requires-dist = [
+    { name = "alembic", specifier = ">=1.20.1" },
     { name = "numpy", specifier = ">=2.5.5" },
     { name = "onnxruntime", specifier = ">=1.32.0" },
+    { name = "psycopg", extras = ["binary"], specifier = ">=3.3.10" },
     { name = "py-common", editable = "libs/py-common" },
+    { name = "pydantic-settings", specifier = ">=2.16.4" },
+    { name = "sqlalchemy", specifier = ">=2.1.10" },
 ]
 
 [[package]]

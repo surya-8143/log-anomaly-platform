@@ -5,6 +5,7 @@ The shapes of the platform's messages, one JSON Schema per Kafka topic: the sour
 | Topic         | Schema                                             | Python (`py_common.contracts`) | TypeScript (`contracts/ts`) |
 | ------------- | -------------------------------------------------- | ------------------------------ | --------------------------- |
 | `logs.parsed` | [logs.parsed.schema.json](logs.parsed.schema.json) | `ParsedLogEvent`               | `ParsedLogEvent`            |
+| `anomalies`   | [anomalies.schema.json](anomalies.schema.json)     | `Anomaly`                      | `Anomaly`                   |
 
 ## Read a message
 

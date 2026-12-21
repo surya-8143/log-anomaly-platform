@@ -20,6 +20,7 @@ import numpy as np
 import onnxruntime as ort
 import polars as pl
 
+from detector.detect import TraceAnomaly, WindowScore
 from detector.lines import Line, line_from
 from detector.models import Models, ServiceModel, TraceModel, WindowModel
 from detector.windows import expected_features
@@ -76,6 +77,42 @@ def request(
     return line(
         service, DONE, at=at, method=method, route=route, status=status, severity=severity, **kwargs
     )
+
+
+# ---------------------------------------------------------------- findings
+
+SEEN = T0 + 2 * MINUTE + timedelta(seconds=16, microseconds=250)  # the detector's clock
+DB_ERROR = f"{ORDERS} | error | database error"
+FAILED = f"{ORDERS} | error | request completed | POST /orders 503"
+
+
+def window_score(**changes: Any) -> WindowScore:
+    values: dict[str, Any] = {
+        "service": ORDERS,
+        "start": T0 + MINUTE,
+        "end": T0 + 2 * MINUTE,
+        "score": 12.5,
+        "threshold": 2.5,
+        "lines": 40,
+        "errors": 6,
+        "unseen": ((DB_ERROR, 3), (FAILED, 3)),
+        "model_version": 2,
+    }
+    return WindowScore(**{**values, **changes})
+
+
+def trace_anomaly(**changes: Any) -> TraceAnomaly:
+    values: dict[str, Any] = {
+        "trace_id": "ab" * 16,
+        "start": T0 + timedelta(seconds=70),
+        "end": T0 + timedelta(seconds=70) + timedelta(milliseconds=13),
+        "services": (SF, ORDERS),
+        "keys": (f"{SF} | info | checkout started", DB_ERROR, DB_ERROR, FAILED),
+        "new_keys": (DB_ERROR, FAILED),
+        "errors": 3,
+        "model_version": 1,
+    }
+    return TraceAnomaly(**{**values, **changes})
 
 
 # ---------------------------------------------------------------- small models

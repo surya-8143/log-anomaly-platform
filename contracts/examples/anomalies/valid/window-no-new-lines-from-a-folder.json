@@ -1,0 +1,17 @@
+{
+  "anomaly_id": "84fcf929bf1cfc6d7b2cd362e19b7685",
+  "kind": "window",
+  "detected_at": "2026-12-16T09:53:17.250000Z",
+  "start": "2026-12-16T09:52:00Z",
+  "end": "2026-12-16T09:53:00Z",
+  "services": ["shop-storefront"],
+  "trace_id": null,
+  "score": 4.672584086682785,
+  "threshold": 4.379817508892519,
+  "lines": 203,
+  "errors": 0,
+  "keys": null,
+  "unseen": [],
+  "model": "shop_windows",
+  "model_version": null
+}
