@@ -1,0 +1,18 @@
+[project]
+name = "detector"
+version = "0.1.0"
+description = "Reads logs.parsed and checks every request (trace) and every service-minute (window) against the shop's live models; raises anomalies."
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "numpy>=2.5.5",
+    "onnxruntime>=1.32.0", # runs the window model; services use it instead of scikit-learn or PyTorch
+    "py-common",
+]
+
+[tool.uv.sources]
+py-common = { workspace = true }
+
+[build-system]
+requires = ["uv_build>=0.13.14,<0.14"]
+build-backend = "uv_build"
