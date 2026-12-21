@@ -181,6 +181,28 @@ def test_an_incident_with_no_signal_of_any_fault_is_a_false_alarm() -> None:
     assert summary["false_alarms_per_hour"] == pytest.approx(60 / 56)
 
 
+def test_every_alert_in_normal_minutes_is_counted_whichever_incident_took_it() -> None:
+    # The fault's span runs from 10:10 to 10:13 (healed at 10:11, plus 2 min).
+    report = evaluate(
+        observed(
+            [fault(1, 600, 660)],
+            [incident("a", 480)],
+            [
+                signal("a", "trace", -30, -29.9, -10, SF),  # before the campaign
+                signal("a", "window", 480, 540, 556, SF),  # 10:08: opens what the fault joins
+                signal("a", "window", 600, 660, 676, ORDERS),  # the fault's own
+                signal("a", "trace", 610, 610.1, 630, SF, ORDERS),  # the fault's own
+                signal("a", "trace", 770, 790, 805, SF),  # its last line before 10:13
+                signal("a", "window", 840, 900, 916, SF),  # 10:14: after the span
+                signal("a", "trace", 900, 900.2, 920, SF),  # after the span
+            ],
+        )
+    )
+    summary = report["summary"]
+    assert summary["false_alarms"] == 0  # the one incident took the fault's signals
+    assert summary["normal_alerts"] == {"windows": {ORDERS: 0, SF: 2}, "traces": 1}
+
+
 def test_minutes_the_detector_did_not_score_are_not_normal_traffic() -> None:
     report = evaluate(
         observed(
@@ -342,6 +364,8 @@ def test_the_page_shows_the_numbers_every_fault_and_every_false_alarm() -> None:
     assert "| db_outage | 1 | 1 | 40 s | 40 s | 1 | major: 1 |" in page
     assert "The detector scored 60 of the campaign's 60 minutes (100 %); 52 of them" in page
     assert "| Time-to-detect, median | 40 s | ≤ 60 s: met |" in page
+    assert f"| Alerts in normal minutes | windows: {SF} 1 (of 52 minutes each); traces: 0 |" in page
+    assert "so this count understates the noise" in page
     assert (
         "| 1 | db_outage | orders-db | 10:02:10 | 10:03:10 | 40 s"
         f" | trace: {SF}, {ORDERS} | `aaaaaaaa` major |"
@@ -361,6 +385,7 @@ def test_the_page_says_when_there_is_no_false_alarm_and_when_clocks_disagree() -
         )
     )
     assert "None: every incident of the campaign took a signal of some fault." in page
+    assert "| Alerts in normal minutes | windows: none (of 56 minutes each); traces: 0 |" in page
     assert "**Warning:** 1 time-to-detect values are negative" in page
 
 
