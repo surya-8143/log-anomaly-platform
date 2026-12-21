@@ -1,0 +1,1037 @@
+{
+  "campaign": {
+    "id": 4,
+    "seed": 2568575514362185,
+    "status": "ended",
+    "started_at": "2026-12-21T17:08:37.619595+00:00",
+    "ended_at": "2026-12-21T20:44:52.354686+00:00",
+    "hours": 3.604093080833333
+  },
+  "source": "127.0.0.1:5434/platform",
+  "margin_s": 120,
+  "coverage": {
+    "campaign_minutes": 216,
+    "scored_minutes": 216,
+    "normal_minutes": 104
+  },
+  "summary": {
+    "faults": 24,
+    "detected": 23,
+    "recall": 0.9583333333333334,
+    "recall_ci95": [
+      0.7975777375115778,
+      0.992606734645195
+    ],
+    "incidents": 19,
+    "matched": 18,
+    "precision": 0.9473684210526315,
+    "precision_ci95": [
+      0.7536078466345479,
+      0.99064824750947
+    ],
+    "false_alarms": 1,
+    "normal_hours": 1.7333333333333334,
+    "false_alarms_per_hour": 0.5769230769230769,
+    "normal_alerts": {
+      "windows": {
+        "shop-orders": 0,
+        "shop-payments": 0,
+        "shop-storefront": 17
+      },
+      "traces": 0
+    },
+    "time_to_detect_s": {
+      "median": 34.942079,
+      "p90": 90.41186940000003,
+      "max": 138.183267,
+      "target_median": 60.0,
+      "met": true,
+      "waited_median": 12.843272,
+      "pipeline_median": 21.380640000000007,
+      "negative": 0
+    }
+  },
+  "scenarios": {
+    "db_latency": {
+      "faults": 4,
+      "detected": 4,
+      "recall": 1.0,
+      "median_s": 38.413754999999995,
+      "max_s": 57.253996,
+      "incidents": 4,
+      "severities": {
+        "critical": 4
+      }
+    },
+    "db_outage": {
+      "faults": 4,
+      "detected": 4,
+      "recall": 1.0,
+      "median_s": 24.5903115,
+      "max_s": 46.594378,
+      "incidents": 4,
+      "severities": {
+        "critical": 4
+      }
+    },
+    "error_spike": {
+      "faults": 4,
+      "detected": 3,
+      "recall": 0.75,
+      "median_s": 34.916534,
+      "max_s": 55.806593,
+      "incidents": 3,
+      "severities": {
+        "critical": 3
+      }
+    },
+    "memory_leak": {
+      "faults": 4,
+      "detected": 4,
+      "recall": 1.0,
+      "median_s": 98.4471645,
+      "max_s": 138.183267,
+      "incidents": 4,
+      "severities": {
+        "minor": 3,
+        "critical": 1
+      }
+    },
+    "payments_crash": {
+      "faults": 4,
+      "detected": 4,
+      "recall": 1.0,
+      "median_s": 30.118617999999998,
+      "max_s": 47.976604,
+      "incidents": 4,
+      "severities": {
+        "minor": 2,
+        "critical": 2
+      }
+    },
+    "slow_payments": {
+      "faults": 4,
+      "detected": 4,
+      "recall": 1.0,
+      "median_s": 34.025366500000004,
+      "max_s": 69.116403,
+      "incidents": 4,
+      "severities": {
+        "critical": 4
+      }
+    }
+  },
+  "faults": [
+    {
+      "id": 15,
+      "scenario": "db_latency",
+      "target": "orders-db",
+      "status": "ended",
+      "started_at": "2026-12-21T17:18:19.751314+00:00",
+      "ended_at": "2026-12-21T17:20:19.761896+00:00",
+      "detected": true,
+      "time_to_detect_s": 23.794818,
+      "first_signal": {
+        "kind": "trace",
+        "services": [
+          "shop-storefront",
+          "shop-orders",
+          "shop-payments"
+        ],
+        "anomaly_id": "12f6d6ef7c75f12895e44889b05cc82d"
+      },
+      "incidents": [
+        {
+          "incident_id": "12f6d6ef7c75f12895e44889b05cc82d",
+          "severity": "critical"
+        }
+      ]
+    },
+    {
+      "id": 16,
+      "scenario": "memory_leak",
+      "target": "shop-storefront",
+      "status": "ended",
+      "started_at": "2026-12-21T17:29:40.501894+00:00",
+      "ended_at": "2026-12-21T17:31:40.512305+00:00",
+      "detected": true,
+      "time_to_detect_s": 95.735736,
+      "first_signal": {
+        "kind": "window",
+        "services": [
+          "shop-storefront"
+        ],
+        "anomaly_id": "cdaadd9ac3923f18e9f4560b67fb79f9"
+      },
+      "incidents": [
+        {
+          "incident_id": "cdaadd9ac3923f18e9f4560b67fb79f9",
+          "severity": "minor"
+        }
+      ]
+    },
+    {
+      "id": 17,
+      "scenario": "error_spike",
+      "target": "shop-orders",
+      "status": "ended",
+      "started_at": "2026-12-21T17:37:43.444168+00:00",
+      "ended_at": "2026-12-21T17:39:43.452333+00:00",
+      "detected": false,
+      "time_to_detect_s": null,
+      "first_signal": null,
+      "incidents": []
+    },
+    {
+      "id": 18,
+      "scenario": "slow_payments",
+      "target": "shop-payments",
+      "status": "ended",
+      "started_at": "2026-12-21T17:45:46.585237+00:00",
+      "ended_at": "2026-12-21T17:47:46.597290+00:00",
+      "detected": true,
+      "time_to_detect_s": 69.116403,
+      "first_signal": {
+        "kind": "trace",
+        "services": [
+          "shop-storefront",
+          "shop-orders",
+          "shop-payments"
+        ],
+        "anomaly_id": "cba5ca151b2d91baf52e7f95a355c506"
+      },
+      "incidents": [
+        {
+          "incident_id": "51c4aabeba8ac588f2ec5eaae041fe2f",
+          "severity": "critical"
+        }
+      ]
+    },
+    {
+      "id": 19,
+      "scenario": "db_outage",
+      "target": "orders-db",
+      "status": "ended",
+      "started_at": "2026-12-21T17:54:14.232091+00:00",
+      "ended_at": "2026-12-21T17:55:14.248867+00:00",
+      "detected": true,
+      "time_to_detect_s": 22.599639,
+      "first_signal": {
+        "kind": "trace",
+        "services": [
+          "shop-storefront",
+          "shop-orders"
+        ],
+        "anomaly_id": "3557d5cae1a079a4d03b4c5cbe1876f5"
+      },
+      "incidents": [
+        {
+          "incident_id": "d2656796f661b85b9843772a8b57ac29",
+          "severity": "critical"
+        }
+      ]
+    },
+    {
+      "id": 20,
+      "scenario": "payments_crash",
+      "target": "shop-payments",
+      "status": "ended",
+      "started_at": "2026-12-21T18:03:29.101400+00:00",
+      "ended_at": "2026-12-21T18:04:29.139093+00:00",
+      "detected": true,
+      "time_to_detect_s": 47.976604,
+      "first_signal": {
+        "kind": "window",
+        "services": [
+          "shop-payments"
+        ],
+        "anomaly_id": "d130c0cdabe9c0380bfd9cfa63de6323"
+      },
+      "incidents": [
+        {
+          "incident_id": "d130c0cdabe9c0380bfd9cfa63de6323",
+          "severity": "critical"
+        }
+      ]
+    },
+    {
+      "id": 21,
+      "scenario": "error_spike",
+      "target": "shop-orders",
+      "status": "ended",
+      "started_at": "2026-12-21T18:10:52.382256+00:00",
+      "ended_at": "2026-12-21T18:12:52.443496+00:00",
+      "detected": true,
+      "time_to_detect_s": 25.034216,
+      "first_signal": {
+        "kind": "window",
+        "services": [
+          "shop-storefront"
+        ],
+        "anomaly_id": "25fac69405a17434e0a898db7210f095"
+      },
+      "incidents": [
+        {
+          "incident_id": "d130c0cdabe9c0380bfd9cfa63de6323",
+          "severity": "critical"
+        }
+      ]
+    },
+    {
+      "id": 22,
+      "scenario": "payments_crash",
+      "target": "shop-payments",
+      "status": "ended",
+      "started_at": "2026-12-21T18:17:55.446276+00:00",
+      "ended_at": "2026-12-21T18:18:55.477929+00:00",
+      "detected": true,
+      "time_to_detect_s": 21.295443,
+      "first_signal": {
+        "kind": "window",
+        "services": [
+          "shop-payments"
+        ],
+        "anomaly_id": "86a24812956317a64e39c94be2b45c00"
+      },
+      "incidents": [
+        {
+          "incident_id": "86a24812956317a64e39c94be2b45c00",
+          "severity": "minor"
+        }
+      ]
+    },
+    {
+      "id": 23,
+      "scenario": "db_outage",
+      "target": "orders-db",
+      "status": "ended",
+      "started_at": "2026-12-21T18:25:23.701242+00:00",
+      "ended_at": "2026-12-21T18:26:23.713564+00:00",
+      "detected": true,
+      "time_to_detect_s": 25.204974,
+      "first_signal": {
+        "kind": "trace",
+        "services": [
+          "shop-storefront",
+          "shop-orders"
+        ],
+        "anomaly_id": "9e0de0200f4f822ee8b04bc2941b5be1"
+      },
+      "incidents": [
+        {
+          "incident_id": "8be5566de0b737722bde0ec4b92054f0",
+          "severity": "critical"
+        }
+      ]
+    },
+    {
+      "id": 24,
+      "scenario": "slow_payments",
+      "target": "shop-payments",
+      "status": "ended",
+      "started_at": "2026-12-21T18:31:25.939978+00:00",
+      "ended_at": "2026-12-21T18:33:25.949559+00:00",
+      "detected": true,
+      "time_to_detect_s": 30.779914,
+      "first_signal": {
+        "kind": "trace",
+        "services": [
+          "shop-storefront",
+          "shop-orders",
+          "shop-payments"
+        ],
+        "anomaly_id": "60da7ebe24fdd416fba21d67cba70890"
+      },
+      "incidents": [
+        {
+          "incident_id": "8be5566de0b737722bde0ec4b92054f0",
+          "severity": "critical"
+        }
+      ]
+    },
+    {
+      "id": 25,
+      "scenario": "memory_leak",
+      "target": "shop-storefront",
+      "status": "ended",
+      "started_at": "2026-12-21T18:39:18.672313+00:00",
+      "ended_at": "2026-12-21T18:41:18.680808+00:00",
+      "detected": true,
+      "time_to_detect_s": 59.984076,
+      "first_signal": {
+        "kind": "window",
+        "services": [
+          "shop-storefront"
+        ],
+        "anomaly_id": "8f0e2de96104f9e921f2b6f4a106d00e"
+      },
+      "incidents": [
+        {
+          "incident_id": "8f0e2de96104f9e921f2b6f4a106d00e",
+          "severity": "critical"
+        }
+      ]
+    },
+    {
+      "id": 26,
+      "scenario": "db_latency",
+      "target": "orders-db",
+      "status": "ended",
+      "started_at": "2026-12-21T18:49:38.815728+00:00",
+      "ended_at": "2026-12-21T18:51:38.829747+00:00",
+      "detected": true,
+      "time_to_detect_s": 34.942079,
+      "first_signal": {
+        "kind": "trace",
+        "services": [
+          "shop-storefront",
+          "shop-orders"
+        ],
+        "anomaly_id": "113ffbd072165c6db35f0c19fd311329"
+      },
+      "incidents": [
+        {
+          "incident_id": "8f0e2de96104f9e921f2b6f4a106d00e",
+          "severity": "critical"
+        }
+      ]
+    },
+    {
+      "id": 27,
+      "scenario": "error_spike",
+      "target": "shop-orders",
+      "status": "ended",
+      "started_at": "2026-12-21T19:00:02.056600+00:00",
+      "ended_at": "2026-12-21T19:02:02.062235+00:00",
+      "detected": true,
+      "time_to_detect_s": 55.806593,
+      "first_signal": {
+        "kind": "trace",
+        "services": [
+          "shop-storefront",
+          "shop-orders"
+        ],
+        "anomaly_id": "aa0c3f90fb2d1408d54a6a3dca5fb017"
+      },
+      "incidents": [
+        {
+          "incident_id": "aa0c3f90fb2d1408d54a6a3dca5fb017",
+          "severity": "critical"
+        }
+      ]
+    },
+    {
+      "id": 28,
+      "scenario": "db_outage",
+      "target": "orders-db",
+      "status": "ended",
+      "started_at": "2026-12-21T19:07:04.683993+00:00",
+      "ended_at": "2026-12-21T19:08:04.693535+00:00",
+      "detected": true,
+      "time_to_detect_s": 23.975649,
+      "first_signal": {
+        "kind": "trace",
+        "services": [
+          "shop-storefront",
+          "shop-orders"
+        ],
+        "anomaly_id": "911b9e65a7033f53f77421d9b3601954"
+      },
+      "incidents": [
+        {
+          "incident_id": "911b9e65a7033f53f77421d9b3601954",
+          "severity": "critical"
+        }
+      ]
+    },
+    {
+      "id": 29,
+      "scenario": "db_latency",
+      "target": "orders-db",
+      "status": "ended",
+      "started_at": "2026-12-21T19:16:24.916020+00:00",
+      "ended_at": "2026-12-21T19:18:24.923869+00:00",
+      "detected": true,
+      "time_to_detect_s": 41.885431,
+      "first_signal": {
+        "kind": "trace",
+        "services": [
+          "shop-storefront",
+          "shop-orders"
+        ],
+        "anomaly_id": "a94b007b2a1c054ca86792ff284c2b00"
+      },
+      "incidents": [
+        {
+          "incident_id": "a94b007b2a1c054ca86792ff284c2b00",
+          "severity": "critical"
+        }
+      ]
+    },
+    {
+      "id": 30,
+      "scenario": "slow_payments",
+      "target": "shop-payments",
+      "status": "ended",
+      "started_at": "2026-12-21T19:28:09.946095+00:00",
+      "ended_at": "2026-12-21T19:30:09.953881+00:00",
+      "detected": true,
+      "time_to_detect_s": 34.704327,
+      "first_signal": {
+        "kind": "trace",
+        "services": [
+          "shop-storefront",
+          "shop-orders",
+          "shop-payments"
+        ],
+        "anomaly_id": "ec4f186f4791edb7b51ac000f2643ead"
+      },
+      "incidents": [
+        {
+          "incident_id": "ec4f186f4791edb7b51ac000f2643ead",
+          "severity": "critical"
+        }
+      ]
+    },
+    {
+      "id": 31,
+      "scenario": "memory_leak",
+      "target": "shop-storefront",
+      "status": "ended",
+      "started_at": "2026-12-21T19:38:00.575294+00:00",
+      "ended_at": "2026-12-21T19:40:00.580868+00:00",
+      "detected": true,
+      "time_to_detect_s": 138.183267,
+      "first_signal": {
+        "kind": "window",
+        "services": [
+          "shop-storefront"
+        ],
+        "anomaly_id": "60778dc2c0b2d1160b7b96d0d594af12"
+      },
+      "incidents": [
+        {
+          "incident_id": "60778dc2c0b2d1160b7b96d0d594af12",
+          "severity": "minor"
+        }
+      ]
+    },
+    {
+      "id": 32,
+      "scenario": "payments_crash",
+      "target": "shop-payments",
+      "status": "ended",
+      "started_at": "2026-12-21T19:46:56.676857+00:00",
+      "ended_at": "2026-12-21T19:47:56.719658+00:00",
+      "detected": true,
+      "time_to_detect_s": 23.951618,
+      "first_signal": {
+        "kind": "window",
+        "services": [
+          "shop-payments"
+        ],
+        "anomaly_id": "ffbaf0720d6f324288a4d2ea0f90e7e6"
+      },
+      "incidents": [
+        {
+          "incident_id": "60778dc2c0b2d1160b7b96d0d594af12",
+          "severity": "minor"
+        }
+      ]
+    },
+    {
+      "id": 33,
+      "scenario": "memory_leak",
+      "target": "shop-storefront",
+      "status": "ended",
+      "started_at": "2026-12-21T19:54:00.150434+00:00",
+      "ended_at": "2026-12-21T19:56:00.154608+00:00",
+      "detected": true,
+      "time_to_detect_s": 101.158593,
+      "first_signal": {
+        "kind": "trace",
+        "services": [
+          "shop-storefront"
+        ],
+        "anomaly_id": "6cd7ca5d5f91affa540dbc6411b41ac2"
+      },
+      "incidents": [
+        {
+          "incident_id": "6cd7ca5d5f91affa540dbc6411b41ac2",
+          "severity": "minor"
+        }
+      ]
+    },
+    {
+      "id": 34,
+      "scenario": "db_outage",
+      "target": "orders-db",
+      "status": "ended",
+      "started_at": "2026-12-21T20:02:43.067280+00:00",
+      "ended_at": "2026-12-21T20:03:43.074376+00:00",
+      "detected": true,
+      "time_to_detect_s": 46.594378,
+      "first_signal": {
+        "kind": "trace",
+        "services": [
+          "shop-storefront",
+          "shop-orders"
+        ],
+        "anomaly_id": "b39e6de1b4c832f772133503ea652967"
+      },
+      "incidents": [
+        {
+          "incident_id": "b39e6de1b4c832f772133503ea652967",
+          "severity": "critical"
+        }
+      ]
+    },
+    {
+      "id": 35,
+      "scenario": "error_spike",
+      "target": "shop-orders",
+      "status": "ended",
+      "started_at": "2026-12-21T20:09:12.193343+00:00",
+      "ended_at": "2026-12-21T20:11:12.199015+00:00",
+      "detected": true,
+      "time_to_detect_s": 34.916534,
+      "first_signal": {
+        "kind": "trace",
+        "services": [
+          "shop-storefront",
+          "shop-orders"
+        ],
+        "anomaly_id": "b0a4704f77b260274b7e8bef6195089c"
+      },
+      "incidents": [
+        {
+          "incident_id": "b0a4704f77b260274b7e8bef6195089c",
+          "severity": "critical"
+        }
+      ]
+    },
+    {
+      "id": 36,
+      "scenario": "slow_payments",
+      "target": "shop-payments",
+      "status": "ended",
+      "started_at": "2026-12-21T20:20:17.950367+00:00",
+      "ended_at": "2026-12-21T20:22:17.958287+00:00",
+      "detected": true,
+      "time_to_detect_s": 33.346406,
+      "first_signal": {
+        "kind": "trace",
+        "services": [
+          "shop-storefront",
+          "shop-orders",
+          "shop-payments"
+        ],
+        "anomaly_id": "4e294e89ab814a1fa1618c97d269f168"
+      },
+      "incidents": [
+        {
+          "incident_id": "b0a4704f77b260274b7e8bef6195089c",
+          "severity": "critical"
+        }
+      ]
+    },
+    {
+      "id": 37,
+      "scenario": "payments_crash",
+      "target": "shop-payments",
+      "status": "ended",
+      "started_at": "2026-12-21T20:27:41.077521+00:00",
+      "ended_at": "2026-12-21T20:28:41.112197+00:00",
+      "detected": true,
+      "time_to_detect_s": 36.285618,
+      "first_signal": {
+        "kind": "window",
+        "services": [
+          "shop-payments"
+        ],
+        "anomaly_id": "b4b5e538f4d08b56168dfad0a39c98fc"
+      },
+      "incidents": [
+        {
+          "incident_id": "b4b5e538f4d08b56168dfad0a39c98fc",
+          "severity": "critical"
+        }
+      ]
+    },
+    {
+      "id": 38,
+      "scenario": "db_latency",
+      "target": "orders-db",
+      "status": "ended",
+      "started_at": "2026-12-21T20:37:15.939350+00:00",
+      "ended_at": "2026-12-21T20:39:15.944971+00:00",
+      "detected": true,
+      "time_to_detect_s": 57.253996,
+      "first_signal": {
+        "kind": "trace",
+        "services": [
+          "shop-storefront",
+          "shop-orders"
+        ],
+        "anomaly_id": "312c10e41a11c3808f1e7582042daab5"
+      },
+      "incidents": [
+        {
+          "incident_id": "312c10e41a11c3808f1e7582042daab5",
+          "severity": "critical"
+        }
+      ]
+    }
+  ],
+  "never_injected": [],
+  "incidents": [
+    {
+      "incident_id": "12f6d6ef7c75f12895e44889b05cc82d",
+      "severity": "critical",
+      "status": "resolved",
+      "started_at": "2026-12-21T17:18:00+00:00",
+      "opened_at": "2026-12-21T17:18:43.546132+00:00",
+      "resolved_at": "2026-12-21T17:24:22.368376+00:00",
+      "services": [
+        "shop-storefront",
+        "shop-orders",
+        "shop-payments"
+      ],
+      "windows": 6,
+      "traces": 33,
+      "top_unseen": "shop-orders | error | database error",
+      "faults": [
+        15
+      ]
+    },
+    {
+      "incident_id": "cdaadd9ac3923f18e9f4560b67fb79f9",
+      "severity": "minor",
+      "status": "resolved",
+      "started_at": "2026-12-21T17:30:00+00:00",
+      "opened_at": "2026-12-21T17:31:16.237630+00:00",
+      "resolved_at": "2026-12-21T17:36:23.222083+00:00",
+      "services": [
+        "shop-storefront"
+      ],
+      "windows": 3,
+      "traces": 3,
+      "top_unseen": "shop-storefront | info | request completed | POST /cart/:cartId/items 404",
+      "faults": [
+        16
+      ]
+    },
+    {
+      "incident_id": "51c4aabeba8ac588f2ec5eaae041fe2f",
+      "severity": "critical",
+      "status": "resolved",
+      "started_at": "2026-12-21T17:43:00+00:00",
+      "opened_at": "2026-12-21T17:44:20.091059+00:00",
+      "resolved_at": "2026-12-21T17:50:21.266255+00:00",
+      "services": [
+        "shop-storefront",
+        "shop-orders",
+        "shop-payments"
+      ],
+      "windows": 4,
+      "traces": 2,
+      "top_unseen": "shop-orders | error | payment failed",
+      "faults": [
+        18
+      ]
+    },
+    {
+      "incident_id": "d2656796f661b85b9843772a8b57ac29",
+      "severity": "critical",
+      "status": "resolved",
+      "started_at": "2026-12-21T17:51:00+00:00",
+      "opened_at": "2026-12-21T17:52:18.493340+00:00",
+      "resolved_at": "2026-12-21T17:59:21.257629+00:00",
+      "services": [
+        "shop-storefront",
+        "shop-orders"
+      ],
+      "windows": 5,
+      "traces": 11,
+      "top_unseen": "shop-orders | error | database error",
+      "faults": [
+        19
+      ]
+    },
+    {
+      "incident_id": "d130c0cdabe9c0380bfd9cfa63de6323",
+      "severity": "critical",
+      "status": "resolved",
+      "started_at": "2026-12-21T18:03:00+00:00",
+      "opened_at": "2026-12-21T18:04:17.078004+00:00",
+      "resolved_at": "2026-12-21T18:16:23.858665+00:00",
+      "services": [
+        "shop-payments",
+        "shop-orders",
+        "shop-storefront"
+      ],
+      "windows": 10,
+      "traces": 4,
+      "top_unseen": "shop-orders | error | request completed | POST /orders 500",
+      "faults": [
+        20,
+        21
+      ]
+    },
+    {
+      "incident_id": "86a24812956317a64e39c94be2b45c00",
+      "severity": "minor",
+      "status": "resolved",
+      "started_at": "2026-12-21T18:17:00+00:00",
+      "opened_at": "2026-12-21T18:18:16.741719+00:00",
+      "resolved_at": "2026-12-21T18:22:21.245470+00:00",
+      "services": [
+        "shop-payments"
+      ],
+      "windows": 2,
+      "traces": 0,
+      "top_unseen": "shop-payments | info | payments started",
+      "faults": [
+        22
+      ]
+    },
+    {
+      "incident_id": "8be5566de0b737722bde0ec4b92054f0",
+      "severity": "critical",
+      "status": "resolved",
+      "started_at": "2026-12-21T18:24:00+00:00",
+      "opened_at": "2026-12-21T18:25:17.186041+00:00",
+      "resolved_at": "2026-12-21T18:37:21.242680+00:00",
+      "services": [
+        "shop-storefront",
+        "shop-orders",
+        "shop-payments"
+      ],
+      "windows": 17,
+      "traces": 52,
+      "top_unseen": "shop-storefront | error | checkout failed",
+      "faults": [
+        23,
+        24
+      ]
+    },
+    {
+      "incident_id": "8f0e2de96104f9e921f2b6f4a106d00e",
+      "severity": "critical",
+      "status": "resolved",
+      "started_at": "2026-12-21T18:39:00+00:00",
+      "opened_at": "2026-12-21T18:40:18.656389+00:00",
+      "resolved_at": "2026-12-21T18:59:22.993549+00:00",
+      "services": [
+        "shop-storefront",
+        "shop-orders"
+      ],
+      "windows": 14,
+      "traces": 5,
+      "top_unseen": "shop-orders | error | database error",
+      "faults": [
+        25,
+        26
+      ]
+    },
+    {
+      "incident_id": "aa0c3f90fb2d1408d54a6a3dca5fb017",
+      "severity": "critical",
+      "status": "resolved",
+      "started_at": "2026-12-21T19:00:00+00:00",
+      "opened_at": "2026-12-21T19:00:57.863193+00:00",
+      "resolved_at": "2026-12-21T19:05:22.727542+00:00",
+      "services": [
+        "shop-storefront",
+        "shop-orders"
+      ],
+      "windows": 4,
+      "traces": 10,
+      "top_unseen": "shop-orders | error | request completed | POST /orders 500",
+      "faults": [
+        27
+      ]
+    },
+    {
+      "incident_id": "911b9e65a7033f53f77421d9b3601954",
+      "severity": "critical",
+      "status": "resolved",
+      "started_at": "2026-12-21T19:07:00+00:00",
+      "opened_at": "2026-12-21T19:07:28.659642+00:00",
+      "resolved_at": "2026-12-21T19:12:22.127275+00:00",
+      "services": [
+        "shop-storefront",
+        "shop-orders"
+      ],
+      "windows": 4,
+      "traces": 13,
+      "top_unseen": "shop-orders | error | database error",
+      "faults": [
+        28
+      ]
+    },
+    {
+      "incident_id": "a94b007b2a1c054ca86792ff284c2b00",
+      "severity": "critical",
+      "status": "resolved",
+      "started_at": "2026-12-21T19:16:00+00:00",
+      "opened_at": "2026-12-21T19:17:06.801451+00:00",
+      "resolved_at": "2026-12-21T19:22:21.858599+00:00",
+      "services": [
+        "shop-storefront",
+        "shop-orders"
+      ],
+      "windows": 6,
+      "traces": 43,
+      "top_unseen": "shop-orders | error | database error",
+      "faults": [
+        29
+      ]
+    },
+    {
+      "incident_id": "ec4f186f4791edb7b51ac000f2643ead",
+      "severity": "critical",
+      "status": "resolved",
+      "started_at": "2026-12-21T19:28:00+00:00",
+      "opened_at": "2026-12-21T19:28:44.650422+00:00",
+      "resolved_at": "2026-12-21T19:39:21.777839+00:00",
+      "services": [
+        "shop-storefront",
+        "shop-orders",
+        "shop-payments"
+      ],
+      "windows": 11,
+      "traces": 41,
+      "top_unseen": "shop-orders | error | payment failed",
+      "faults": [
+        30
+      ]
+    },
+    {
+      "incident_id": "60778dc2c0b2d1160b7b96d0d594af12",
+      "severity": "minor",
+      "status": "resolved",
+      "started_at": "2026-12-21T19:39:00+00:00",
+      "opened_at": "2026-12-21T19:40:18.758561+00:00",
+      "resolved_at": "2026-12-21T19:55:21.922491+00:00",
+      "services": [
+        "shop-storefront",
+        "shop-payments"
+      ],
+      "windows": 7,
+      "traces": 0,
+      "top_unseen": "shop-payments | info | payments started",
+      "faults": [
+        31,
+        32
+      ]
+    },
+    {
+      "incident_id": "6cd7ca5d5f91affa540dbc6411b41ac2",
+      "severity": "minor",
+      "status": "resolved",
+      "started_at": "2026-12-21T19:55:00+00:00",
+      "opened_at": "2026-12-21T19:55:41.309027+00:00",
+      "resolved_at": "2026-12-21T19:59:22.798721+00:00",
+      "services": [
+        "shop-storefront"
+      ],
+      "windows": 1,
+      "traces": 1,
+      "top_unseen": "shop-storefront | info | request completed | POST /cart/:cartId/items 404",
+      "faults": [
+        33
+      ]
+    },
+    {
+      "incident_id": "b39e6de1b4c832f772133503ea652967",
+      "severity": "critical",
+      "status": "resolved",
+      "started_at": "2026-12-21T20:03:00+00:00",
+      "opened_at": "2026-12-21T20:03:29.661658+00:00",
+      "resolved_at": "2026-12-21T20:07:21.841129+00:00",
+      "services": [
+        "shop-storefront",
+        "shop-orders"
+      ],
+      "windows": 2,
+      "traces": 12,
+      "top_unseen": "shop-orders | error | database error",
+      "faults": [
+        34
+      ]
+    },
+    {
+      "incident_id": "b0a4704f77b260274b7e8bef6195089c",
+      "severity": "critical",
+      "status": "resolved",
+      "started_at": "2026-12-21T20:09:00+00:00",
+      "opened_at": "2026-12-21T20:09:47.109877+00:00",
+      "resolved_at": "2026-12-21T20:26:21.501722+00:00",
+      "services": [
+        "shop-storefront",
+        "shop-orders",
+        "shop-payments"
+      ],
+      "windows": 18,
+      "traces": 67,
+      "top_unseen": "shop-orders | error | payment failed",
+      "faults": [
+        35,
+        36
+      ]
+    },
+    {
+      "incident_id": "b4b5e538f4d08b56168dfad0a39c98fc",
+      "severity": "critical",
+      "status": "resolved",
+      "started_at": "2026-12-21T20:27:00+00:00",
+      "opened_at": "2026-12-21T20:28:17.363139+00:00",
+      "resolved_at": "2026-12-21T20:32:20.626811+00:00",
+      "services": [
+        "shop-payments",
+        "shop-storefront",
+        "shop-orders"
+      ],
+      "windows": 4,
+      "traces": 1,
+      "top_unseen": "shop-payments | info | payments started",
+      "faults": [
+        37
+      ]
+    },
+    {
+      "incident_id": "312c10e41a11c3808f1e7582042daab5",
+      "severity": "critical",
+      "status": "resolved",
+      "started_at": "2026-12-21T20:37:00+00:00",
+      "opened_at": "2026-12-21T20:38:13.193346+00:00",
+      "resolved_at": "2026-12-21T20:43:23.357185+00:00",
+      "services": [
+        "shop-storefront",
+        "shop-orders"
+      ],
+      "windows": 6,
+      "traces": 10,
+      "top_unseen": "shop-orders | error | database error",
+      "faults": [
+        38
+      ]
+    },
+    {
+      "incident_id": "e776e771650a3999f23bda905860e3e9",
+      "severity": "minor",
+      "status": "resolved",
+      "started_at": "2026-12-21T20:44:00+00:00",
+      "opened_at": "2026-12-21T20:45:18.352052+00:00",
+      "resolved_at": "2026-12-21T20:48:22.533943+00:00",
+      "services": [
+        "shop-storefront"
+      ],
+      "windows": 1,
+      "traces": 0,
+      "top_unseen": null,
+      "faults": []
+    }
+  ]
+}

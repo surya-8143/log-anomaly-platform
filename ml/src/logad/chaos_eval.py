@@ -17,7 +17,8 @@ or a backlog outlasts the fault itself (the same margin labels the exported data
   runs from its injection to the first such signal's arrival in an incident.
 - An incident is **matched** when one of its anomalies is a signal of some fault; one
   started during the campaign and matched with none is a **false alarm**.
-- **Normal traffic** is the minutes the detector scored that meet no fault's span.
+- **Normal traffic** is the minutes the detector scored that meet no fault's span. Every
+  alert in it is counted too, whichever incident took it (``normal_alerts``).
 
 Matching is by the lines' own time, and timing by wall clocks: chaos-controller's for the
 injection, the correlator's for the arrival. Both must be one clock, which they are when
@@ -208,6 +209,29 @@ def _minute_meets(start: datetime, results: Iterable[FaultResult]) -> bool:
     return any(start <= r.until and end > r.since for r in results)
 
 
+def _normal_alerts(
+    observed: Observed, results: Sequence[FaultResult], normal: Iterable[datetime]
+) -> dict[str, Any]:
+    """Every alert in normal traffic, whichever incident took it: the window alerts in
+    normal minutes, by service, and the trace alerts that meet no fault's span. An alert
+    that joins an incident a fault's symptoms are in makes no false alarm, so with faults
+    a few minutes apart the incidents alone understate the noise."""
+    quiet = set(normal)
+    campaign = observed.campaign
+    windows = {name: 0 for s in observed.signals if s.kind == "window" for name in s.services}
+    traces = 0
+    for s in observed.signals:
+        if s.kind == "window":
+            if s.start in quiet:
+                for name in s.services:
+                    windows[name] += 1
+        elif campaign.started_at <= s.start < campaign.ended_at and not any(
+            s.meets(r.since, r.until) for r in results
+        ):
+            traces += 1
+    return {"windows": dict(sorted(windows.items())), "traces": traces}
+
+
 def evaluate(observed: Observed, margin_s: int = DEFAULT_MARGIN_S) -> dict[str, Any]:
     """The report (JSON-ready) of one campaign: every fault and incident, and the numbers."""
     campaign = observed.campaign
@@ -255,6 +279,7 @@ def evaluate(observed: Observed, margin_s: int = DEFAULT_MARGIN_S) -> dict[str, 
         "false_alarms": len(false_alarms),
         "normal_hours": normal_hours,
         "false_alarms_per_hour": len(false_alarms) / normal_hours if normal else None,
+        "normal_alerts": _normal_alerts(observed, results, normal),
         "time_to_detect_s": {
             "median": median,
             "p90": quantile(times, 0.9),
@@ -366,6 +391,8 @@ def results_markdown(report: Mapping[str, Any]) -> str:
         else f"≤ {ttd['target_median']:.0f} s: {'met' if ttd['met'] else '**not met**'}"
     )
     per_hour = s["false_alarms_per_hour"]
+    quiet = s["normal_alerts"]
+    windows = ", ".join(f"{name} {n}" for name, n in quiet["windows"].items()) or "none"
     lines = [
         "# Chaos evaluation",
         "",
@@ -390,6 +417,8 @@ def results_markdown(report: Mapping[str, Any]) -> str:
         "| False alarms per hour of normal traffic | "
         + ("-" if per_hour is None else f"{per_hour:.2f}")
         + f" ({s['false_alarms']} in {s['normal_hours']:.1f} h) | |",
+        f"| Alerts in normal minutes | windows: {windows} (of {cov['normal_minutes']} minutes"
+        f" each); traces: {quiet['traces']} | |",
         f"| Time-to-detect, median | {_seconds(ttd['median'])} | {target} |",
         f"| Time-to-detect, p90 | {_seconds(ttd['p90'])} | |",
         f"| Time-to-detect, slowest | {_seconds(ttd['max'])} | |",
@@ -461,6 +490,15 @@ def results_markdown(report: Mapping[str, Any]) -> str:
             )
     else:
         lines.append("None: every incident of the campaign took a signal of some fault.")
+    lines += [
+        "",
+        "An incident is a false alarm only when it took no signal of any fault. An alert in a"
+        " normal minute that joined an incident still open after a fault, or that opened one"
+        " a fault's symptoms joined later, is not counted here. With faults a few minutes"
+        " apart, most such alerts end up like that, so this count understates the noise."
+        " The summary's _Alerts in normal minutes_ counts every alert outside the faults'"
+        " spans, whichever incident took it.",
+    ]
     coverage = _ratio(cov["scored_minutes"], cov["campaign_minutes"])
     lines += [
         "",

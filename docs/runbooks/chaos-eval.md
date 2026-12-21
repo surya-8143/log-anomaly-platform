@@ -49,6 +49,8 @@ The first time, it also builds the detector's and the correlator's images: a few
 
 ## 3. Check that everything is watching
 
+The commands below name services with `--profile "*"`. The detector depends on MLflow, which is in the `ml` profile; without the flag, Compose stops with `no such service: mlflow`.
+
 1. Every container is `Up`, and those with a health check are `healthy`:
 
    ```powershell
@@ -58,12 +60,12 @@ The first time, it also builds the detector's and the correlator's images: a few
 2. The detector loaded both models from MLflow. The line should show `windows_version` and `traces_version`:
 
    ```powershell
-   docker compose logs detector | Select-String "detector started"
+   docker compose --profile "*" logs detector | Select-String "detector started"
    ```
 
-   If the detector keeps restarting and its log names `shop_windows` or `shop_traces` with an HTTP error, MLflow has no champion model. Register them again with `task ml:register-shop`, then run `docker compose restart detector`.
+   If the detector keeps restarting and its log names `shop_windows` or `shop_traces` with an HTTP error, MLflow has no champion model. Register them again with `task ml:register-shop`, then run `docker compose --profile "*" restart detector`.
 
-3. The detector is keeping up. `LAG` (messages not read yet, one per log line) should be a few hundred at most:
+3. The detector is keeping up. `LAG` (messages not read yet, one per log line) should be a few hundred at most. `MEMBERS 0` is normal: the detector assigns itself the partitions instead of joining the group (ADR 0037).
 
    ```powershell
    docker compose exec redpanda rpk group describe detector
@@ -72,8 +74,10 @@ The first time, it also builds the detector's and the correlator's images: a few
 4. The correlator started. If you set the webhook, its log must **not** say `discord notifications off`:
 
    ```powershell
-   docker compose logs correlator
+   docker compose --profile "*" logs correlator
    ```
+
+   Expect one incident already: the stack's own start. Three shop services starting at once look like a crash, so the detector flags the first minutes (unseen lines such as `payments starting`). Wait until `task correlator:incidents` shows it `resolved`, about 5 minutes, or the fault below joins it.
 
 5. **A first fault, by hand.** This is Phase 5's _done when_: a fault, an incident, a message.
 
@@ -82,7 +86,7 @@ The first time, it also builds the detector's and the correlator's images: a few
    task correlator:incidents
    ```
 
-   Within about two minutes of the outage, an incident should be listed (and arrive in Discord). Wait at least 5 minutes after it, so the incident resolves, before you start the campaign.
+   Within about two minutes of the outage, an incident should be listed (and arrive in Discord). Before you start the campaign, wait until it shows `resolved` (3 minutes after its last anomalous minute, so about 4 minutes after the outage healed).
 
 ## 4. Start the campaign
 
