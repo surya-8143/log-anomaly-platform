@@ -7,6 +7,7 @@ requires-python = ">=3.12"
 dependencies = [
     "alembic>=1.20.1", # database migrations
     "confluent-kafka>=2.16.2", # Kafka client (librdkafka): reads logs.parsed, writes anomalies
+    "httpx>=0.29.0", # MLflow's REST API: the models' versions and files (not the mlflow package)
     "numpy>=2.5.5",
     "onnxruntime>=1.32.0", # runs the window model; services use it instead of scikit-learn or PyTorch
     "prometheus-client>=0.26.0",

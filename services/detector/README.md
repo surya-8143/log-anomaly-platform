@@ -9,14 +9,17 @@ Time comes from the lines themselves, so a replay of a recorded export gives exa
 
 Each anomaly goes to the `anomalies` topic and to platform-db's `detector` schema, with every scored minute ([ADR 0036](../../docs/adr/0036-anomalies-and-detector-tables.md)). One detector reads every partition of `logs.parsed`; its clock follows the partition furthest behind, and the anomalies table is an outbox, so a crash loses no anomaly ([ADR 0037](../../docs/adr/0037-detector-service.md)).
 
+The models are the versions MLflow's alias `champion` points at. They are fetched at start, then the alias is checked again every 30 s, and a new version is swapped in without a restart. A version whose files fail their checks is refused, and the running models stay. With MLflow down, a restart loads the versions it loaded last from its cache ([ADR 0038](../../docs/adr/0038-detector-models-from-the-registry.md)).
+
 ## Run it
 
-- In Compose, with the shop and the pipeline: `task up PROFILES=shop,pipeline,detector`. The model folders come from `task ml:train-shop` (`ml/data/models/shop_*`), mounted read-only.
-- On this machine instead: `docker compose stop detector`, then `task detector:run`.
+- In Compose, with the shop, the pipeline and MLflow: `task up PROFILES=shop,pipeline,ml,detector`. The models must be registered first: `task ml:train-shop`, then `task ml:register-shop`. Their files are kept in the volume `detector-models`.
+- On this machine instead: `docker compose stop detector`, then `task detector:run` (MLflow on http://127.0.0.1:5000, cache in `.cache/detector-models`).
+- A new model: `task ml:register-shop` moves `champion`; within 30 s the log says `model reloaded`, and `detector_model_version` shows the new version.
 - Metrics: http://127.0.0.1:8130/metrics. How far behind real time it is: `time() - detector_watermark_timestamp_seconds`.
 - What it found: `task detector:anomalies`, or the `anomalies` topic in Redpanda Console (http://127.0.0.1:8085).
 
-Settings are environment variables (`config.py`): `KAFKA_BROKERS`, `DATABASE_URL`, `TRACES_DIR`, `WINDOWS_DIR`, `START_FROM` (`latest` or `earliest`, for a group that has read nothing yet), `METRICS_PORT` and others.
+Settings are environment variables (`config.py`): `KAFKA_BROKERS`, `DATABASE_URL`, `REGISTRY_URL`, `MODEL_ALIAS` (`champion`), `MODEL_CACHE_DIR`, `MODEL_CHECK_S` (30), `START_FROM` (`latest` or `earliest`, for a group that has read nothing yet), `METRICS_PORT` and others. `MODELS_FROM=folders` loads two folders instead (`TRACES_DIR`, `WINDOWS_DIR`), as most tests do.
 
 ## Code
 
@@ -25,6 +28,7 @@ Settings are environment variables (`config.py`): `KAFKA_BROKERS`, `DATABASE_URL
 | `lines.py`    | One line as the models see it, and its key (as `logad export` builds it)                      |
 | `windows.py`  | What a service wrote in a window, and the row the window model scores                         |
 | `models.py`   | Loads both models from their folders and checks every file against its manifest               |
+| `champion.py` | The versions `champion` points at, from MLflow's REST API, into the cache; the 30 s check     |
 | `detect.py`   | The streaming core: lines in; scored windows and anomalous traces out                         |
 | `verdicts.py` | Alerts as messages for the `anomalies` topic (`contracts/anomalies.schema.json`, ADR 0036)    |
 | `store.py`    | The `detector` schema in platform-db: every scored window, every anomaly; the outbox and lock |
@@ -35,7 +39,6 @@ Settings are environment variables (`config.py`): `KAFKA_BROKERS`, `DATABASE_URL
 ## Tests
 
 - `tests/test_parity.py` feeds the same lines to this package and to `logad` (the training code) and requires the same keys, rows, scores and alerts.
-- `tests/test_service.py` runs the whole service against Redpanda and Postgres (Testcontainers) and requires the core's verdicts on the same lines.
-- `task test` runs them with the rest. The tests with containers need Docker, and the real dev-set test runs only where `task ml:repro` has made its files.
-
-Loading `champion` from MLflow, and swapping in a new one while running, comes next (task 5.4 (c) in the plan).
+- `tests/test_service.py` runs the whole service against Redpanda and Postgres (Testcontainers) and requires the core's verdicts on the same lines. It also swaps in a champion that `logad` registers in a real MLflow while the detector runs.
+- `tests/test_champion.py` covers every way the registry or a version can fail, against a fake MLflow (`FakeMlflow`), then the REST calls against a real one.
+- `task test` runs them with the rest. The tests with containers need Docker. The real-MLflow tests need the stack's image (`docker compose --profile ml build mlflow`), and the real dev-set test runs only where `task ml:repro` has made its files.

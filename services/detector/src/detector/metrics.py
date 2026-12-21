@@ -64,6 +64,23 @@ CONSUMER_LAG = Gauge(
     "Lines in logs.parsed not marked as read yet, per partition",
     ["partition"],
 )
+MODEL_VERSION = Gauge(
+    "detector_model_version",
+    "The registry version of each model running (none: loaded from a folder)",
+    ["model"],
+)
+MODEL_RELOADS = Counter(
+    "detector_model_reloads_total", "New versions swapped in while running", ["model"]
+)
+VERSIONS_REFUSED = Counter(
+    "detector_model_versions_refused_total",
+    "Versions the alias pointed at whose files failed their checks (the one loaded last stays)",
+    ["model"],
+)
+REGISTRY_ERRORS = Counter(
+    "detector_registry_errors_total",
+    "Registry calls that failed (unreachable, or a download cut short): asked again later",
+)
 BATCH_SECONDS = Histogram(
     "detector_batch_seconds",
     "Time for one batch: judge, store, send the anomalies, mark as read",
@@ -86,9 +103,14 @@ _COUNTS = (
 )
 
 
-def thresholds(models: Models) -> None:
+def running(models: Models) -> None:
+    """The thresholds and versions of the models running."""
     for service, model in models.windows.services.items():
         WINDOW_THRESHOLD.labels(service=service).set(model.threshold)
+    for name, version in (("shop_windows", models.window_version),
+                          ("shop_traces", models.trace_version)):  # fmt: skip
+        if version is not None:
+            MODEL_VERSION.labels(model=name).set(version)
 
 
 def scores(scored: Iterable[WindowScore]) -> None:

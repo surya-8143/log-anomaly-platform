@@ -12,7 +12,9 @@ from pydantic import ValidationError
 from sqlalchemy import exc as sa_exc
 
 from detector import runner
+from detector.champion import RegistryError, VersionError
 from detector.config import SERVICE, Settings
+from detector.detect import WindowLengthChangedError
 from detector.models import ModelError
 from py_common.logs import configure_logging, get_logger
 
@@ -53,7 +55,7 @@ def main(argv: list[str] | None = None) -> int:
 def run(settings: Settings) -> int:
     try:
         runner.run(settings)
-    except ModelError as exc:
+    except (ModelError, RegistryError, VersionError) as exc:
         logger.critical("models not loaded", err=exc)
         return 1
     except (
@@ -61,6 +63,7 @@ def run(settings: Settings) -> int:
         KafkaException,
         runner.PublishError,
         runner.TopicError,
+        WindowLengthChangedError,  # a new champion with another window length
         OSError,
     ) as exc:
         # Crash-only: stop, and let Compose or Kubernetes start a fresh process. What was

@@ -70,6 +70,9 @@ services:
       - --workers=1 # one user; each worker costs ~250 MB
       - --artifacts-destination=/mlartifacts
       - --serve-artifacts
+      # The Host headers it answers (MLflow refuses others, against DNS rebinding): this
+      # machine, and the detector, which calls it mlflow:5000 on Compose's network.
+      - --allowed-hosts=localhost:5000,127.0.0.1:5000,mlflow:5000
     ports:
       - "127.0.0.1:5000:5000" # reachable from this machine only
     volumes:
@@ -523,14 +526,14 @@ services:
     environment:
       KAFKA_BROKERS: redpanda:9092
       DATABASE_URL: postgresql+psycopg://platform:${PLATFORM_DB_PASSWORD:-platform-local}@platform-db:5432/platform
-      TRACES_DIR: /models/shop_traces
-      WINDOWS_DIR: /models/shop_windows
+      # The versions MLflow's alias `champion` points at, asked again every 30 s and
+      # swapped in when it moves (ADR 0038). Their files are kept in a volume: a restart
+      # while MLflow is down loads the versions loaded last from there.
+      REGISTRY_URL: http://mlflow:5000
+      MODEL_CACHE_DIR: /var/lib/detector/models
       LOG_LEVEL: ${PIPELINE_LOG_LEVEL:-info}
-    # The model folders `task ml:train-shop` writes, read-only (task 5.4 (c) loads the
-    # registry's champion instead).
     volumes:
-      - ./ml/data/models/shop_traces:/models/shop_traces:ro
-      - ./ml/data/models/shop_windows:/models/shop_windows:ro
+      - detector-models:/var/lib/detector/models
     ports:
       - "127.0.0.1:8130:8130" # Prometheus metrics, this machine only
     depends_on:
@@ -538,6 +541,8 @@ services:
         condition: service_completed_successfully
       redpanda-init:
         condition: service_completed_successfully
+      mlflow:
+        condition: service_healthy
     healthcheck:
       test:
         - CMD
@@ -555,6 +560,7 @@ services:
     restart: unless-stopped
 
 volumes:
+  detector-models:
   mlflow-db:
   mlflow-artifacts:
   orders-db:
