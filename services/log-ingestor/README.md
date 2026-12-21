@@ -7,6 +7,8 @@ Reads the shop's log records from Redpanda's `logs.raw` (written by the OpenTele
 3. stores events, templates and the parser's state in Postgres (`platform-db`), in one transaction;
 4. passes the parsed event on to `logs.parsed`, then marks the batch as read.
 
+After each batch's lines, every partition of `logs.parsed` gets a progress marker: the time of the latest line read so far (header `kind: progress`, contract `contracts/logs.parsed.progress.schema.json`). A reader that reaches one has that partition's lines up to then, even a partition no service writes to ([ADR 0039](../../docs/adr/0039-progress-markers-in-logs-parsed.md)).
+
 A batch read twice (after a crash) is stored once; `logs.parsed` may get it twice, and its readers drop repeats by `event_id`. Design and reasons: [ADR 0026](../../docs/adr/0026-log-ingestor.md).
 
 Each `logs.parsed` message follows its contract, `contracts/logs.parsed.schema.json` ([ADR 0027](../../docs/adr/0027-message-contracts.md)). At start and then hourly, the ingestor drops the days of `log_events` older than `RETENTION_DAYS` (default 7, [ADR 0028](../../docs/adr/0028-log-retention.md)).

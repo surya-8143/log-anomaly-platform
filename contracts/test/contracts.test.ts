@@ -12,7 +12,7 @@ import { Ajv2020 } from "ajv/dist/2020.js";
 import addFormats from "ajv-formats";
 import { describe, expect, it } from "vitest";
 
-import type { Anomaly, ParsedLogEvent } from "../ts/index.ts";
+import type { Anomaly, IngestProgress, ParsedLogEvent } from "../ts/index.ts";
 
 const CONTRACTS = join(import.meta.dirname, "..");
 
@@ -48,7 +48,7 @@ function validator<T>(topic: string): (message: unknown) => message is T {
 }
 
 it("has contracts", () => {
-  expect(topics()).toEqual(["anomalies", "logs.parsed"]);
+  expect(topics()).toEqual(["anomalies", "logs.parsed", "logs.parsed.progress"]);
 });
 
 describe.each(topics())("%s", (topic) => {
@@ -134,5 +134,16 @@ describe("Anomaly", () => {
     expect(summary(message)).toMatch(
       /^2026-12-16T09:48:58.828000Z shop-storefront>shop-orders trace 003f2775, 5 keys \(shop_traces v1\)/,
     );
+  });
+});
+
+describe("IngestProgress", () => {
+  const isIngestProgress = validator<IngestProgress>("logs.parsed.progress");
+
+  it("narrows a progress marker to the type", () => {
+    const message = example("logs.parsed.progress", "after-a-batch");
+
+    if (!isIngestProgress(message)) throw new Error("after-a-batch should be valid");
+    expect(new Date(message.latest).toISOString()).toBe("2026-12-21T10:04:59.812Z");
   });
 });

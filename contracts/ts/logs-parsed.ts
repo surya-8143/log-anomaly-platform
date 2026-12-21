@@ -2,7 +2,7 @@
 // Do not edit: change the schema, then run `task contracts:generate`.
 
 /**
- * One message on the topic logs.parsed: one log line of a monitored service, with its template. Written by log-ingestor (ADR 0026); the Kafka key is the service name, so one service's lines stay in order. Delivered at least once: readers drop repeats by event_id. Readers ignore fields they do not know (ADR 0027).
+ * One message on the topic logs.parsed: one log line of a monitored service, with its template. Written by log-ingestor (ADR 0026); the Kafka key is the service name, so one service's lines stay in order. Delivered at least once: readers drop repeats by event_id. The topic also carries progress markers (logs.parsed.progress.schema.json, ADR 0039), told apart by the Kafka header kind=progress: a message with that header is not a log line. Readers ignore fields they do not know (ADR 0027).
  */
 export interface ParsedLogEvent {
   /**

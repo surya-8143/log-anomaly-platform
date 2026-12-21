@@ -11,7 +11,8 @@
   them; then the batch is marked as read. A crash anywhere repeats work, but loses no
   stored anomaly: those not marked as sent are sent at the next start. It loses the
   windows and traces still open: after a start, the first window is a warm-up (ADR 0035).
-- **A message that breaks the logs.parsed contract** is counted and skipped.
+- **A message that breaks the logs.parsed contract** is counted and skipped. Progress
+  markers (log-ingestor's, ADR 0039) are not lines: they are skipped too, for now.
 - **On any database or Kafka error it stops** (crash-only); Compose starts it again.
 - **The models** are the versions the registry's alias points at (champion.py, ADR
   0038). Every so often it asks again, and swaps in a version the alias has moved to,
@@ -49,6 +50,7 @@ from detector.lines import Line, from_event
 from detector.models import Models
 from detector.store import CHUNK, Store
 from detector.verdicts import anomaly_of, kafka_key, to_json
+from py_common import progress
 from py_common.contracts import Anomaly, ParsedLogEvent
 from py_common.logs import get_logger
 
@@ -260,6 +262,8 @@ def judge(detector: Detector, messages: Sequence[Message]) -> list[Finding]:
         source = str(message.partition())
         error = message.error()
         if error is None:
+            if progress.is_progress(message.headers()):
+                continue  # not a line (ADR 0039); the clock does not use them yet
             line = _line(message)
             if line is not None:
                 findings += detector.add(line, source)

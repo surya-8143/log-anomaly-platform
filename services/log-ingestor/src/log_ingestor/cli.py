@@ -71,7 +71,13 @@ def migrate(database_url: str) -> str:
 def run(settings: Settings) -> int:
     try:
         runner.run(settings)
-    except (sa_exc.SQLAlchemyError, KafkaException, runner.PublishError, OSError) as exc:
+    except (
+        sa_exc.SQLAlchemyError,
+        KafkaException,
+        runner.PublishError,
+        runner.TopicError,
+        OSError,
+    ) as exc:
         # Crash-only: stop, and let Compose or Kubernetes start a fresh process. What was
         # not marked as read is read again (runner.py).
         logger.critical("ingestor failed", err=exc)
