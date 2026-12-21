@@ -16,7 +16,10 @@ from testcontainers.core.wait_strategies import LogMessageWaitStrategy
 
 from deploy_testing import CREATE_TOPICS, ROOT, compose_image, ok
 
-SHOP = "log-anomaly-platform"  # the Compose project's name
+# The Compose project's name, as COMPOSE_PROJECT gives it to the Collector. Not the
+# everyday project's, which the test writes lines of too: they must be dropped.
+SHOP = "collector-test"
+EVERYDAY = "log-anomaly-platform"
 TRACE_ID = "0af7651916cd43dd8448eb211c80319c"
 SPAN_ID = "b7ad6b7169203331"
 STEPS = 20
@@ -50,6 +53,7 @@ def collector(
         DockerContainer(compose_image("otel-collector"))
         .with_network(network)
         .with_kwargs(user="0")  # as in Compose
+        .with_env("COMPOSE_PROJECT", SHOP)
         .with_volume_mapping(
             ROOT / "deploy" / "otel-collector" / "config.yaml", "/etc/otelcol-contrib/config.yaml"
         )
@@ -168,6 +172,11 @@ def sent(collector: Path, redpanda: DockerContainer) -> list[Record]:
         {"com.docker.compose.project": "another-project", "com.docker.compose.service": "api"},
         [line(level="info", msg="not ours")],
     )
+    write_docker_log(
+        collector,
+        {"com.docker.compose.project": EVERYDAY, "com.docker.compose.service": "shop-orders"},
+        [line(level="info", msg="another copy of the stack")],
+    )
     write_docker_log(collector, None, [("stdout", "a container without labels")])
 
     def written() -> list[Record]:
@@ -184,7 +193,8 @@ def sent(collector: Path, redpanda: DockerContainer) -> list[Record]:
 def test_only_the_shops_lines_are_sent(sent: list[Record]) -> None:
     assert sorted({record.service for record in sent}) == ["shop-orders", "shop-payments"]
     assert len(sent) == 2 + STEPS + 1
-    assert not any(record.body in ("not ours", "a container without labels") for record in sent)
+    others = ("not ours", "another copy of the stack", "a container without labels")
+    assert not any(record.body in others for record in sent)
 
 
 def test_a_json_line_becomes_a_record_with_its_fields_in_place(sent: list[Record]) -> None:

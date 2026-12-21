@@ -130,7 +130,14 @@ ignore_missing_imports = true
 # ---------------------------------------------------------------- pytest
 [tool.pytest.ini_options]
 # importlib mode lets two packages both have tests/test_config.py.
-addopts = ["--import-mode=importlib", "-ra", "--strict-markers", "--strict-config"]
+# -m "not e2e": the end-to-end test runs only when asked for (`task test:e2e`, ADR 0045);
+# a later -m on the command line wins.
+addopts = [
+    "--import-mode=importlib", "-ra", "--strict-markers", "--strict-config", "-m", "not e2e",
+]
+markers = [
+    "e2e: the whole stack in Compose, about 8 minutes (deploy/tests/test_e2e.py, ADR 0045)",
+]
 testpaths = ["libs", "services", "ml", "deploy"]
 # Test helper modules imported by name (importlib mode puts no test folder on the path).
 pythonpath = [
