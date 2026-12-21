@@ -7,6 +7,7 @@ The shapes of the platform's messages, one JSON Schema per Kafka topic: the sour
 | `logs.parsed` | [logs.parsed.schema.json](logs.parsed.schema.json)                   | `ParsedLogEvent`               | `ParsedLogEvent`            |
 | `logs.parsed` | [logs.parsed.progress.schema.json](logs.parsed.progress.schema.json) | `IngestProgress`               | `IngestProgress`            |
 | `anomalies`   | [anomalies.schema.json](anomalies.schema.json)                       | `Anomaly`                      | `Anomaly`                   |
+| `anomalies`   | [anomalies.progress.schema.json](anomalies.progress.schema.json)     | `DetectorProgress`             | `DetectorProgress`          |
 
 ## Read a message
 
@@ -34,7 +35,7 @@ const isParsedLogEvent = ajv.compile<ParsedLogEvent>(schema);
 
 Readers ignore fields they do not know: a writer may add one before every reader is updated.
 
-`logs.parsed` carries two kinds of message: log lines, and log-ingestor's progress markers (ADR 0039), which have the Kafka header `kind: progress`. A schema file is named after its topic; `logs.parsed.progress` is the markers' (not a topic of its own). In Python, `py_common.progress.is_progress(message.headers())` tells them apart.
+`logs.parsed` carries two kinds of message: log lines, and log-ingestor's progress markers (ADR 0039), which have the Kafka header `kind: progress`. `anomalies` does too: anomalies, and the detector's progress markers (ADR 0040). A schema file is named after its topic; `logs.parsed.progress` and `anomalies.progress` are the markers' (not topics of their own). In Python, `py_common.progress.is_progress(message.headers())` tells them apart.
 
 ## Change a contract
 

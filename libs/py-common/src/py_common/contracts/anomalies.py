@@ -22,7 +22,7 @@ class UnseenKey(BaseModel):
 
 class Anomaly(BaseModel):
     """
-    One message on the topic anomalies: something the detector judged unusual, either one service's minute (kind window, the window model, ADR 0033) or one request (kind trace, the trace model, ADR 0034). Written by the detector (ADR 0035, 0036); the Kafka key is the first of services. Delivered at least once: readers drop repeats by anomaly_id. Readers ignore fields they do not know (ADR 0027).
+    One message on the topic anomalies: something the detector judged unusual, either one service's minute (kind window, the window model, ADR 0033) or one request (kind trace, the trace model, ADR 0034). Written by the detector (ADR 0035, 0036); the Kafka key is the first of services. Delivered at least once: readers drop repeats by anomaly_id. The topic also carries the detector's progress markers (contracts/anomalies.progress.schema.json, ADR 0040), told apart by the Kafka header kind=progress; an anomaly has no kind header. Readers ignore fields they do not know (ADR 0027).
     """
 
     model_config = ConfigDict(
