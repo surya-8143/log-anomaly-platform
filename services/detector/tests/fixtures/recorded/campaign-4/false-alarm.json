@@ -1,0 +1,63 @@
+{
+  "about": "Recorded by `logad record-behaviour` from platform-db (ADR 0044); do not edit by hand.",
+  "name": "false-alarm",
+  "why": "the normal minute whose window alerted most: nothing should alert",
+  "campaign": 4,
+  "minute": "2026-12-21T18:44:00+00:00",
+  "fault": null,
+  "known_wrong": true,
+  "windows_version": 2,
+  "traces_version": null,
+  "verdicts": {
+    "windows": [
+      "shop-storefront"
+    ],
+    "traces": []
+  },
+  "columns": [
+    "time",
+    "service",
+    "severity",
+    "template",
+    "attributes",
+    "trace_id"
+  ],
+  "lines": [
+    ["2026-12-21T18:44:02.463000+00:00","shop-storefront","info","request completed",{"method":"GET","route":"/products/:productId","status_code":200,"duration_ms":0.73},"8128d0d6af04fb4f318d923fe2ac92f8"],
+    ["2026-12-21T18:44:02.544000+00:00","shop-orders","info","request completed",{"method":"GET","route":"/healthz","status_code":200,"duration_ms":0.61},"ec443968b317ae553b20f621678e67d7"],
+    ["2026-12-21T18:44:08.027000+00:00","shop-storefront","info","request completed",{"method":"GET","route":"/healthz","status_code":200,"duration_ms":0.38},"45539092f6b58c77bc27e81fdae9a120"],
+    ["2026-12-21T18:44:08.069000+00:00","shop-payments","info","request completed",{"method":"GET","route":"/healthz","status_code":200,"duration_ms":0.052},"4102196fd966a4bbb41cdeb11dff184e"],
+    ["2026-12-21T18:44:13.128000+00:00","shop-orders","info","request completed",{"method":"GET","route":"/healthz","status_code":200,"duration_ms":0.85},"eb0240418e88cb27b4f6bbd806d1ff95"],
+    ["2026-12-21T18:44:17.919000+00:00","shop-storefront","info","request completed",{"method":"GET","route":"/products","status_code":200,"duration_ms":0.41},"da2d308af0c4fd4ac217e5d1b2811300"],
+    ["2026-12-21T18:44:18.122000+00:00","shop-payments","info","request completed",{"method":"GET","route":"/healthz","status_code":200,"duration_ms":0.039},"c828ceda91de4b0682aca230fdd3bdd4"],
+    ["2026-12-21T18:44:18.206000+00:00","shop-storefront","info","request completed",{"method":"GET","route":"/healthz","status_code":200,"duration_ms":0.61},"916f68bf2513f6fe1a1cb55c593ac6cc"],
+    ["2026-12-21T18:44:20.028000+00:00","shop-storefront","info","request completed",{"method":"GET","route":"/products/:productId","status_code":200,"duration_ms":1.23},"59acd1337d8ccf348c1eaf505382c144"],
+    ["2026-12-21T18:44:23.722000+00:00","shop-orders","info","request completed",{"method":"GET","route":"/healthz","status_code":200,"duration_ms":1.35},"389043d0803398b214e98e8d4e25d971"],
+    ["2026-12-21T18:44:24.993000+00:00","shop-storefront","info","request completed",{"method":"GET","route":"/products/:productId","status_code":200,"duration_ms":0.57},"f0e8a05c1c9a7d01a1b4709b5838ffca"],
+    ["2026-12-21T18:44:27.366000+00:00","shop-storefront","info","cart created",{},"ed3a31a5ab9dba1b9f6c23b39ddee152"],
+    ["2026-12-21T18:44:27.367000+00:00","shop-storefront","info","request completed",{"method":"POST","route":"/cart","status_code":201,"duration_ms":0.74},"ed3a31a5ab9dba1b9f6c23b39ddee152"],
+    ["2026-12-21T18:44:28.143000+00:00","shop-payments","info","request completed",{"method":"GET","route":"/healthz","status_code":200,"duration_ms":0.069},"30d6badab8e39f3ae46c122261034197"],
+    ["2026-12-21T18:44:28.353000+00:00","shop-storefront","info","request completed",{"method":"GET","route":"/healthz","status_code":200,"duration_ms":0.57},"08697d267338ea5602e71cf377f39a0c"],
+    ["2026-12-21T18:44:28.599000+00:00","shop-storefront","info","item added to cart",{},"b4c2372c09f768a80a208b6e8dd00b1c"],
+    ["2026-12-21T18:44:28.600000+00:00","shop-storefront","info","request completed",{"method":"POST","route":"/cart/:cartId/items","status_code":200,"duration_ms":1},"b4c2372c09f768a80a208b6e8dd00b1c"],
+    ["2026-12-21T18:44:32.671000+00:00","shop-storefront","info","request completed",{"method":"GET","route":"/cart/:cartId","status_code":200,"duration_ms":0.75},"17136b164ddecf456430647d109cbc72"],
+    ["2026-12-21T18:44:34.134000+00:00","shop-orders","info","request completed",{"method":"GET","route":"/healthz","status_code":200,"duration_ms":0.77},"10f6f3cd7422780f3f6d0a21e786a592"],
+    ["2026-12-21T18:44:37.860000+00:00","shop-storefront","info","request completed",{"method":"GET","route":"/products","status_code":200,"duration_ms":0.64},"484b1e0b1c04eea4930f478e724673e1"],
+    ["2026-12-21T18:44:38.217000+00:00","shop-payments","info","request completed",{"method":"GET","route":"/healthz","status_code":200,"duration_ms":0.045},"88a14c7c8afd073b8c31615779eb8927"],
+    ["2026-12-21T18:44:38.592000+00:00","shop-storefront","info","request completed",{"method":"GET","route":"/healthz","status_code":200,"duration_ms":0.66},"379721724b7021c49974c1cb4fe22f3b"],
+    ["2026-12-21T18:44:42.414000+00:00","shop-storefront","info","request completed",{"method":"GET","route":"/products/:productId","status_code":200,"duration_ms":0.61},"97b53599425063e7d3cbf20c75287dc9"],
+    ["2026-12-21T18:44:44.565000+00:00","shop-orders","info","request completed",{"method":"GET","route":"/healthz","status_code":200,"duration_ms":0.61},"db0b226e2305b3400c6ab7e03c181036"],
+    ["2026-12-21T18:44:45.245000+00:00","shop-storefront","info","cart created",{},"fdbe61ebba6726ee0907669d90f09647"],
+    ["2026-12-21T18:44:45.246000+00:00","shop-storefront","info","request completed",{"method":"POST","route":"/cart","status_code":201,"duration_ms":0.88},"fdbe61ebba6726ee0907669d90f09647"],
+    ["2026-12-21T18:44:47.113000+00:00","shop-storefront","info","request completed",{"method":"POST","route":"/cart/:cartId/items","status_code":200,"duration_ms":0.89},"74e29d0b88ba8f677dab2d03179f23c5"],
+    ["2026-12-21T18:44:47.113000+00:00","shop-storefront","info","item added to cart",{},"74e29d0b88ba8f677dab2d03179f23c5"],
+    ["2026-12-21T18:44:48.288000+00:00","shop-payments","info","request completed",{"method":"GET","route":"/healthz","status_code":200,"duration_ms":0.041},"f9ad17965e0e7192b454fcce56e5b45e"],
+    ["2026-12-21T18:44:48.786000+00:00","shop-storefront","info","request completed",{"method":"GET","route":"/healthz","status_code":200,"duration_ms":0.67},"648fafde493f0e2ebb206f2db1c6d087"],
+    ["2026-12-21T18:44:51.740000+00:00","shop-storefront","info","request completed",{"method":"DELETE","route":"/cart/:cartId/items/:productId","status_code":200,"duration_ms":0.72},"9ba04366ba3ff33f05028849c38416f9"],
+    ["2026-12-21T18:44:51.740000+00:00","shop-storefront","info","item removed from cart",{},"9ba04366ba3ff33f05028849c38416f9"],
+    ["2026-12-21T18:44:55.017000+00:00","shop-orders","info","request completed",{"method":"GET","route":"/healthz","status_code":200,"duration_ms":0.74},"272b83bdb2df6ea65f34aa1a9021029d"],
+    ["2026-12-21T18:44:57.806000+00:00","shop-storefront","info","request completed",{"method":"GET","route":"/products","status_code":200,"duration_ms":0.62},"512cdbeeafa75a34ef51fe23cde2d51a"],
+    ["2026-12-21T18:44:58.300000+00:00","shop-payments","info","request completed",{"method":"GET","route":"/healthz","status_code":200,"duration_ms":0.049},"2da381b1d02f39a28c83a25f0434d74a"],
+    ["2026-12-21T18:44:58.949000+00:00","shop-storefront","info","request completed",{"method":"GET","route":"/healthz","status_code":200,"duration_ms":0.47},"eb259c950bac6f337505e52bf822090d"]
+  ]
+}

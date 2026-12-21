@@ -1,0 +1,114 @@
+{
+  "model": "pca",
+  "title": "PCA residual",
+  "window_s": 60,
+  "alert_rule": "score >= threshold",
+  "threshold_from": "the highest score of the held-out normal baseline minutes, plus 1e-6 of it (at least 1e-6)",
+  "features": "key=<key>: the window's lines with that key; unseen: its lines with any other key; lines, errors, warnings, requests, server_errors: its counts; duration_*_ms: its requests' durations, 0 if it has none",
+  "services": {
+    "shop-orders": {
+      "file": "shop-orders.onnx",
+      "sha256": "24152d5e1202b7f19aee5e37635b80b81fb360e69e0356d485f6a80bc0e80372",
+      "threshold": 2.0004674157832087,
+      "features": [
+        "key=shop-orders | info | order created",
+        "key=shop-orders | info | order paid",
+        "key=shop-orders | info | request completed | GET /healthz 200",
+        "key=shop-orders | info | request completed | POST /orders 201",
+        "key=shop-orders | info | request completed | POST /orders 402",
+        "key=shop-orders | warn | payment declined",
+        "unseen",
+        "lines",
+        "errors",
+        "warnings",
+        "requests",
+        "server_errors",
+        "duration_p50_ms",
+        "duration_p95_ms",
+        "duration_max_ms"
+      ]
+    },
+    "shop-payments": {
+      "file": "shop-payments.onnx",
+      "sha256": "683b45bd55dabc16fbfbbdb1a2242dc5b318f3d9b1d2e0ff8e21fe9badf5de9c",
+      "threshold": 2.029700248878332,
+      "features": [
+        "key=shop-payments | info | payment authorized",
+        "key=shop-payments | info | payment captured",
+        "key=shop-payments | info | request completed | GET /healthz 200",
+        "key=shop-payments | info | request completed | POST /payments/authorize 201",
+        "key=shop-payments | info | request completed | POST /payments/authorize 402",
+        "key=shop-payments | info | request completed | POST /payments/{payment_id}/capture 200",
+        "key=shop-payments | warn | payment declined",
+        "unseen",
+        "lines",
+        "errors",
+        "warnings",
+        "requests",
+        "server_errors",
+        "duration_p50_ms",
+        "duration_p95_ms",
+        "duration_max_ms"
+      ]
+    },
+    "shop-storefront": {
+      "file": "shop-storefront.onnx",
+      "sha256": "067f017c3491d016baaf8c6d5fe7c8bf6b10562771157a5b9e6e29222fd9d548",
+      "threshold": 4.379817508892519,
+      "features": [
+        "key=shop-storefront | info | cart created",
+        "key=shop-storefront | info | checkout started",
+        "key=shop-storefront | info | item added to cart",
+        "key=shop-storefront | info | item removed from cart",
+        "key=shop-storefront | info | order placed",
+        "key=shop-storefront | info | request completed | DELETE /cart/:cartId/items/:productId 200",
+        "key=shop-storefront | info | request completed | GET /cart/:cartId 200",
+        "key=shop-storefront | info | request completed | GET /cart/:cartId 404",
+        "key=shop-storefront | info | request completed | GET /healthz 200",
+        "key=shop-storefront | info | request completed | GET /products 200",
+        "key=shop-storefront | info | request completed | GET /products/:productId 200",
+        "key=shop-storefront | info | request completed | GET /products/:productId 404",
+        "key=shop-storefront | info | request completed | POST /cart 201",
+        "key=shop-storefront | info | request completed | POST /cart/:cartId/items 200",
+        "key=shop-storefront | info | request completed | POST /cart/:cartId/items 400",
+        "key=shop-storefront | info | request completed | POST /checkout 201",
+        "key=shop-storefront | info | request completed | POST /checkout 402",
+        "key=shop-storefront | info | request completed | POST /checkout 404",
+        "key=shop-storefront | warn | payment declined",
+        "unseen",
+        "lines",
+        "errors",
+        "warnings",
+        "requests",
+        "server_errors",
+        "duration_p50_ms",
+        "duration_p95_ms",
+        "duration_max_ms"
+      ]
+    }
+  },
+  "baseline": {
+    "since": "2026-12-16T14:35:00+00:00",
+    "until": "2026-12-17T14:25:00+00:00",
+    "held_out_from": "2026-12-17T08:31:00+00:00",
+    "windows_sha256": "267f929e6d8381c6baf38f27f51e5baaddae20e895989e760ac27844bda04482"
+  },
+  "parity": {
+    "shop-orders": {
+      "windows": 1441,
+      "max_rel_score_diff": 2.220446049250313e-16,
+      "alerts_differing": 0
+    },
+    "shop-payments": {
+      "windows": 1441,
+      "max_rel_score_diff": 2.220446049250313e-16,
+      "alerts_differing": 0
+    },
+    "shop-storefront": {
+      "windows": 1441,
+      "max_rel_score_diff": 4.305483592325299e-16,
+      "alerts_differing": 0
+    }
+  },
+  "git_commit": "b71cb23def39f8666f8505e07d673cdf8c65ac4e"
+}

@@ -264,6 +264,32 @@ def _build_parser() -> argparse.ArgumentParser:
         help="platform-db (default: PLATFORM_DATABASE_URL, else the local stack's)",
     )
 
+    record = commands.add_parser(
+        "record-behaviour",
+        help="record real minutes of a campaign, with the live detector's verdicts, for the"
+        " detector's model-behaviour tests (ADR 0044)",
+    )
+    record.add_argument(
+        "--campaign", type=int, help="its ID (default: the latest campaign that has ended)"
+    )
+    record.add_argument(
+        "--margin",
+        type=int,
+        default=120,
+        help="seconds after a fault was healed that its minutes are not normal (ADR 0043)",
+    )
+    record.add_argument(
+        "--out",
+        type=Path,
+        default=Path("../services/detector/tests/fixtures/recorded"),
+        help="where the campaign-<id>/ folder of cases goes",
+    )
+    record.add_argument(
+        "--database-url",
+        default=os.environ.get("PLATFORM_DATABASE_URL"),
+        help="platform-db (default: PLATFORM_DATABASE_URL, else the local stack's)",
+    )
+
     windows = commands.add_parser(
         "train-shop-windows",
         help="the shop's window model: PCA (deployed, ONNX) and Isolation Forest per service",
@@ -505,6 +531,38 @@ def _chaos_eval(args: argparse.Namespace) -> int:
     return 0
 
 
+def _record_behaviour(args: argparse.Namespace) -> int:
+    """Record a campaign's cases for the detector's model-behaviour tests (ADR 0044)."""
+    from logad.behaviour import record_campaign
+    from logad.chaos_eval import EvaluationError
+    from logad.shop import DEFAULT_DATABASE_URL, UnreachableError
+
+    if args.margin < 0:
+        print("--margin is a number of seconds, 0 or more")
+        return 1
+    try:
+        written = record_campaign(
+            args.database_url or DEFAULT_DATABASE_URL,
+            args.out,
+            campaign=args.campaign,
+            margin_s=args.margin,
+        )
+    except ModuleNotFoundError as error:
+        if error.name != "psycopg":
+            raise
+        print("logad record-behaviour needs psycopg: uv sync --all-packages --all-extras")
+        return 1
+    except (EvaluationError, UnreachableError) as error:
+        print(f"nothing recorded: {error}")
+        return 1
+    if not written:
+        print("nothing recorded: the detector scored no minute of that campaign")
+        return 1
+    names = ", ".join(p.stem for p in written)
+    print(f"wrote {len(written)} cases into {written[0].parent}: {names}")
+    return 0
+
+
 def _train_shop_windows(args: argparse.Namespace) -> int:
     """Train the shop's window model (task 5.3, ADR 0033)."""
     from logad.params import load_params
@@ -738,6 +796,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _export_shop(args)
     elif args.command == "chaos-eval":
         return _chaos_eval(args)
+    elif args.command == "record-behaviour":
+        return _record_behaviour(args)
     elif args.command == "train-shop-windows":
         return _train_shop_windows(args)
     elif args.command == "register-shop-windows":

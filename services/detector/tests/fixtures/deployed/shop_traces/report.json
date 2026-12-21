@@ -1,0 +1,268 @@
+{
+  "settings": {
+    "train_share": 0.75,
+    "logbert": {
+      "d_model": 64,
+      "heads": 4,
+      "layers": 2,
+      "ff_dim": 128,
+      "max_len": 32,
+      "epochs": 10,
+      "samples_per_epoch": 32768
+    }
+  },
+  "deployed": "lookup",
+  "pattern_rule": "a trace's keys, sorted (which lines it wrote and how many of each)",
+  "baseline": {
+    "since": "2026-12-16T14:35:00+00:00",
+    "until": "2026-12-17T14:25:00+00:00",
+    "held_out_from": "2026-12-17T08:31:00+00:00",
+    "folder": "data/processed/shop/baseline",
+    "traces_sha256": "9722e6a5835418250350dd77a308848247f2a67842a6abc44149d717ef05c4f1"
+  },
+  "traces": {
+    "train": 163409,
+    "calibrate": 52610,
+    "unusual": 1,
+    "skipped": 504
+  },
+  "patterns": 15,
+  "keys": 32,
+  "held_out_patterns": 15,
+  "held_out_new_orders": 1,
+  "models": {
+    "lookup": {
+      "held_out_alerts": 0
+    },
+    "logbert": {
+      "held_out_alerts": 0
+    }
+  },
+  "logbert": {
+    "threshold": 8.48659342210241,
+    "fit_seconds": 57.6,
+    "final_loss": 0.554528
+  },
+  "unusual": [
+    {
+      "start": "2026-12-17T10:42:31.383000+00:00",
+      "errors": 4,
+      "keys": [
+        "shop-storefront | info | checkout started",
+        "shop-orders | info | order created",
+        "shop-payments | info | payment authorized",
+        "shop-payments | info | request completed | POST /payments/authorize 201",
+        "shop-payments | info | request completed | POST /payments/{payment_id}/capture 200",
+        "shop-payments | info | payment captured",
+        "shop-orders | error | database error",
+        "shop-orders | error | request completed | POST /orders 504",
+        "shop-storefront | error | checkout failed",
+        "shop-storefront | error | request completed | POST /checkout 502"
+      ],
+      "lookup": true,
+      "logbert": true
+    }
+  ],
+  "probes": {
+    "dropped": {
+      "lookup": 1.0,
+      "logbert": 1.0
+    },
+    "twice": {
+      "lookup": 1.0,
+      "logbert": 1.0
+    },
+    "unseen": {
+      "lookup": 1.0,
+      "logbert": 1.0
+    },
+    "cut_short": {
+      "lookup": 1.0,
+      "logbert": 1.0
+    }
+  },
+  "dev": {
+    "folder": "data/processed/shop/chaos-checks",
+    "since": "2026-12-16T09:47:22.088000+00:00",
+    "until": "2026-12-16T10:48:38.939000+00:00",
+    "traces": 4527,
+    "quiet_traces": 912,
+    "faults": [
+      {
+        "id": 1,
+        "scenario": "payments_crash",
+        "status": "ended",
+        "traces": 101,
+        "lookup": 1,
+        "logbert": 1,
+        "new_lines": [
+          "shop-orders | info | request completed | GET /orders/{order_id} 400"
+        ]
+      },
+      {
+        "id": 2,
+        "scenario": "db_outage",
+        "status": "ended",
+        "traces": 282,
+        "lookup": 4,
+        "logbert": 4,
+        "new_lines": [
+          "shop-orders | error | database error",
+          "shop-orders | error | request completed | POST /orders 503",
+          "shop-orders | info | request completed | GET /orders/{order_id} 400"
+        ]
+      },
+      {
+        "id": 3,
+        "scenario": "slow_payments",
+        "status": "stopped",
+        "traces": 44,
+        "lookup": 1,
+        "logbert": 1,
+        "new_lines": [
+          "shop-orders | info | request completed | GET /orders/{order_id} 404"
+        ]
+      },
+      {
+        "id": 4,
+        "scenario": "db_outage",
+        "status": "aborted",
+        "traces": 145,
+        "lookup": 5,
+        "logbert": 5,
+        "new_lines": [
+          "shop-orders | error | database error",
+          "shop-orders | error | request completed | GET /orders/{order_id} 503",
+          "shop-orders | error | request completed | POST /orders 503"
+        ]
+      },
+      {
+        "id": 5,
+        "scenario": "memory_leak",
+        "status": "ended",
+        "traces": 799,
+        "lookup": 1,
+        "logbert": 1,
+        "new_lines": [
+          "shop-storefront | info | request completed | POST /cart/:cartId/items 404"
+        ]
+      },
+      {
+        "id": 6,
+        "scenario": "memory_leak",
+        "status": "ended",
+        "traces": 991,
+        "lookup": 1,
+        "logbert": 1,
+        "new_lines": [
+          "shop-storefront | info | request completed | DELETE /cart/:cartId/items/:productId 404"
+        ]
+      },
+      {
+        "id": 7,
+        "scenario": "db_latency",
+        "status": "ended",
+        "traces": 398,
+        "lookup": 28,
+        "logbert": 28,
+        "new_lines": [
+          "shop-orders | error | database error",
+          "shop-orders | error | request completed | POST /orders 504",
+          "shop-storefront | error | checkout failed"
+        ]
+      },
+      {
+        "id": 8,
+        "scenario": "payments_crash",
+        "status": "ended",
+        "traces": 154,
+        "lookup": 0,
+        "logbert": 0,
+        "new_lines": []
+      },
+      {
+        "id": 9,
+        "scenario": "payments_crash",
+        "status": "ended",
+        "traces": 140,
+        "lookup": 0,
+        "logbert": 0,
+        "new_lines": []
+      },
+      {
+        "id": 10,
+        "scenario": "db_outage",
+        "status": "ended",
+        "traces": 170,
+        "lookup": 10,
+        "logbert": 10,
+        "new_lines": [
+          "shop-orders | error | database error",
+          "shop-orders | error | request completed | POST /orders 503",
+          "shop-storefront | error | checkout failed"
+        ]
+      },
+      {
+        "id": 11,
+        "scenario": "memory_leak",
+        "status": "ended",
+        "traces": 251,
+        "lookup": 0,
+        "logbert": 0,
+        "new_lines": []
+      },
+      {
+        "id": 12,
+        "scenario": "slow_payments",
+        "status": "stopped",
+        "traces": 61,
+        "lookup": 5,
+        "logbert": 5,
+        "new_lines": [
+          "shop-orders | error | payment failed",
+          "shop-orders | error | request completed | POST /orders 504",
+          "shop-payments | info | request completed | POST /payments/authorize 499"
+        ]
+      },
+      {
+        "id": 13,
+        "scenario": "db_outage",
+        "status": "aborted",
+        "traces": 79,
+        "lookup": 5,
+        "logbert": 5,
+        "new_lines": [
+          "shop-orders | error | database error",
+          "shop-orders | error | request completed | POST /orders 503",
+          "shop-storefront | error | checkout failed"
+        ]
+      }
+    ],
+    "models": {
+      "lookup": {
+        "faults_caught": 10,
+        "faults": 13,
+        "alarms_outside_faults": [
+          {
+            "start": "2026-12-16T10:04:17.209000+00:00",
+            "keys": [
+              "shop-orders | info | request completed | GET /orders/{order_id} 404"
+            ]
+          }
+        ]
+      },
+      "logbert": {
+        "faults_caught": 10,
+        "faults": 13,
+        "alarms_outside_faults": [
+          {
+            "start": "2026-12-16T10:04:17.209000+00:00",
+            "keys": [
+              "shop-orders | info | request completed | GET /orders/{order_id} 404"
+            ]
+          }
+        ]
+      }
+    }
+  }
+}
