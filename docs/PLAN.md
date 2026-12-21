@@ -275,7 +275,7 @@ log-anomaly-platform/
   - (a) `logad chaos-eval` ([ADR 0043](adr/0043-chaos-evaluation.md)): a fault is caught when an incident took an anomaly whose lines' time meets the fault (from its injection to 2 min after it was healed); time-to-detect runs to that anomaly's arrival in an incident; false alarms are counted per hour of the minutes the detector scored outside faults.
   - (b) The campaign ([runbook](runbooks/chaos-eval.md)): 24 faults, so each of the 6 scenarios runs 4 times, over about 4 h, with everything in Compose. Campaign 4 ([results](results/chaos-eval.md)): 23 of 24 faults caught, median time-to-detect 35 s (p90 90 s), 1 false-alarm incident in 1.7 h of normal traffic; the one miss was an error spike during the quietest traffic (3 requests, all lucky). Every alert outside the faults is counted too: the storefront's window model alerted in 17 of 104 normal minutes, the other models in none.
 - [ ] 5.7 Tests:
-  - Unit tests for windowing and buffering.
+  - Unit tests for windowing and buffering. Most came with 5.4; `services/detector/tests/test_buffers.py` adds what the detector holds: after hours of traffic it keeps as much in memory as after one (`Detector.held()`), every line is counted once (in a scored window, the warm-up, late or a repeat), and the edges: a trace judged exactly 5 s after its last line, one across a minute boundary, a line too late for its minute that still joins its open trace.
   - Model-behavior tests: a known bad sequence is flagged, a known normal one isn't.
   - Integration: injecting a fault in the Compose test environment creates an incident row.
 - **Done when:** `task chaos -- db_outage` opens an incident and a Discord message arrives, and the eval report exists.
