@@ -151,5 +151,5 @@ jobs:
         run: docker compose --profile shop --profile pipeline --profile chaos build chaos-migrate
 
       - name: Build the detector's image
-        # Its services depend on the pipeline's, so both profiles.
-        run: docker compose --profile pipeline --profile detector build detector-migrate
+        # Its services depend on the pipeline's and MLflow's, so all three profiles.
+        run: docker compose --profile pipeline --profile ml --profile detector build detector-migrate

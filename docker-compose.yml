@@ -9,8 +9,9 @@
 #             platform-db and log-ingestor (ADR 0026). task up PROFILES=pipeline
 #   chaos     chaos-controller (ADR 0030): named faults in the shop, with their ground
 #             truth in platform-db. Needs the other two: task up PROFILES=shop,pipeline,chaos
-#   detector  the detector (ADR 0035-0037): the shop's lines against its models, anomalies
-#             to Kafka and platform-db. Needs the pipeline: task up PROFILES=shop,pipeline,detector
+#   detector  the detector (ADR 0035-0038): the shop's lines against MLflow's champion
+#             models, anomalies to Kafka and platform-db. Needs the pipeline and MLflow:
+#             task up PROFILES=shop,pipeline,ml,detector
 #
 # Settings come from .env (made from .env.example by `task setup`).
 name: log-anomaly-platform

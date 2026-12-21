@@ -236,7 +236,7 @@ tasks:
       - uv run chaos-controller stop-campaign {{.CLI_ARGS}}
 
   # ---------------------------------------------------------------- detector (Phase 5)
-  # The detector runs in Compose: task up PROFILES=shop,pipeline,detector (ADR 0037).
+  # The detector runs in Compose: task up PROFILES=shop,pipeline,ml,detector (ADR 0037, 0038).
   detector:run:
     desc: "Migrate platform-db, then run the detector on this machine with MLflow's champion models, metrics on http://127.0.0.1:8130/metrics (needs `task up PROFILES=pipeline,ml`; stop its container first: `docker compose stop detector`)"
     env:
