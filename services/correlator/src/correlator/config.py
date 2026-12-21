@@ -1,8 +1,10 @@
 """The correlator's settings: environment variables, with defaults for the laptop."""
 
+import re
 from typing import Annotated, Literal
+from urllib.parse import urlsplit
 
-from pydantic import AfterValidator, Field
+from pydantic import AfterValidator, Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import make_url
 from sqlalchemy.exc import ArgumentError
@@ -24,6 +26,29 @@ def _database_url(value: str) -> str:
     if url.drivername != "postgresql+psycopg":
         raise ValueError("must start with postgresql+psycopg:// (Postgres, psycopg 3 driver)")
     return value
+
+
+# Where Discord serves webhooks; plain http to this machine is for tests and fakes.
+DISCORD_HOSTS = frozenset({"discord.com", "discordapp.com", "ptb.discord.com",
+                           "canary.discord.com"})  # fmt: skip
+LOCAL_HOSTS = frozenset({"127.0.0.1", "localhost"})
+WEBHOOK_PATH = re.compile(r"/api(/v\d+)?/webhooks/\d+/[A-Za-z0-9_-]+/?")
+
+
+def _webhook_url(value: SecretStr | None) -> SecretStr | None:
+    """A Discord webhook URL, or None when unset or empty. The messages never quote the
+    value: it is a secret."""
+    if value is None or not value.get_secret_value().strip():
+        return None
+    url = value.get_secret_value().strip()
+    parts = urlsplit(url)
+    discord = parts.scheme == "https" and parts.hostname in DISCORD_HOSTS
+    local = parts.scheme == "http" and parts.hostname in LOCAL_HOSTS
+    if not (discord or local) or not WEBHOOK_PATH.fullmatch(parts.path):
+        raise ValueError(
+            "not a Discord webhook URL (https://discord.com/api/webhooks/<id>/<token>)"
+        )
+    return SecretStr(url)
 
 
 class Settings(BaseSettings):
@@ -48,6 +73,18 @@ class Settings(BaseSettings):
     # latest anomaly with no new one: 3 minutes, the plan's "3 normal windows" (ADR 0041).
     resolve_after_s: int = Field(default=180, ge=60, le=86_400)
     database_url: Annotated[str, AfterValidator(_database_url)] = DEFAULT_DATABASE_URL
+    # Discord (ADR 0042): the webhook incident events are posted to. The URL is the
+    # secret: anyone who has it can post to the channel. The user creates it and puts it
+    # in .env; unset or empty, notifications are off and incidents are only logged.
+    discord_webhook_url: Annotated[SecretStr | None, AfterValidator(_webhook_url)] = None
+    # At most one message per this many seconds, with up to 10 events in it (Discord
+    # takes 30 messages a minute per channel).
+    notify_every_s: float = Field(default=5.0, ge=1.0, le=3_600.0)
+    # Events older than this when they could be sent are dropped, not sent: after a long
+    # outage, or once a webhook is set, nobody wants an hour-old "opened".
+    notify_max_age_s: int = Field(default=3_600, ge=60, le=7 * 86_400)
+    # How long one request to Discord may take; the loop waits for it.
+    notify_timeout_s: float = Field(default=10.0, ge=1.0, le=60.0)
     # Prometheus metrics on http://HOST:METRICS_PORT/metrics.
     host: str = "0.0.0.0"  # noqa: S104 (in a container, every interface is the point)
     metrics_port: int = Field(default=8140, ge=0, le=65_535)

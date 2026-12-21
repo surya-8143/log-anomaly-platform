@@ -5,7 +5,8 @@
 - **incident_anomalies:** every anomaly the correlator took, and the incident it opened
   or joined. An anomaly ID found here is a repeat (the topic delivers at least once).
 - **incident_events:** what happened to each incident (opened, escalated, resolved), in
-  order: what the notifier sends on (task 5.5 c).
+  order. It is also the notifier's **outbox** (ADR 0042): an event is stored with no
+  `notified_at`, and marked once Discord has taken it (or once it is too old to send).
 
 A batch's changes are written in one transaction, before the batch is marked as read:
 after a crash, the open incident is loaded back from here and the batch is read again,
@@ -16,9 +17,9 @@ schema, with its own Alembic version table there.
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Callable, Collection, Iterator, Mapping
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from contextlib import contextmanager, suppress
-from datetime import UTC
+from datetime import UTC, datetime
 from typing import Any, cast
 
 from sqlalchemy import (
@@ -38,11 +39,13 @@ from sqlalchemy import (
     func,
     select,
     text,
+    update,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB, insert
 from sqlalchemy.exc import SQLAlchemyError
 
-from correlator.correlate import Changes, Event, Incident, Link, Severity
+from correlator.correlate import Changes, Event, EventKind, Incident, Link, Severity
+from correlator.discord import Notice, Outcome
 
 SCHEMA = "incidents"
 
@@ -128,8 +131,20 @@ incident_events = Table(
     Column("kind", String(16), nullable=False),
     Column("severity", String(8), nullable=False),  # the incident's, when it happened
     Column("at", DateTime(timezone=True), nullable=False),  # the correlator's clock
+    # When the notifier handled it; null: not yet (the outbox, ADR 0042).
+    Column("notified_at", DateTime(timezone=True)),
+    # How: sent, expired (too old to send) or rejected (Discord refused the message).
+    Column("notification", String(16)),
     CheckConstraint("kind IN ('opened', 'escalated', 'resolved')", name="kind"),
+    CheckConstraint("notification IN ('sent', 'expired', 'rejected')", name="notification"),
+    CheckConstraint("(notified_at IS NULL) = (notification IS NULL)", name="notified"),
     Index(None, "incident_id"),
+    # Only the few events not handled yet: finding them stays cheap however many there are.
+    Index(
+        "ix_incident_events_unsent",
+        "event_id",
+        postgresql_where=text("notified_at IS NULL"),
+    ),
 )
 
 # The number of the Postgres advisory lock that only the running correlator holds.
@@ -277,6 +292,48 @@ class Store:
                 connection.execute(insert(incident_anomalies).values(chunk))
             for chunk in _chunks([event_row(event) for event in changes.events]):
                 connection.execute(insert(incident_events).values(chunk))
+
+    def unsent(self, limit: int) -> list[Notice]:
+        """Events not handled by the notifier yet, oldest first, at most `limit`, each with
+        its incident as it is now."""
+        query = (
+            select(
+                incident_events.c.event_id,
+                incident_events.c.kind.label("event_kind"),
+                incident_events.c.severity.label("event_severity"),
+                incident_events.c.at.label("event_at"),
+                incidents,
+            )
+            .join_from(incident_events, incidents)
+            .where(incident_events.c.notified_at.is_(None))
+            .order_by(incident_events.c.event_id)
+            .limit(limit)
+        )
+        with self.engine.connect() as connection:
+            rows = [dict(row) for row in connection.execute(query).mappings()]
+        return [
+            Notice(
+                event_id=row["event_id"],
+                event=Event(
+                    incident_id=row["incident_id"],
+                    kind=cast(EventKind, row["event_kind"]),
+                    severity=cast(Severity, row["event_severity"]),
+                    at=row["event_at"].astimezone(UTC),
+                ),
+                incident=incident_from_row(row),
+            )
+            for row in rows
+        ]
+
+    def mark_notified(self, event_ids: Sequence[int], outcome: Outcome, at: datetime) -> None:
+        """Takes the events out of the outbox."""
+        with self.engine.begin() as connection:
+            connection.execute(
+                update(incident_events)
+                .where(incident_events.c.event_id.in_(event_ids))
+                .where(incident_events.c.notified_at.is_(None))
+                .values(notified_at=at, notification=outcome)
+            )
 
     def close(self) -> None:
         self.engine.dispose()

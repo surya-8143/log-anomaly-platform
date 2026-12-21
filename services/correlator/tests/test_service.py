@@ -1,12 +1,14 @@
 """The whole correlator (runner.serve) against a real Redpanda and Postgres: anomalies and
 progress markers on the topic become incidents in platform-db, the same ones the core
-makes of them; a restart carries on with the open incident and drops repeats; and it
-refuses a topic whose markers could pass the anomalies they cover."""
+makes of them; a restart carries on with the open incident and drops repeats; it refuses
+a topic whose markers could pass the anomalies they cover; and incident events reach a
+(fake) Discord webhook over HTTP, from the outbox, even across a restart."""
 
 from __future__ import annotations
 
 import threading
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
@@ -23,6 +25,8 @@ from correlator_testing import (
     PAYMENTS,
     SF,
     T0,
+    TOKEN,
+    FakeDiscord,
     RunningCorrelator,
     S,
     send,
@@ -59,11 +63,20 @@ class Surroundings:
     def send(self, *items: Anomaly | datetime) -> None:
         send(self.kafka.brokers, self.topic, *items)
 
-    def run_until_read(self) -> None:
+    def run_until_read(self, **changes: Any) -> None:
         """Runs the correlator until it has marked everything on the topic as read."""
-        with RunningCorrelator(self.settings()) as correlator:
-            wait_until(lambda: not correlator.running or not self.kafka.unread(GROUP, self.topic))
+        self.run_until(lambda: not self.kafka.unread(GROUP, self.topic), **changes)
+
+    def run_until(self, condition: Callable[[], bool], **changes: Any) -> None:
+        with RunningCorrelator(self.settings(**changes)) as correlator:
+            wait_until(lambda: not correlator.running or condition())
         assert correlator.error is None, correlator.error
+
+    def notifications(self) -> list[str | None]:
+        rows = self.database.rows(
+            "SELECT notification FROM incidents.incident_events ORDER BY event_id"
+        )
+        return [row["notification"] for row in rows]
 
     def incidents(self) -> list[dict[str, Any]]:
         return self.database.rows(
@@ -170,3 +183,65 @@ def test_it_refuses_a_topic_with_more_than_one_partition(surroundings: Surroundi
 
     with pytest.raises(TopicError, match="3 partitions, not 1"):
         serve(surroundings.settings(anomalies_topic=topic), threading.Event())
+
+
+def titles(discord: FakeDiscord) -> list[str]:
+    return [one["title"] for body in discord.messages() for one in body["embeds"]]
+
+
+def test_incident_events_reach_the_discord_webhook(surroundings: Surroundings) -> None:
+    first = window(ORDERS, minute=1, errors=2)
+    surroundings.send(first, window(PAYMENTS, minute=2, lines=0), T0 + 6 * MINUTE)
+
+    with FakeDiscord() as discord:
+        surroundings.run_until(
+            lambda: surroundings.notifications() == ["sent"] * 3,
+            discord_webhook_url=discord.url,
+            notify_every_s=1,
+        )
+
+    assert titles(discord) == [
+        "Incident opened: major", "Incident escalated: critical", "Incident resolved"
+    ]  # fmt: skip
+    posted = discord.posted[0]
+    assert posted.query == {"wait": ["true"]}
+    assert posted.body["allowed_mentions"] == {"parse": []}
+    footers = {one["footer"]["text"] for body in discord.messages() for one in body["embeds"]}
+    assert footers == {f"incident {first.anomaly_id}"}
+
+
+def test_events_left_in_the_outbox_are_sent_after_a_restart(
+    surroundings: Surroundings,
+) -> None:
+    surroundings.send(window(ORDERS, minute=1), T0 + 6 * MINUTE)
+    surroundings.run_until_read()  # no webhook set: incidents are only logged
+    assert surroundings.notifications() == [None, None]
+
+    with FakeDiscord() as discord:
+        surroundings.run_until(
+            lambda: surroundings.notifications() == ["sent", "sent"],
+            discord_webhook_url=discord.url,
+        )
+
+    assert titles(discord) == ["Incident opened: minor", "Incident resolved"]
+
+
+def test_a_refused_webhook_stops_the_notifier_not_the_correlator(
+    surroundings: Surroundings, caplog: pytest.LogCaptureFixture
+) -> None:
+    surroundings.send(window(ORDERS, minute=1), T0 + 6 * MINUTE)
+
+    with FakeDiscord() as discord:
+        wrong = discord.url.replace(TOKEN, "a-deleted-webhook")
+        surroundings.run_until(
+            lambda: (
+                len(discord.posted) == 1
+                and [row["status"] for row in surroundings.incidents()] == ["resolved"]
+            ),
+            discord_webhook_url=wrong,
+        )
+
+    assert surroundings.notifications() == [None, None]  # kept for a fixed URL
+    # The log records themselves: which stdout the JSON lines go to depends on the tests
+    # that configured logging before this one.
+    assert any("notifications stopped" in str(record.msg) for record in caplog.records)

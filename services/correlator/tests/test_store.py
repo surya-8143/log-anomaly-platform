@@ -11,7 +11,7 @@ from collections.abc import Iterator
 import pytest
 from sqlalchemy.exc import IntegrityError
 
-from correlator.correlate import Correlator
+from correlator.correlate import Correlator, Event
 from correlator.store import Store
 from correlator_testing import (
     DB_ERROR,
@@ -183,6 +183,49 @@ def test_a_batch_is_stored_whole_or_not_at_all(store: Store, database: Database)
     [row] = database.rows("SELECT services, severity FROM incidents.incidents")
     assert row == {"services": [ORDERS], "severity": "minor"}
     assert database.scalar("SELECT count(*) FROM incidents.incident_events") == 1
+
+
+def test_events_wait_in_the_outbox_with_their_incident_until_marked(
+    store: Store, database: Database
+) -> None:
+    first = window(ORDERS, minute=1)
+    core = correlator()
+    core.add(first)
+    core.add(window(PAYMENTS, minute=2, lines=0))
+    store.save(core.take())
+
+    notices = store.unsent(10)
+
+    assert [notice.event for notice in notices] == [
+        Event(first.anomaly_id, "opened", "minor", NOW),
+        Event(first.anomaly_id, "escalated", "critical", NOW),
+    ]
+    assert all(notice.incident == core.open for notice in notices)  # as it is now
+    assert store.unsent(1) == notices[:1]
+
+    store.mark_notified([notices[0].event_id], "sent", NOW + MINUTE)
+
+    assert store.unsent(10) == notices[1:]
+    assert database.rows(
+        "SELECT kind, notified_at, notification FROM incidents.incident_events ORDER BY event_id"
+    ) == [
+        {"kind": "opened", "notified_at": NOW + MINUTE, "notification": "sent"},
+        {"kind": "escalated", "notified_at": None, "notification": None},
+    ]
+
+
+def test_an_event_is_marked_once(store: Store, database: Database) -> None:
+    core = correlator()
+    core.add(window())
+    store.save(core.take())
+    [notice] = store.unsent(10)
+
+    store.mark_notified([notice.event_id], "expired", NOW)
+    store.mark_notified([notice.event_id], "sent", NOW + MINUTE)  # a late repeat
+
+    assert database.rows("SELECT notified_at, notification FROM incidents.incident_events") == [
+        {"notified_at": NOW, "notification": "expired"}
+    ]
 
 
 def test_known_says_which_anomalies_were_taken_before(store: Store) -> None:

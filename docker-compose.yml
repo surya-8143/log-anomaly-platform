@@ -579,13 +579,18 @@ services:
 
   # Reads the anomalies topic and groups the detector's anomalies into incidents in
   # platform-db: one open at a time, resolved once the detector has judged 3 quiet
-  # minutes (ADR 0041). One copy only: a second waits for the first's lock.
+  # minutes (ADR 0041); posts their events to Discord (ADR 0042). One copy only: a
+  # second waits for the first's lock.
   correlator:
     image: log-anomaly-platform/correlator:local
     profiles: [detector]
     environment:
       KAFKA_BROKERS: redpanda:9092
       DATABASE_URL: postgresql+psycopg://platform:${PLATFORM_DB_PASSWORD:-platform-local}@platform-db:5432/platform
+      # The Discord webhook incident events are posted to (ADR 0042), from .env, where the
+      # user puts it. Empty: incidents are only logged. After changing it:
+      # docker compose up -d correlator
+      DISCORD_WEBHOOK_URL: ${DISCORD_WEBHOOK_URL:-}
       LOG_LEVEL: ${PIPELINE_LOG_LEVEL:-info}
     ports:
       - "127.0.0.1:8140:8140" # Prometheus metrics, this machine only

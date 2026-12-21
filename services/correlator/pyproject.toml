@@ -7,6 +7,7 @@ requires-python = ">=3.12"
 dependencies = [
     "alembic>=1.20.1", # database migrations
     "confluent-kafka>=2.16.2", # Kafka client (librdkafka): reads the anomalies topic
+    "httpx>=0.29.0", # posts incident events to the Discord webhook
     "prometheus-client>=0.26.0",
     "psycopg[binary]>=3.3.10", # Postgres driver
     "py-common",

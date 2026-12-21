@@ -12,6 +12,8 @@
   then repeats, so nothing is counted twice.
 - **A message that breaks its contract** (an anomaly's or a progress marker's) is counted
   and skipped.
+- **Discord** (ADR 0042): with `DISCORD_WEBHOOK_URL` set, the notifier (notify.py) runs
+  as a chore after every poll and sends the stored events from the outbox.
 - **On any database or Kafka error it stops** (crash-only); Compose starts it again.
 """
 
@@ -34,6 +36,8 @@ from pydantic import ValidationError
 from correlator import metrics
 from correlator.config import SERVICE, Settings
 from correlator.correlate import Changes, Correlator
+from correlator.discord import Webhook
+from correlator.notify import Notifier
 from correlator.store import Store
 from py_common import progress
 from py_common.contracts import Anomaly, DetectorProgress
@@ -106,10 +110,16 @@ def serve(settings: Settings, stop: threading.Event) -> None:
         topic=settings.anomalies_topic,
         database=settings.database_for_logs,
         resolve_after_s=settings.resolve_after_s,
+        discord=settings.discord_webhook_url is not None,  # never the URL: it is the secret
         metrics_port=settings.metrics_port,
     )
     server, _ = start_http_server(settings.metrics_port, addr=settings.host)
     store = Store(settings.database_url)
+    webhook = None
+    if settings.discord_webhook_url is None:
+        logger.warning("discord notifications off: DISCORD_WEBHOOK_URL is not set")
+    else:
+        webhook = Webhook(settings.discord_webhook_url, timeout_s=settings.notify_timeout_s)
     try:
         with store.lock(on_wait=lambda: logger.warning("waiting for the correlator lock")):
             consumer = Consumer(_consumer_config(settings))
@@ -124,14 +134,28 @@ def serve(settings: Settings, stop: threading.Event) -> None:
                     "correlator started",
                     open_incident=None if correlator.open is None else correlator.open.incident_id,
                 )
-                chores = [Every(LAG_EVERY_S, partial(_update_lag, consumer))]
-                loop(settings, correlator, store, consumer, stop, chores)
+                chores: list[Callable[[], None]] = [
+                    Every(LAG_EVERY_S, partial(_update_lag, consumer))
+                ]
+                on_events: Callable[[], None] = lambda: None  # noqa: E731
+                if webhook is not None:
+                    notifier = Notifier(
+                        store,
+                        webhook,
+                        every=timedelta(seconds=settings.notify_every_s),
+                        max_age=timedelta(seconds=settings.notify_max_age_s),
+                    )
+                    chores.append(notifier)
+                    on_events = notifier.wake
+                loop(settings, correlator, store, consumer, stop, chores, on_events)
             finally:
                 consumer.close()
             logger.info("correlator stopped")
     finally:
         store.close()
         server.shutdown()
+        if webhook is not None:
+            webhook.close()
 
 
 def loop(
@@ -141,9 +165,11 @@ def loop(
     consumer: Reader,
     stop: threading.Event,
     chores: Sequence[Callable[[], None]] = (),
+    on_events: Callable[[], None] = lambda: None,
 ) -> None:
     """Batch after batch, until `stop` is set. After each poll, even one that brought
-    nothing, the metrics are brought up to date and the chores run."""
+    nothing, the metrics are brought up to date and the chores run. `on_events` is called
+    once a batch's new events are stored (the notifier wakes up)."""
     while not stop.is_set():
         messages = consumer.consume(settings.batch_messages, settings.batch_wait_ms / 1_000)
         if messages:
@@ -154,6 +180,8 @@ def loop(
                 store.save(changes)
                 metrics.changed(changes)
                 _log(changes)
+                if changes.events:
+                    on_events()
             # Kafka's error events alone leave nothing to mark as read.
             if any(message.error() is None for message in messages):
                 consumer.commit(asynchronous=False)

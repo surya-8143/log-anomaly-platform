@@ -42,6 +42,22 @@ CONSUMER_LAG = Gauge(
     "Messages in the anomalies topic (anomalies and progress markers) not marked as read yet",
     ["partition"],
 )
+NOTIFICATIONS = Counter(
+    "correlator_notifications_total",
+    "Incident events the Discord notifier handled: sent, expired (too old to send),"
+    " rejected (Discord refused their message)",
+    ["outcome"],
+)
+DISCORD_REQUESTS = Counter(
+    "correlator_discord_requests_total",
+    "Requests to the Discord webhook: sent, rate_limited (429), refused (401, 403, 404),"
+    " rejected (other 4xx), failed (not reached, or 5xx)",
+    ["result"],
+)
+NOTIFIER_STOPPED = Gauge(
+    "correlator_notifier_stopped",
+    "1 once Discord refused the webhook (deleted, or a wrong URL): nothing more is sent",
+)
 BATCH_SECONDS = Histogram(
     "correlator_batch_seconds",
     "Time for one batch: correlate, store, mark as read",
@@ -52,6 +68,8 @@ for _event in EVENT_KINDS:  # every series from the start, at 0
     EVENTS.labels(kind=_event)
 for _anomaly in ("window", "trace"):
     ANOMALIES.labels(kind=_anomaly)
+for _outcome in ("sent", "expired", "rejected"):
+    NOTIFICATIONS.labels(outcome=_outcome)
 
 
 def changed(changes: Changes) -> None:
