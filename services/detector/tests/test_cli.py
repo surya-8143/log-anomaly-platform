@@ -41,6 +41,9 @@ def a_closed_port() -> int:
         ("LOG_LEVEL", "verbose", "LOG_LEVEL: Input should be"),
         ("START_FROM", "middle", "START_FROM: Input should be 'latest' or 'earliest'"),
         ("BATCH_MESSAGES", "0", "BATCH_MESSAGES: Input should be greater than or equal to 1"),
+        ("MODELS_FROM", "mlflow", "MODELS_FROM: Input should be 'registry' or 'folders'"),
+        ("MODEL_CHECK_S", "0.5", "MODEL_CHECK_S: Input should be greater than or equal to 1"),
+        ("REGISTRY_URL", "", "REGISTRY_URL: String should have at least 1 character"),
     ],
 )
 def test_invalid_settings_stop_with_exit_code_2(
@@ -92,10 +95,20 @@ def test_a_command_is_required(capsys: pytest.CaptureFixture[str]) -> None:
 
 
 def test_run_without_its_models_stops_with_exit_code_1(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    database: Database,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
-    monkeypatch.setenv("TRACES_DIR", str(tmp_path / "shop_traces"))
-    monkeypatch.setenv("WINDOWS_DIR", str(tmp_path / "shop_windows"))
+    for name, value in {
+        "DATABASE_URL": database.url,  # the models are loaded under the detector lock
+        "MODELS_FROM": "folders",
+        "TRACES_DIR": str(tmp_path / "shop_traces"),
+        "WINDOWS_DIR": str(tmp_path / "shop_windows"),
+        "HOST": "127.0.0.1",
+        "METRICS_PORT": "0",
+    }.items():
+        monkeypatch.setenv(name, value)
 
     assert main(["run"]) == 1
 
@@ -104,12 +117,36 @@ def test_run_without_its_models_stops_with_exit_code_1(
     assert line["err"]["message"].endswith("traces.json: missing")
 
 
+def test_a_first_run_without_the_registry_stops_with_exit_code_1(
+    database: Database,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Nothing in the cache to fall back on (champion.py)."""
+    for name, value in {
+        "DATABASE_URL": database.url,
+        "REGISTRY_URL": f"http://127.0.0.1:{a_closed_port()}",
+        "MODEL_CACHE_DIR": str(tmp_path / "models"),
+        "HOST": "127.0.0.1",
+        "METRICS_PORT": "0",
+    }.items():
+        monkeypatch.setenv(name, value)
+
+    assert main(["run"]) == 1
+
+    *_, line = logged(capsys)
+    assert (line["level"], line["msg"]) == ("fatal", "models not loaded")
+    assert "ConnectError" in line["err"]["message"]
+
+
 def test_run_without_a_database_stops_with_exit_code_1(
     trained: Trained, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     url = f"postgresql+psycopg://platform:secret@127.0.0.1:{a_closed_port()}/platform"
     for name, value in {
         "DATABASE_URL": url,
+        "MODELS_FROM": "folders",
         "TRACES_DIR": str(trained.traces),
         "WINDOWS_DIR": str(trained.windows),
         "HOST": "127.0.0.1",

@@ -19,6 +19,7 @@ from collections import Counter
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -42,11 +43,14 @@ from detector_testing import (
     Trained,
     event_json,
     lines_of,
+    retuned,
     shop_rows,
     trace_anomaly,
     window_score,
 )
 from ingestor_testing import Database, Kafka, Sent, wait_until
+from logad import shop_traces as st
+from logad import shop_windows as sw
 from py_common.contracts import Anomaly
 
 GROUP = "detector"
@@ -69,6 +73,7 @@ class Surroundings:
             "anomalies_topic": self.anomalies,
             "group_id": GROUP,
             "start_from": "earliest",
+            "models_from": "folders",  # the registry: test_a_new_champion_...
             "traces_dir": self.trained.traces,
             "windows_dir": self.trained.windows,
             "database_url": self.database.url,
@@ -84,6 +89,17 @@ class Surroundings:
         for one in lines:
             producer.produce(self.parsed, value=event_json(one), key=one.service.encode())
         assert producer.flush(30) == 0
+
+    def stream(self, lines: Sequence[Line]) -> None:
+        """As log-ingestor sends them while the detector runs: a few seconds of lines at
+        a time. (Minutes of lines at once, after every partition was read to its end, let
+        the partition read first run the clock ahead of the others: a known limit.)"""
+        bursts: dict[int, list[Line]] = {}
+        for one in lines:
+            bursts.setdefault(int(one.time.timestamp()) // 3, []).append(one)
+        for burst in bursts.values():
+            self.send(burst)
+            time.sleep(0.02)
 
     def run_until(self, done: Callable[[], bool]) -> None:
         """Runs the detector until `done`, every line is marked as read and every anomaly
@@ -192,9 +208,6 @@ def test_lines_that_come_while_it_runs_give_the_same_verdicts(
     # read to their end again and again, and a caught-up one gets new lines.
     lines = lines_of(shop_rows(T0, 7, seed=5, broken=[3], silent_payments=[4]))
     expected = core(surroundings.trained, lines)
-    bursts: dict[int, list[Line]] = {}
-    for one in lines:
-        bursts.setdefault(int((one.time - T0).total_seconds()) // 3, []).append(one)
     metrics.WATERMARK.set(0)
     caught_up: Counter[str] = Counter()
     original = Detector.caught_up
@@ -209,9 +222,7 @@ def test_lines_that_come_while_it_runs_give_the_same_verdicts(
     end = expected.watermark.timestamp()
 
     with RunningDetector(surroundings.settings()) as detector:
-        for burst in bursts.values():
-            surroundings.send(burst)
-            time.sleep(0.02)
+        surroundings.stream(lines)
         wait_until(
             lambda: (
                 not detector.running
@@ -276,3 +287,63 @@ def test_it_stops_at_once_if_a_topic_is_missing(surroundings: Surroundings, topi
 
     with pytest.raises(TopicError, match=r"topic no\.such\.topic"):
         serve(settings, threading.Event())
+
+
+def test_a_new_champion_is_swapped_in_while_it_runs(
+    surroundings: Surroundings, mlflow_server: str, tmp_path: Path
+) -> None:
+    """logad registers a window model with doubled thresholds in a real MLflow while the
+    detector runs: the minutes judged after its next check carry version 2 and its
+    thresholds, the earlier ones version 1, and the scores stay the core's."""
+    trained = surroundings.trained
+    st.register(trained.traces, uri=mlflow_server)
+    sw.register(trained.windows, uri=mlflow_server)
+    settings = surroundings.settings(
+        models_from="registry",
+        registry_url=mlflow_server,
+        model_cache_dir=tmp_path / "models",
+        model_check_s=1.0,
+    )
+    lines = lines_of(shop_rows(T0, 10, seed=6))
+    cut = T0 + 5 * MINUTE  # minute 4 stays open until lines after the cut come
+    before, after = [x for x in lines if x.time < cut], [x for x in lines if x.time >= cut]
+    expected = core(trained, lines)
+    assert expected.watermark is not None
+    end = expected.watermark.timestamp()
+    metrics.WATERMARK.set(0)
+    metrics.MODEL_VERSION.labels(model="shop_windows").set(0)
+
+    def windows_version() -> float | None:
+        return REGISTRY.get_sample_value("detector_model_version", {"model": "shop_windows"})
+
+    def late() -> float:
+        return REGISTRY.get_sample_value("detector_late_lines_total", {"what": "window"}) or 0.0
+
+    late_before = late()
+
+    surroundings.send(before)  # there before it starts: every partition has lines
+    with RunningDetector(settings) as detector:
+        wait_until(lambda: not detector.running or len(surroundings.scores()) > 0)
+        assert windows_version() == 1
+        sw.register(retuned(trained.windows, tmp_path / "v2", factor=2.0), uri=mlflow_server)
+        wait_until(lambda: not detector.running or windows_version() == 2)
+        surroundings.stream(after)
+        wait_until(
+            lambda: (
+                not detector.running
+                or REGISTRY.get_sample_value("detector_watermark_timestamp_seconds") == end
+            )
+        )
+    assert detector.error is None
+    assert late() == late_before  # every line counted in its window
+
+    rows = surroundings.scores()
+    starts = {v: {r["start_at"] for r in rows if r["model_version"] == v} for v in (1, 2)}
+    assert {r["model_version"] for r in rows} == {1, 2}
+    assert max(starts[1]) < min(starts[2])  # swapped once, between minutes
+    assert {(r["start_at"], r["service"], r["score"]) for r in rows} == {
+        (x.start, x.service, x.score) for x in expected.scores
+    }
+    first = Models.load(trained.traces, trained.windows).windows.services
+    for row in rows:
+        assert row["threshold"] == first[row["service"]].threshold * row["model_version"]

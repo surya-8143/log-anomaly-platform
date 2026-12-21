@@ -236,13 +236,15 @@ tasks:
       - uv run chaos-controller stop-campaign {{.CLI_ARGS}}
 
   # ---------------------------------------------------------------- detector (Phase 5)
-  # The detector runs in Compose: task up PROFILES=shop,pipeline,detector (ADR 0037).
+  # The detector runs in Compose: task up PROFILES=shop,pipeline,ml,detector (ADR 0037, 0038).
   detector:run:
-    desc: "Migrate platform-db, then run the detector on this machine, metrics on http://127.0.0.1:8130/metrics (needs `task up PROFILES=pipeline`; stop its container first: `docker compose stop detector`)"
+    desc: "Migrate platform-db, then run the detector on this machine with MLflow's champion models, metrics on http://127.0.0.1:8130/metrics (needs `task up PROFILES=pipeline,ml`; stop its container first: `docker compose stop detector`)"
     env:
       HOST: 127.0.0.1
     cmds:
-      # platform-db on 127.0.0.1:5434; Redpanda on 127.0.0.1:19092 (the default).
+      # platform-db on 127.0.0.1:5434; Redpanda on 127.0.0.1:19092 and MLflow on
+      # http://127.0.0.1:5000 (the defaults). The models' cache: .cache/detector-models.
+      # MODELS_FROM=folders runs the folders of `task ml:train-shop` instead.
       - >-
         export DATABASE_URL="postgresql+psycopg://platform:${PLATFORM_DB_PASSWORD:-platform-local}@127.0.0.1:5434/platform"
         && uv run detector migrate

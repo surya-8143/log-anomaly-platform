@@ -97,6 +97,11 @@ jobs:
           uv sync --all-packages --all-extras --locked
           npm ci
 
+      # The detector's registry tests run the stack's own MLflow image (ADR 0038), which
+      # Compose builds rather than pulls.
+      - name: Build the MLflow image
+        run: docker compose --profile ml build mlflow
+
       # Uses the committed fixtures only: no dataset download, no network.
       - name: Test
         run: task test
@@ -146,5 +151,5 @@ jobs:
         run: docker compose --profile shop --profile pipeline --profile chaos build chaos-migrate
 
       - name: Build the detector's image
-        # Its services depend on the pipeline's, so both profiles.
-        run: docker compose --profile pipeline --profile detector build detector-migrate
+        # Its services depend on the pipeline's and MLflow's, so all three profiles.
+        run: docker compose --profile pipeline --profile ml --profile detector build detector-migrate

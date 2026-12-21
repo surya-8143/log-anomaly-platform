@@ -6,28 +6,40 @@ declines, health checks), as rows with the columns ``logad export`` reads from
 platform-db. `train` turns a baseline of them into real model folders with ``logad``'s
 own training code, and the parity tests give the same rows to ``logad`` and to the
 detector. `event_json` turns a line into a logs.parsed message, and `RunningDetector`
-runs the whole service (runner.serve) on them.
+runs the whole service (runner.serve) on them. `FakeMlflow` answers the registry calls
+of champion.py.
 """
 
 from __future__ import annotations
 
 import json
+import shutil
 import threading
-from collections.abc import Mapping, Sequence
+import uuid
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import TracebackType
 from typing import Any, Self, cast
 
+import httpx
 import numpy as np
 import onnxruntime as ort
 import polars as pl
 
+from detector.champion import ARTIFACTS, CHAMPION, MANIFESTS, Registry
 from detector.config import Settings
 from detector.detect import TraceAnomaly, WindowScore
 from detector.lines import Line, line_from
-from detector.models import Models, ServiceModel, TraceModel, WindowModel
+from detector.models import (
+    WINDOW_MANIFEST,
+    Models,
+    ServiceModel,
+    TraceModel,
+    WindowModel,
+    sha256,
+)
 from detector.runner import serve
 from detector.windows import expected_features
 from logad import shop_traces as st
@@ -566,3 +578,119 @@ def train(root: Path) -> Trained:
     settings = st.TraceSettings(logbert=TINY_LOGBERT)
     st.train_shop_traces(baseline, traces, reports / "traces.json", settings)
     return Trained(baseline, windows, traces)
+
+
+# ---------------------------------------------------------------- the registry
+
+
+def retuned(windows: Path, dest: Path, factor: float = 2.0) -> Path:
+    """A copy of a window model folder with every threshold times `factor`: a new
+    windows.json, so a new version when registered."""
+    shutil.copytree(windows, dest)
+    path = dest / WINDOW_MANIFEST
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+    for entry in manifest["services"].values():
+        entry["threshold"] *= factor
+    path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+    return dest
+
+
+ALIAS_OF = "/api/2.0/mlflow/registered-models/alias"
+FILES_OF = "/api/2.0/mlflow/artifacts/list"
+FILE = "/api/2.0/mlflow-artifacts/artifacts/"
+
+
+@dataclass(frozen=True)
+class FakeVersion:
+    folder: Path  # its files
+    run_id: str
+    source: str
+    tags: Mapping[str, str]
+
+
+class FakeMlflow:
+    """MLflow's tracking server as far as champion.py asks it, answering as MLflow 3.18
+    does: the version an alias points at, a run's files, and a file."""
+
+    URL = "http://mlflow.test"
+
+    def __init__(self) -> None:
+        self.versions: dict[str, list[FakeVersion]] = {}
+        self.aliases: dict[tuple[str, str], int] = {}  # (model, alias): version
+        self.asked: list[str] = []  # the paths asked for, in order
+        self.down = False  # every call: connection refused
+        self.broken: set[str] = set()  # file names answered with HTTP 500
+        self.listing: Callable[[dict[str, Any]], dict[str, Any]] = lambda answer: answer
+
+    def register(
+        self,
+        name: str,
+        folder: Path,
+        *,
+        alias: str = CHAMPION,
+        tags: Mapping[str, str] | None = None,
+        source: str | None = None,
+    ) -> int:
+        """A new version of `folder`'s files, tagged as logad tags it unless `tags`
+        are given; `alias` points at it."""
+        run_id = uuid.uuid4().hex
+        if tags is None:
+            tags = {"sha256": sha256(folder / MANIFESTS[name])}
+        version = FakeVersion(folder, run_id, source or f"runs:/{run_id}/model", tags)
+        self.versions.setdefault(name, []).append(version)
+        number = len(self.versions[name])
+        self.aliases[name, alias] = number
+        return number
+
+    def registry(self) -> Registry:
+        return Registry(self.URL, transport=httpx.MockTransport(self._answer))
+
+    def downloads(self) -> int:
+        return sum(path.startswith(FILE) for path in self.asked)
+
+    def _answer(self, request: httpx.Request) -> httpx.Response:
+        path, params = request.url.path, request.url.params
+        self.asked.append(path)
+        if self.down:
+            raise httpx.ConnectError("connection refused", request=request)
+        if path == ALIAS_OF:
+            number = self.aliases.get((params["name"], params["alias"]))
+            if number is None:
+                return httpx.Response(404, json={"error_code": "RESOURCE_DOES_NOT_EXIST"})
+            version = self.versions[params["name"]][number - 1]
+            tags = [{"key": key, "value": value} for key, value in version.tags.items()]
+            found = {
+                "name": params["name"],
+                "version": str(number),
+                "source": version.source,
+                "run_id": version.run_id,
+                "status": "READY",
+                "tags": tags,
+                "aliases": [params["alias"]],
+            }
+            return httpx.Response(200, json={"model_version": found})
+        if path == FILES_OF:
+            version = self._run(params["run_id"])
+            files = [
+                {
+                    "path": f"{params['path']}/{f.name}",
+                    "is_dir": False,
+                    "file_size": f.stat().st_size,
+                }
+                for f in sorted(version.folder.iterdir())
+            ]
+            answer = {"root_uri": f"{ARTIFACTS}1/{version.run_id}/artifacts", "files": files}
+            return httpx.Response(200, json=self.listing(answer))
+        if path.startswith(FILE):  # 1/<run_id>/artifacts/model/<name>
+            _, run_id, _, *rest = path.removeprefix(FILE).split("/")
+            file = self._run(run_id).folder / rest[-1]
+            if file.name in self.broken:
+                return httpx.Response(500, text="Internal Server Error")
+            if not file.is_file():
+                return httpx.Response(404)
+            return httpx.Response(200, content=file.read_bytes())
+        return httpx.Response(404)
+
+    def _run(self, run_id: str) -> FakeVersion:
+        [version] = [v for vs in self.versions.values() for v in vs if v.run_id == run_id]
+        return version

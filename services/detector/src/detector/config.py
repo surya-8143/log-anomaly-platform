@@ -45,7 +45,18 @@ class Settings(BaseSettings):
     # batch_wait_ms. Its verdicts are stored and sent before it is marked as read.
     batch_messages: int = Field(default=1_000, ge=1, le=100_000)
     batch_wait_ms: int = Field(default=500, ge=1, le=60_000)
-    # The model folders (task ml:train-shop writes them; Compose mounts them read-only).
+    # Where the models come from (ADR 0038): the versions an alias points at in MLflow's
+    # registry, swapped in while running when it moves; or two folders (tests, replays).
+    models_from: Literal["registry", "folders"] = "registry"
+    # MLflow's tracking server: on this machine, or http://mlflow:5000 in Compose.
+    registry_url: str = Field(default="http://127.0.0.1:5000", min_length=1)
+    model_alias: str = Field(default="champion", min_length=1)
+    # The registered versions are downloaded here; the last ones loaded are loaded from
+    # here again when the registry cannot be reached at start.
+    model_cache_dir: Path = Path(".cache/detector-models")
+    # How often the registry is asked whether the alias has moved.
+    model_check_s: float = Field(default=30.0, ge=1.0, le=3_600.0)
+    # The folders, with MODELS_FROM=folders (task ml:train-shop writes them).
     traces_dir: Path = Path("ml/data/models/shop_traces")
     windows_dir: Path = Path("ml/data/models/shop_windows")
     database_url: Annotated[str, AfterValidator(_database_url)] = DEFAULT_DATABASE_URL

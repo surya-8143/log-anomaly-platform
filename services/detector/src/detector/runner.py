@@ -13,6 +13,9 @@
   windows and traces still open: after a start, the first window is a warm-up (ADR 0035).
 - **A message that breaks the logs.parsed contract** is counted and skipped.
 - **On any database or Kafka error it stops** (crash-only); Compose starts it again.
+- **The models** are the versions the registry's alias points at (champion.py, ADR
+  0038). Every so often it asks again, and swaps in a version the alias has moved to,
+  between two batches.
 """
 
 from __future__ import annotations
@@ -39,6 +42,7 @@ from prometheus_client import start_http_server
 from pydantic import ValidationError
 
 from detector import metrics
+from detector.champion import TRACES, WINDOWS, Champions, Registry
 from detector.config import SERVICE, Settings
 from detector.detect import Detector, Finding, WindowScore
 from detector.lines import Line, from_event
@@ -143,15 +147,24 @@ def serve(settings: Settings, stop: threading.Event) -> None:
         topic=settings.parsed_topic,
         anomalies_topic=settings.anomalies_topic,
         database=settings.database_for_logs,
-        traces=str(settings.traces_dir),
-        windows=str(settings.windows_dir),
+        models_from=settings.models_from,
+        registry=settings.registry_url if settings.models_from == "registry" else None,
+        alias=settings.model_alias if settings.models_from == "registry" else None,
         metrics_port=settings.metrics_port,
     )
-    models = Models.load(settings.traces_dir, settings.windows_dir)
+    champions = None
+    if settings.models_from == "registry":
+        registry = Registry(settings.registry_url)
+        champions = Champions(registry, settings.model_cache_dir, settings.model_alias)
     server, _ = start_http_server(settings.metrics_port, addr=settings.host)
     store = Store(settings.database_url)
     try:
         with store.lock(on_wait=lambda: logger.warning("waiting for the detector lock")):
+            # Under the lock: a second detector waiting for it leaves the cache alone.
+            if champions is None:
+                models = Models.load(settings.traces_dir, settings.windows_dir)
+            else:
+                models = champions.load()
             consumer = Consumer(_consumer_config(settings))
             producer = Producer(_producer_config(settings))
             try:
@@ -159,16 +172,21 @@ def serve(settings: Settings, stop: threading.Event) -> None:
                 _partitions(consumer, settings.anomalies_topic)
                 consumer.assign([TopicPartition(settings.parsed_topic, p) for p in partitions])
                 detector = Detector(models, sources=[str(p) for p in partitions])
-                metrics.thresholds(models)
+                metrics.running(models)
                 resent = publish(store, producer, settings.anomalies_topic)  # a crash's
                 logger.info(
                     "detector started",
                     partitions=len(partitions),
                     services=sorted(models.windows.services),
                     patterns=len(models.traces.patterns),
+                    windows_version=models.window_version,
+                    traces_version=models.trace_version,
                     resent=resent,
                 )
                 chores = [Every(LAG_EVERY_S, partial(_update_lag, consumer))]
+                if champions is not None:
+                    check = partial(reload, champions, detector)
+                    chores.append(Every(settings.model_check_s, check))
                 loop(settings, detector, store, consumer, producer, stop, chores)
             finally:
                 consumer.close()
@@ -177,6 +195,27 @@ def serve(settings: Settings, stop: threading.Event) -> None:
     finally:
         store.close()
         server.shutdown()
+        if champions is not None:
+            champions.registry.close()
+
+
+def reload(champions: Champions, detector: Detector) -> None:
+    """Swaps in the versions the alias points at now, if it has moved (champion.py). A
+    window model of another window length raises WindowLengthChangedError: only a
+    restart can take it."""
+    models = champions.check(detector.models)
+    if models is None:
+        return
+    before = detector.models
+    detector.swap(models)
+    metrics.running(models)
+    for name, old, new in (
+        (WINDOWS, before.window_version, models.window_version),
+        (TRACES, before.trace_version, models.trace_version),
+    ):
+        if old != new:
+            metrics.MODEL_RELOADS.labels(model=name).inc()
+            logger.info("model reloaded", model=name, version=new, previous=old)
 
 
 def loop(

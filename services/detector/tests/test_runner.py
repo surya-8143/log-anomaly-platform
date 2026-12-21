@@ -6,22 +6,25 @@ Redpanda and Postgres."""
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import threading
 from collections import deque
 from collections.abc import Callable, Sequence
 from datetime import datetime, timedelta
-from typing import Literal
+from typing import Literal, cast
 
 import pytest
 from confluent_kafka import KafkaError, KafkaException, Message, TopicPartition
 from prometheus_client import REGISTRY
 
 from contracts_testing import errors, undeclared_fields
+from detector.champion import Champions
 from detector.config import Settings
-from detector.detect import Detector, WindowScore
+from detector.detect import Detector, WindowLengthChangedError, WindowScore
 from detector.lines import Line, from_event
-from detector.runner import Every, PublishError, loop, publish
+from detector.models import Models
+from detector.runner import Every, PublishError, loop, publish, reload
 from detector.store import CHUNK
 from detector.verdicts import anomaly_of
 from detector_testing import (
@@ -29,12 +32,14 @@ from detector_testing import (
     ORDERS,
     PAYMENTS,
     SEEN,
+    SERVICES,
     SF,
     T0,
     event_json,
     line,
     models,
     request,
+    window_model,
     window_score,
 )
 from py_common.contracts import Anomaly, ParsedLogEvent
@@ -400,3 +405,66 @@ def test_a_chore_runs_at_once_then_when_it_is_due_again() -> None:
         chore()
 
     assert runs == [100.0, 160.0, 220.0]
+
+
+# ---------------------------------------------------------------- reloading
+
+
+class Moved:
+    """Stands in for Champions: check() gives `models` once (the alias moved), then None."""
+
+    def __init__(self, models: Models | None) -> None:
+        self.models = models
+
+    def check(self, running: Models) -> Models | None:
+        new, self.models = self.models, None
+        return new
+
+
+def sample(name: str, **labels: str) -> float:
+    return REGISTRY.get_sample_value(name, labels) or 0.0
+
+
+def test_reload_swaps_in_the_new_version_and_says_so() -> None:
+    detector = Detector(models())
+    trace_version = detector.models.trace_version
+    new = dataclasses.replace(
+        detector.models, windows=window_model({s: [] for s in SERVICES}, 5.0), window_version=7
+    )
+    reloads = {
+        m: sample("detector_model_reloads_total", model=m) for m in ("shop_windows", "shop_traces")
+    }
+
+    reload(cast(Champions, Moved(new)), detector)
+
+    assert detector.models is new
+    assert sample("detector_model_version", model="shop_windows") == 7
+    assert sample("detector_model_version", model="shop_traces") == trace_version
+    assert sample("detector_window_threshold", service=ORDERS) == 5.0
+    assert (
+        sample("detector_model_reloads_total", model="shop_windows") == reloads["shop_windows"] + 1
+    )
+    assert sample("detector_model_reloads_total", model="shop_traces") == reloads["shop_traces"]
+
+
+def test_reload_without_a_new_version_changes_nothing() -> None:
+    detector = Detector(models())
+    running = detector.models
+
+    reload(cast(Champions, Moved(None)), detector)
+
+    assert detector.models is running
+
+
+def test_a_window_model_of_another_length_stops_the_detector() -> None:
+    """Only a restart can take it (ADR 0038): the minutes already open are 60 s ones."""
+    detector = Detector(models())
+    running = detector.models
+    new = dataclasses.replace(
+        running, windows=window_model({s: [] for s in SERVICES}, window_s=120)
+    )
+
+    with pytest.raises(WindowLengthChangedError):
+        reload(cast(Champions, Moved(new)), detector)
+
+    assert detector.models is running
