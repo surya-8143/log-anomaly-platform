@@ -399,34 +399,77 @@ def test_the_clock_waits_for_the_source_furthest_behind() -> None:
     assert detector.stats.late_lines == 0
 
 
-def test_a_source_that_is_caught_up_does_not_hold_the_clock_back() -> None:
+def test_progress_markers_move_a_silent_source_on() -> None:
     detector = Detector(models(), sources=["0", "1"])
     detector.add(line(at=T0 + 10 * S), "0")
-    detector.caught_up("1")  # nothing in source 1: its service is silent
+    detector.progress("1", T0 + 10 * S)  # no lines in source 1: its service is silent
     found = feed_from(detector, "0", [line(at=T0 + 70 * S), line(at=T0 + 2 * MINUTE + 15 * S)])
 
-    assert {w.start for w in windows(found)} == {T0 + MINUTE}
+    assert found == []  # source 1 is at its marker's 10 s still
+    assert detector.watermark == T0 - 5 * S
+    found = detector.progress("1", T0 + 2 * MINUTE + 15 * S)
 
-    # Its next line makes it hold the clock again, until it is caught up again.
-    detector.add(line(ORDERS, "x", at=T0 + 2 * MINUTE + 20 * S), "1")
-    assert detector.add(line(at=T0 + 4 * MINUTE), "0") == []
-    assert detector.watermark == T0 + 2 * MINUTE + 5 * S
-    found = detector.caught_up("1")
-
-    assert {w.start for w in windows(found)} == {T0 + 2 * MINUTE}
-    assert detector.watermark == T0 + 3 * MINUTE + 45 * S
+    assert {(w.start, w.service, w.lines) for w in windows(found)} == {
+        (T0 + MINUTE, ORDERS, 0),
+        (T0 + MINUTE, PAYMENTS, 0),
+        (T0 + MINUTE, SF, 1),
+    }
+    assert detector.watermark == T0 + 2 * MINUTE
 
 
-def test_with_every_source_caught_up_the_clock_is_the_latest_line_of_all() -> None:
+def test_a_source_whose_lines_are_not_read_yet_holds_the_clock_back() -> None:
+    """Minutes of lines at once, after every source was read to its end: the source read
+    first does not run the clock ahead, as the others' markers come after their lines."""
+    detector = Detector(models(), sources=["0", "1", "2"])
+    detector.add(line(at=T0 + 10 * S), "0")
+    detector.add(line(ORDERS, "x", at=T0 + 20 * S), "1")
+    for source in detector.sources:
+        detector.progress(source, T0 + 20 * S)
+    assert detector.watermark == T0 + 5 * S
+    burst = [T0 + MINUTE + n * 10 * S for n in range(18)]  # three minutes
+
+    found = feed_from(detector, "0", [line(at=t) for t in burst])
+    found += detector.progress("0", burst[-1])
+    found += feed_from(detector, "1", [line(ORDERS, "x", at=t + S) for t in burst])
+
+    assert found == []  # source 2, which has no lines, is at its last marker
+    assert detector.watermark == T0 + 5 * S
+    found = detector.progress("1", burst[-1] + S) + detector.progress("2", burst[-1] + S)
+
+    assert {(w.start, w.service, w.lines) for w in windows(found)} == {
+        (T0 + MINUTE * m, service, 6 * (service != PAYMENTS))
+        for m in (1, 2)
+        for service in SERVICES
+    }
+    assert detector.watermark == burst[-1] - 15 * S  # source 0's last line
+    assert detector.stats.late_lines == 0
+
+
+def test_a_marker_behind_a_sources_latest_line_does_not_move_it_back() -> None:
     detector = Detector(models(), sources=["0", "1"])
     feed_from(detector, "0", [line(at=T0 + 10 * S), line(at=T0 + 70 * S)])
     detector.add(line(ORDERS, "x", at=T0 + 2 * MINUTE + 15 * S), "1")
 
-    assert detector.caught_up("1") == []  # source 0 is still behind, at 70 s
-    found = detector.caught_up("0")
+    # An older marker, as after log-ingestor restarted: source 1 stays at 2:15.
+    assert detector.progress("1", T0 + 30 * S) == []  # source 0 is behind, at 70 s
+    found = detector.progress("0", T0 + 2 * MINUTE + 15 * S)
 
     assert {w.start for w in windows(found)} == {T0 + MINUTE}
     assert detector.watermark == T0 + 2 * MINUTE
+
+
+def test_markers_alone_start_nothing() -> None:
+    detector = Detector(models(), sources=["0", "1"])
+
+    assert detector.progress("0", T0 + 5 * MINUTE) == []
+    assert detector.progress("1", T0 + 5 * MINUTE) == []
+    assert (detector.watermark, detector.scoring_from) == (None, None)
+    detector.add(line(at=T0 + 4 * MINUTE), "0")
+
+    # The first line starts the clock: its minute is the warm-up.
+    assert detector.scoring_from == T0 + 5 * MINUTE
+    assert detector.watermark == T0 + 4 * MINUTE + 45 * S
+    assert detector.stats.lines == detector.stats.warmup_lines == 1
 
 
 def test_nothing_is_judged_until_every_source_is_heard_from() -> None:
@@ -434,7 +477,7 @@ def test_nothing_is_judged_until_every_source_is_heard_from() -> None:
     ahead = [line(at=T0 + 3 * MINUTE + n * S) for n in range(0, 120, 10)]
 
     assert feed_from(detector, "0", ahead) == []
-    assert detector.caught_up("1") == []
+    assert detector.progress("1", T0 + 3 * MINUTE) == []
     assert (detector.watermark, detector.scoring_from, detector.waiting) == (None, None, 12)
     detector.add(line(ORDERS, "x", at=T0 + 30 * S), "2")
 
@@ -450,11 +493,12 @@ def test_nothing_is_judged_until_every_source_is_heard_from() -> None:
 def test_the_watermark_never_goes_back() -> None:
     detector = Detector(models(), sources=["0", "1"])
     detector.add(line(at=T0 + 10 * S), "0")
-    detector.caught_up("1")
+    detector.progress("1", T0 + 10 * S)
     detector.add(line(at=T0 + 2 * MINUTE), "0")
+    detector.progress("1", T0 + 2 * MINUTE)
     assert detector.watermark == T0 + MINUTE + 45 * S
 
-    # Source 1 comes back behind source 0, but within the lateness: its line counts.
+    # A line of source 1 behind its marker, but within the lateness: it counts.
     detector.add(line(ORDERS, "x", at=T0 + MINUTE + 50 * S), "1")
 
     assert detector.watermark == T0 + MINUTE + 45 * S
@@ -468,7 +512,7 @@ def test_sources_must_be_known() -> None:
     with pytest.raises(UnknownSourceError, match="no source '9'"):
         detector.add(line(), "9")
     with pytest.raises(UnknownSourceError, match="no source '9'"):
-        detector.caught_up("9")
+        detector.progress("9", T0)
     with pytest.raises(UnknownSourceError):
         detector.add(line())  # the default source is not one of them
     assert detector.stats.lines == 0
@@ -479,25 +523,35 @@ def test_sources_must_be_known() -> None:
 def read_like_kafka(
     detector: Detector, lines: list[Line], seed: int
 ) -> tuple[list[Finding], dict[str, str]]:
-    """Each service's lines in one of the detector's sources (two may share one, or
-    none), as Kafka partitions by key; then the sources read in turns of random length,
-    each caught up once it is read to its end."""
+    """As log-ingestor writes them (ADR 0039): each service's lines go to one of the
+    detector's sources (two may share one, or none), as Kafka partitions by key, in
+    batches of random size, each followed by a progress marker in every source. Writing
+    and reading take turns at random, and the sources are read in turns of random
+    length, so a source is often read to its end before the next batch comes."""
     rng = random.Random(seed)  # noqa: S311 - a test's shuffle, not a secret
     of_service = {service: rng.choice(detector.sources) for service in SERVICES}
-    queues = {
-        source: deque(added for added in lines if of_service[added.service] == source)
-        for source in detector.sources
-    }
+    queues: dict[str, deque[Line | datetime]] = {source: deque() for source in detector.sources}
+    unwritten = deque(lines)
+    latest: datetime | None = None
     found: list[Finding] = []
-    unread = list(detector.sources)
-    while unread:
-        source = rng.choice(unread)
+    while unwritten or any(queues.values()):
+        if unwritten and rng.random() < 0.3:  # log-ingestor writes a batch
+            for _ in range(min(len(unwritten), rng.randint(1, 400))):
+                added = unwritten.popleft()
+                queues[of_service[added.service]].append(added)
+                latest = added.time if latest is None else max(latest, added.time)
+            assert latest is not None  # a batch has a line at least
+            for queue in queues.values():
+                queue.append(latest)
+            continue
+        source = rng.choice(detector.sources)
         queue = queues[source]
         for _ in range(min(len(queue), rng.randint(1, 400))):
-            found += detector.add(queue.popleft(), source)
-        if not queue:
-            found += detector.caught_up(source)
-            unread.remove(source)
+            message = queue.popleft()
+            if isinstance(message, datetime):
+                found += detector.progress(source, message)
+            else:
+                found += detector.add(message, source)
     return found, of_service
 
 
