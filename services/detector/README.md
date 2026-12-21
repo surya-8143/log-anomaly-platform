@@ -7,7 +7,7 @@ Reads the shop's parsed log lines (`logs.parsed`) and checks them against the tw
 
 Time comes from the lines themselves, so a replay of a recorded export gives exactly what `logad` computes from it. How and why: [ADR 0035](../../docs/adr/0035-detector-core.md).
 
-Each anomaly goes to the `anomalies` topic and to platform-db's `detector` schema, with every scored minute ([ADR 0036](../../docs/adr/0036-anomalies-and-detector-tables.md)). One detector reads every partition of `logs.parsed`; its clock follows the partition furthest behind, and the anomalies table is an outbox, so a crash loses no anomaly ([ADR 0037](../../docs/adr/0037-detector-service.md)).
+Each anomaly goes to the `anomalies` topic and to platform-db's `detector` schema, with every scored minute ([ADR 0036](../../docs/adr/0036-anomalies-and-detector-tables.md)). One detector reads every partition of `logs.parsed`; its clock follows the partition furthest behind, and the anomalies table is an outbox, so a crash loses no anomaly ([ADR 0037](../../docs/adr/0037-detector-service.md)). Each partition is as far as its latest line or log-ingestor's latest progress marker in it, whichever is later, so a silent service's partition still moves on and one whose lines are still on their way holds the clock back ([ADR 0039](../../docs/adr/0039-progress-markers-in-logs-parsed.md)).
 
 The models are the versions MLflow's alias `champion` points at. They are fetched at start, then the alias is checked again every 30 s, and a new version is swapped in without a restart. A version whose files fail their checks is refused, and the running models stay. With MLflow down, a restart loads the versions it loaded last from its cache ([ADR 0038](../../docs/adr/0038-detector-models-from-the-registry.md)).
 

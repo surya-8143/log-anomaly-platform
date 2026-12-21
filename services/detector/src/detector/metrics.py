@@ -30,7 +30,11 @@ LATE_LINES = Counter(
 )
 INVALID_MESSAGES = Counter(
     "detector_invalid_messages_total",
-    "Messages of logs.parsed skipped because they break its contract (a bug upstream)",
+    "Messages of logs.parsed skipped because they break their contract (a bug upstream)",
+)
+PROGRESS_MARKERS = Counter(
+    "detector_progress_markers_total",
+    "log-ingestor's progress markers read from logs.parsed (ADR 0039)",
 )
 WINDOWS_SCORED = Counter("detector_windows_scored_total", "Service-minutes scored, alerting or not")
 SILENT_MINUTES = Counter(
@@ -61,7 +65,7 @@ OPEN_WINDOWS = Gauge("detector_open_windows", "Windows not closed yet")
 OPEN_TRACES = Gauge("detector_open_traces", "Traces not finished yet")
 CONSUMER_LAG = Gauge(
     "detector_consumer_lag_messages",
-    "Lines in logs.parsed not marked as read yet, per partition",
+    "Messages in logs.parsed (lines and progress markers) not marked as read yet, per partition",
     ["partition"],
 )
 MODEL_VERSION = Gauge(
