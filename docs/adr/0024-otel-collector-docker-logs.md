@@ -21,7 +21,7 @@ The same Docker also runs other projects' containers (crop_diagnosis, chronosmes
   - `json-file` with the `labels` option, so Docker adds `attrs: {"com.docker.compose.project", "com.docker.compose.service"}` to each line.
   - Rotation at 10 MB, 3 files kept.
 
-  The Collector drops every line whose project is not `log-anomaly-platform`. That leaves out other projects, Redpanda, MLflow, and its own output (no loop).
+  The Collector drops every line whose project is not `log-anomaly-platform`. That leaves out other projects, Redpanda, MLflow, and its own output (no loop). (_Amended by ADR 0045_: the name comes from `COMPOSE_PROJECT`, which Compose sets to the project's own name, so a second copy of the stack, the end-to-end test's, keeps its own lines.)
 
 - **The record** (the OpenTelemetry log data model):
 

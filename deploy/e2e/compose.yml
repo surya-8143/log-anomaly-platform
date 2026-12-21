@@ -1,0 +1,54 @@
+# The end-to-end test's changes to docker-compose.yml (deploy/tests/test_e2e.py, ADR 0045).
+#
+# The test runs the stack as its own Compose project, log-anomaly-e2e, which can run next
+# to the everyday one: it has its own containers, network and volumes, publishes nothing
+# on a fixed port, and reads deploy/e2e/e2e.env instead of .env:
+#
+#   docker compose --project-name log-anomaly-e2e --env-file deploy/e2e/e2e.env
+#     --file docker-compose.yml --file deploy/e2e/compose.yml
+#     --profile shop --profile pipeline --profile chaos --profile detector ...
+#
+# Paths here are relative to the repo root (the first file's folder).
+services:
+  # The everyday stack publishes these ports: nothing here, so the two never collide.
+  toxiproxy:
+    ports: !reset []
+  shop-payments:
+    ports: !reset []
+  shop-orders:
+    ports: !reset []
+  shop-storefront:
+    ports: !reset []
+  redpanda:
+    ports: !reset []
+  redpanda-console:
+    ports: !reset []
+  log-ingestor:
+    ports: !reset []
+  # Faults are started from inside its container (`docker compose exec`), as the test does.
+  chaos-controller:
+    ports: !reset []
+  correlator:
+    ports: !reset []
+
+  # The test reads platform-db on a free port that Docker picks (`docker compose port`).
+  platform-db:
+    ports: !override
+      - "127.0.0.1::5432"
+
+  # The detector runs the copy of the deployed models in the repo (ADR 0044) instead of
+  # MLflow's champion, so the result does not depend on what this machine has registered,
+  # and MLflow does not run at all.
+  detector:
+    ports: !reset []
+    environment:
+      MODELS_FROM: folders
+      TRACES_DIR: /models/shop_traces
+      WINDOWS_DIR: /models/shop_windows
+    volumes: !override
+      - ./services/detector/tests/fixtures/deployed:/models:ro
+    depends_on: !override
+      detector-migrate:
+        condition: service_completed_successfully
+      redpanda-init:
+        condition: service_completed_successfully

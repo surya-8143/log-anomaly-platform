@@ -351,6 +351,10 @@ services:
       - ./deploy/otel-collector/config.yaml:/etc/otelcol-contrib/config.yaml:ro
       - /var/lib/docker/containers:/var/lib/docker/containers:ro # in Docker's Linux VM
       - otel-collector:/var/lib/otelcol/file_storage
+    environment:
+      # It keeps only this project's lines (config.yaml): another copy of the stack, such as
+      # the end-to-end test's (ADR 0045), has its own Collector reading the same files.
+      COMPOSE_PROJECT: ${COMPOSE_PROJECT_NAME}
     depends_on:
       redpanda-init:
         condition: service_completed_successfully
@@ -465,6 +469,7 @@ services:
       STOREFRONT_URL: http://shop-storefront:8100
       ORDERS_URL: http://shop-orders:8101
       PAYMENTS_URL: http://shop-payments:8102
+      COMPOSE_PROJECT: ${COMPOSE_PROJECT_NAME} # the only project whose containers it touches
       LOG_LEVEL: ${PIPELINE_LOG_LEVEL:-info}
     # The Docker API, for crashes. It could reach every container on this machine, so the
     # controller acts only on this project's shop services (backend.py). The socket

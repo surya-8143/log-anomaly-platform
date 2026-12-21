@@ -1,6 +1,7 @@
 # Runs on every pull request and on pushes to main.
 # Jobs: lint (ruff, mypy, ESLint, tsc, Prettier, golangci-lint), test (pytest, Vitest, go test),
-# test-py313 (the ml tests on Kaggle's Python) and images (the services' Dockerfiles build).
+# test-py313 (the ml tests on Kaggle's Python), images (the services' Dockerfiles build) and
+# e2e (the whole stack in Compose: a fault must open an incident).
 # Phase 9 adds path filters, coverage and image builds.
 name: ci
 
@@ -155,3 +156,28 @@ jobs:
         run: >-
           docker compose --profile pipeline --profile ml --profile detector
           build detector-migrate correlator-migrate
+
+  # The platform end to end (ADR 0045): the whole stack in Compose as its own project, a
+  # database outage injected, and the incident it must open in platform-db. The test
+  # builds the images itself, as on the laptop.
+  e2e:
+    name: e2e
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v10.4.2
+
+      - name: Install Task
+        uses: go-task/setup-task@v2
+        with:
+          version: 3.55.0
+
+      # No extras: the test needs pytest and psycopg, not PyTorch.
+      - name: Install Python dependencies (exactly as locked)
+        run: uv sync --all-packages --locked
+
+      - name: End-to-end test
+        run: task test:e2e

@@ -109,6 +109,12 @@ tasks:
       - for: { var: GO_MODULES }
         cmd: cd "{{.ITEM | toSlash}}" && go test ./...
 
+  test:e2e:
+    desc: "The end-to-end test (ADR 0045): the whole stack as its own Compose project (log-anomaly-e2e), a database outage, the incident it must open; about 8 minutes, needs Docker"
+    cmds:
+      # -rP prints how long the fault took to open its incident.
+      - uv run pytest -m e2e -rP deploy/tests/test_e2e.py
+
   # ---------------------------------------------------------------- Demo shop
   # Ports 8100-8102 on the laptop (ADR 0015): 3000 and 8001 are often taken.
   shop:cover:

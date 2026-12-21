@@ -9,7 +9,14 @@ repos:
       - id: check-merge-conflict
       - id: check-yaml
         args: [--allow-multiple-documents]
-        exclude: ^deploy/helm/.*/templates/ # Go templates, not plain YAML
+        # Go templates, not plain YAML; and a Compose file with Compose's own tags (below).
+        exclude: ^(deploy/helm/.*/templates/|deploy/e2e/compose\.yml$)
+      # Compose's tags (!reset, !override) are not plain YAML: syntax only for that file,
+      # which the e2e test's quick check also runs through `docker compose config`.
+      - id: check-yaml
+        name: check yaml (Compose tags, syntax only)
+        args: [--unsafe]
+        files: ^deploy/e2e/compose\.yml$
       - id: check-toml
       - id: check-json
         exclude: (^|/)(tsconfig[^/]*|\.vscode/[^/]+)\.json$ # JSON with comments
