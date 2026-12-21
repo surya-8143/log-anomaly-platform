@@ -12,7 +12,7 @@ import { Ajv2020 } from "ajv/dist/2020.js";
 import addFormats from "ajv-formats";
 import { describe, expect, it } from "vitest";
 
-import type { Anomaly, IngestProgress, ParsedLogEvent } from "../ts/index.ts";
+import type { Anomaly, DetectorProgress, IngestProgress, ParsedLogEvent } from "../ts/index.ts";
 
 const CONTRACTS = join(import.meta.dirname, "..");
 
@@ -48,7 +48,12 @@ function validator<T>(topic: string): (message: unknown) => message is T {
 }
 
 it("has contracts", () => {
-  expect(topics()).toEqual(["anomalies", "logs.parsed", "logs.parsed.progress"]);
+  expect(topics()).toEqual([
+    "anomalies",
+    "anomalies.progress",
+    "logs.parsed",
+    "logs.parsed.progress",
+  ]);
 });
 
 describe.each(topics())("%s", (topic) => {
@@ -145,5 +150,16 @@ describe("IngestProgress", () => {
 
     if (!isIngestProgress(message)) throw new Error("after-a-batch should be valid");
     expect(new Date(message.latest).toISOString()).toBe("2026-12-21T10:04:59.812Z");
+  });
+});
+
+describe("DetectorProgress", () => {
+  const isDetectorProgress = validator<DetectorProgress>("anomalies.progress");
+
+  it("narrows a progress marker to the type", () => {
+    const message = example("anomalies.progress", "after-a-minute");
+
+    if (!isDetectorProgress(message)) throw new Error("after-a-minute should be valid");
+    expect(new Date(message.judged_until).toISOString()).toBe("2026-12-21T10:03:55.250Z");
   });
 });

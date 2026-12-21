@@ -378,6 +378,59 @@ def test_the_order_lines_arrive_in_within_the_lateness_changes_nothing(seed: int
     assert first.stats.traces_checked == second.stats.traces_checked
 
 
+# ---------------------------------------------------------------- judged until (ADR 0040)
+
+
+class Judged:
+    """Checks, after each step, what a reader of the anomalies topic relies on: once
+    `judged_until` has passed a time, no verdict ending at or before it comes later, and
+    `judged_until` never goes back."""
+
+    def __init__(self, detector: Detector) -> None:
+        self.detector = detector
+        self.until: datetime | None = None
+        self.findings = 0
+
+    def check(self, found: list[Finding]) -> list[Finding]:
+        for finding in found:
+            assert self.until is None or finding.end > self.until, (finding, self.until)
+        self.findings += len(found)
+        now = self.detector.judged_until
+        assert self.until is None or (now is not None and now >= self.until)
+        self.until = now
+        return found
+
+
+def test_judged_until_is_the_closed_windows_or_the_watermark_less_trace_idle() -> None:
+    detector = Detector(models(), sources=["0", "1"])
+    detector.add(line(at=T0 + 10 * S), "0")
+
+    assert detector.judged_until is None  # source 1 is not heard from: no clock yet
+    for source in detector.sources:
+        detector.progress(source, T0 + 3 * MINUTE + 17 * S)
+    # Every window before 3:00 is closed, but a trace whose last line is 2:58 waits until
+    # the watermark (3:02) is 5 s past it.
+    assert detector.watermark == T0 + 3 * MINUTE + 2 * S
+    assert detector.judged_until == T0 + 2 * MINUTE + 57 * S
+    for source in detector.sources:
+        detector.progress(source, T0 + 3 * MINUTE + 30 * S)
+    assert detector.judged_until == T0 + 3 * MINUTE  # now the windows are behind
+
+
+@pytest.mark.parametrize("seed", range(4))
+def test_no_verdict_comes_after_judged_until_passed_it(seed: int) -> None:
+    rows = shop_rows(T0, 12, seed=seed, broken=[4, 5], silent_payments=[8])
+    lines = [*lines_of(rows), tick(T0 + 20 * MINUTE)]
+    detector = Detector(models(patterns=normal_patterns(), threshold=50.0))
+    judged = Judged(detector)
+
+    found = [f for added in lines for f in judged.check(detector.add(added))]
+
+    assert traces(found)
+    assert len(windows(found)) == 11 * len(SERVICES)  # the first minute is a warm-up
+    assert judged.until == T0 + 19 * MINUTE  # the tick at 20:00 closed the minutes before
+
+
 # ---------------------------------------------------------------- sources (Kafka partitions)
 
 
@@ -530,6 +583,7 @@ def read_like_kafka(
     length, so a source is often read to its end before the next batch comes."""
     rng = random.Random(seed)  # noqa: S311 - a test's shuffle, not a secret
     of_service = {service: rng.choice(detector.sources) for service in SERVICES}
+    judged = Judged(detector)  # and what judged_until promises holds all along
     queues: dict[str, deque[Line | datetime]] = {source: deque() for source in detector.sources}
     unwritten = deque(lines)
     latest: datetime | None = None
@@ -549,9 +603,9 @@ def read_like_kafka(
         for _ in range(min(len(queue), rng.randint(1, 400))):
             message = queue.popleft()
             if isinstance(message, datetime):
-                found += detector.progress(source, message)
+                found += judged.check(detector.progress(source, message))
             else:
-                found += detector.add(message, source)
+                found += judged.check(detector.add(message, source))
     return found, of_service
 
 

@@ -14,6 +14,9 @@
   windows and traces still open: after a start, the first window is a warm-up (ADR 0035).
 - **A message that breaks its contract** (a line's or a progress marker's) is counted
   and skipped.
+- **Progress markers on the anomalies topic** (ADR 0040): after a batch whose judged time
+  entered a new window (a minute), and after that batch's anomalies, one marker says
+  every verdict up to that time is made. The incident correlator resolves incidents by them.
 - **On any database or Kafka error it stops** (crash-only); Compose starts it again.
 - **The models** are the versions the registry's alias points at (champion.py, ADR
   0038). Every so often it asks again, and swaps in a version the alias has moved to,
@@ -51,8 +54,9 @@ from detector.lines import Line, from_event
 from detector.models import Models
 from detector.store import CHUNK, Store
 from detector.verdicts import anomaly_of, kafka_key, to_json
+from detector.windows import window_start
 from py_common import progress
-from py_common.contracts import Anomaly, IngestProgress, ParsedLogEvent
+from py_common.contracts import Anomaly, DetectorProgress, IngestProgress, ParsedLogEvent
 from py_common.logs import get_logger
 
 logger = get_logger()
@@ -70,7 +74,7 @@ def wall_clock() -> datetime:
 
 
 class PublishError(RuntimeError):
-    """The anomalies topic did not confirm every anomaly sent."""
+    """The anomalies topic did not confirm every anomaly or progress marker sent."""
 
 
 class TopicError(RuntimeError):
@@ -113,7 +117,8 @@ class Writer(Protocol):
         topic: str,
         *,
         value: bytes,
-        key: bytes,
+        key: bytes | None = ...,
+        headers: progress.Headers | None = ...,
         on_delivery: Callable[[KafkaError | None, Message], None],
     ) -> None: ...
     def poll(self, timeout: float) -> int: ...
@@ -234,6 +239,7 @@ def loop(
     """Batch after batch, until `stop` is set. After each poll, even one that brought
     nothing, the metrics are brought up to date and the chores run."""
     recorder = metrics.Recorder()
+    marked: datetime | None = None  # the window of the last progress marker sent
     while not stop.is_set():
         messages = consumer.consume(settings.batch_messages, settings.batch_wait_ms / 1_000)
         if messages:
@@ -247,6 +253,12 @@ def loop(
                 _log(found)
                 if store.save(scores, found, now):
                     publish(store, producer, settings.anomalies_topic, clock)
+            judged = detector.judged_until
+            if judged is not None:  # a marker once judged time enters a new window
+                window = window_start(judged, detector.window)
+                if marked is None or window > marked:
+                    send_progress(producer, settings.anomalies_topic, judged)
+                    marked = window
             # Kafka's error events alone leave nothing to mark as read.
             if any(message.error() is None for message in messages):
                 consumer.commit(asynchronous=False)
@@ -319,22 +331,41 @@ def publish(store: Verdicts, producer: Writer, topic: str, clock: Clock = wall_c
     sent = 0
     while chunk := store.unpublished(CHUNK):
         for anomaly in chunk:
-            _produce(producer, topic, kafka_key(anomaly), to_json(anomaly), delivered)
-        waiting = producer.flush(FLUSH_TIMEOUT_S)
-        if failures:
-            raise PublishError(
-                f"{len(failures)} anomalies refused by {topic}, the first with: {failures[0]}"
-            )
-        if waiting:
-            raise PublishError(
-                f"{waiting} anomalies not confirmed by {topic} within {FLUSH_TIMEOUT_S:.0f} s"
-            )
+            _produce(producer, topic, to_json(anomaly), delivered, key=kafka_key(anomaly))
+        _confirm(producer, topic, "anomalies", failures)
         store.mark_published([anomaly.anomaly_id for anomaly in chunk], clock())
         metrics.PUBLISHED.inc(len(chunk))
         sent += len(chunk)
         if len(chunk) < CHUNK:
             break
     return sent
+
+
+def send_progress(producer: Writer, topic: str, judged_until: datetime) -> None:
+    """A progress marker on the anomalies topic (ADR 0040), once the topic has confirmed
+    it: every verdict up to `judged_until` is made, and its anomalies sent before it."""
+    failures: list[KafkaError] = []
+
+    def delivered(error: KafkaError | None, _: Message) -> None:
+        if error is not None:
+            failures.append(error)
+
+    marker = DetectorProgress(judged_until=judged_until).model_dump_json().encode()
+    _produce(producer, topic, marker, delivered, headers=progress.HEADERS)
+    _confirm(producer, topic, "progress markers", failures)
+
+
+def _confirm(producer: Writer, topic: str, what: str, failures: list[KafkaError]) -> None:
+    """Waits until the topic has confirmed everything sent; PublishError if it has not."""
+    waiting = producer.flush(FLUSH_TIMEOUT_S)
+    if failures:
+        raise PublishError(
+            f"{len(failures)} {what} refused by {topic}, the first with: {failures[0]}"
+        )
+    if waiting:
+        raise PublishError(
+            f"{waiting} {what} not confirmed by {topic} within {FLUSH_TIMEOUT_S:.0f} s"
+        )
 
 
 def _log(found: Sequence[Anomaly]) -> None:
@@ -353,13 +384,16 @@ def _log(found: Sequence[Anomaly]) -> None:
 def _produce(
     producer: Writer,
     topic: str,
-    key: bytes,
     value: bytes,
     delivered: Callable[[KafkaError | None, Message], None],
+    *,
+    key: bytes | None = None,
+    headers: progress.Headers | None = None,
 ) -> None:
     while True:
         try:
-            producer.produce(topic, value=value, key=key, on_delivery=delivered)
+            producer.produce(topic, value=value, key=key, headers=headers,
+                             on_delivery=delivered)  # fmt: skip
             return
         except BufferError:  # the producer's local queue is full: let it send some
             producer.poll(1.0)

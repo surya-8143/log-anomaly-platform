@@ -43,7 +43,7 @@ from detector_testing import (
     window_score,
 )
 from py_common import progress
-from py_common.contracts import Anomaly, IngestProgress, ParsedLogEvent
+from py_common.contracts import Anomaly, DetectorProgress, IngestProgress, ParsedLogEvent
 
 Delivered = Callable[[KafkaError | None, Message], None]
 S = timedelta(seconds=1)
@@ -104,20 +104,34 @@ class FakeProducer:
     def __init__(
         self, timeline: list[str], error: KafkaError | None = None, unconfirmed: int = 0
     ) -> None:
-        self.sent: list[tuple[str, bytes, bytes]] = []
+        self.sent: list[tuple[str, bytes | None, bytes]] = []  # anomalies
+        self.markers: list[DetectorProgress] = []  # progress markers (ADR 0040)
         self.full_once = False  # the first produce finds the local queue full
         self._waiting: list[Delivered] = []
         self._timeline = timeline
         self._error = error
         self._unconfirmed = unconfirmed
 
-    def produce(self, topic: str, *, value: bytes, key: bytes, on_delivery: Delivered) -> None:
+    def produce(
+        self,
+        topic: str,
+        *,
+        value: bytes,
+        key: bytes | None = None,
+        headers: progress.Headers | None = None,
+        on_delivery: Delivered,
+    ) -> None:
         if self.full_once:
             self.full_once = False
             raise BufferError("Local: Queue full")
-        self.sent.append((topic, key, value))
+        if progress.is_progress(headers):
+            assert key is None
+            self.markers.append(DetectorProgress.model_validate_json(value, strict=True))
+            self._timeline.append("marker")
+        else:
+            self.sent.append((topic, key, value))
+            self._timeline.append("produce")
         self._waiting.append(on_delivery)
-        self._timeline.append("produce")
 
     def poll(self, timeout: float) -> int:
         self._timeline.append("poll")
@@ -212,8 +226,10 @@ def test_a_batch_is_marked_as_read_only_after_its_anomalies_are_stored_and_confi
     run()
 
     # The chores run after the commit, never inside a batch; also after the empty poll.
+    # The progress marker comes after the anomalies, before the commit (ADR 0040).
     assert run.timeline == [
-        "store", "outbox", *["produce"] * 3, "flush", "marked", "commit", "chores", "chores",
+        "store", "outbox", *["produce"] * 3, "flush", "marked", "marker", "flush", "commit",
+        "chores", "chores",
     ]  # fmt: skip
     assert {topic for topic, _, _ in run.producer.sent} == {"anomalies"}
     assert {key for _, key, _ in run.producer.sent} == {ORDERS.encode(), PAYMENTS.encode(),
@@ -232,7 +248,7 @@ def test_scores_without_an_anomaly_are_stored_and_nothing_is_sent() -> None:
 
     run()
 
-    assert run.timeline == ["store", "commit", "chores", "chores"]
+    assert run.timeline == ["store", "marker", "flush", "commit", "chores", "chores"]
     assert run.producer.sent == []
     assert len(run.store.scores) == 3
 
@@ -275,6 +291,38 @@ def test_each_partition_is_one_of_the_cores_sources() -> None:
     assert {start for start, _ in run.store.scores} == {T0 + MINUTE}
 
 
+def test_a_progress_marker_follows_its_anomalies_once_judged_time_enters_a_new_minute() -> None:
+    """ADR 0040: judged until = min(the windows closed, the watermark - 5 s for traces)."""
+    later = [T0 + 2 * MINUTE + 20 * S, T0 + 2 * MINUTE + 30 * S, T0 + 3 * MINUTE + 20 * S]
+    run = Run(a_minute(), *([*lines(0, line(at=at)), *markers(at)] for at in later))
+
+    run()
+
+    assert [m.judged_until for m in run.producer.markers] == [
+        T0 + MINUTE + 55 * S,  # the watermark at 2:00, less 5 s for traces
+        T0 + 2 * MINUTE,  # the minute of 1 is closed, and 2:05 - 5 s
+        # 2:30 gave nothing new: still in the minute of 2
+        T0 + 3 * MINUTE,  # the minute of 2 is closed
+    ]
+    anomalies = ["store", "outbox", *["produce"] * 3, "flush", "marked"]
+    assert run.timeline == [
+        *anomalies, "marker", "flush", "commit", "chores",
+        "marker", "flush", "commit", "chores",
+        "commit", "chores",
+        *anomalies, "marker", "flush", "commit", "chores",
+        "chores",
+    ]  # fmt: skip
+
+
+def test_no_progress_marker_before_the_clock_starts() -> None:
+    # Partition 1 has given nothing: the clock has not started.
+    run = Run(lines(0, line(at=T0 + 10 * S), line(at=T0 + 3 * MINUTE)))
+
+    run()
+
+    assert run.producer.markers == []
+
+
 # ---------------------------------------------------------------- failures
 
 
@@ -287,6 +335,15 @@ def test_a_delivery_error_stops_before_anything_is_marked() -> None:
     assert run.timeline[-1] == "flush"  # not marked as sent, nor the batch as read
     assert run.store.sent == set()
     assert len(run.store.anomalies) == 3  # stored: the next start sends them
+
+
+def test_a_progress_marker_not_confirmed_stops_before_the_batch_is_marked_as_read() -> None:
+    run = Run(a_minute(), threshold=1e9, error=KafkaError(KafkaError._MSG_TIMED_OUT))
+
+    with pytest.raises(PublishError, match=r"1 progress markers refused by anomalies"):
+        run()
+
+    assert run.timeline[-2:] == ["marker", "flush"]  # the batch is not marked as read
 
 
 def test_anomalies_not_confirmed_in_time_stop_before_anything_is_marked() -> None:

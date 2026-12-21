@@ -36,6 +36,7 @@ from detector.models import Models
 from detector.runner import TopicError, serve
 from detector.store import Store
 from detector.verdicts import anomaly_of
+from detector.windows import window_start
 from detector_testing import (
     MINUTE,
     SEEN,
@@ -53,7 +54,7 @@ from ingestor_testing import Database, Kafka, Sent, wait_until
 from logad import shop_traces as st
 from logad import shop_windows as sw
 from py_common import progress
-from py_common.contracts import Anomaly, IngestProgress
+from py_common.contracts import Anomaly, DetectorProgress, IngestProgress
 
 GROUP = "detector"
 PARTITIONS = 3  # logs.parsed's, as in Compose
@@ -144,7 +145,23 @@ class Surroundings:
         return self.database.rows("SELECT * FROM detector.anomalies")
 
     def sent(self) -> list[Sent]:
-        return self.kafka.read_all(self.anomalies)
+        """The anomalies sent, without the progress markers."""
+        return [s for s in self.kafka.read_all(self.anomalies) if not s.is_progress]
+
+    def markers(self) -> list[datetime]:
+        """The progress markers' times (ADR 0040), checking what they promise: the time
+        never goes back, and no anomaly ending at or before it comes after it."""
+        on_topic = self.kafka.read_all(self.anomalies)
+        judged: list[datetime] = []
+        for n, message in enumerate(on_topic):
+            if not message.is_progress:
+                continue
+            assert message.key is None
+            judged.append(DetectorProgress.model_validate(message.value).judged_until)
+            later = [m.value for m in on_topic[n + 1 :] if not m.is_progress]
+            assert all(datetime.fromisoformat(a["end"]) > judged[-1] for a in later)
+        assert judged == sorted(judged)
+        return judged
 
     def unsent(self) -> int:
         sql = "SELECT count(*) FROM detector.anomalies WHERE published_at IS NULL"
@@ -208,6 +225,7 @@ def test_it_finds_what_the_core_finds_in_the_same_lines(surroundings: Surroundin
             by_id[message.value["anomaly_id"]]
         )
     assert all(row["published_at"] is not None for row in stored.values())
+    assert surroundings.markers()  # a backlog read in a few batches: a marker or two
     # The lines really were spread: at least two partitions had some.
     sent_lines = [s for s in surroundings.kafka.read_all(surroundings.parsed) if not s.is_progress]
     assert len({s.partition for s in sent_lines}) >= 2
@@ -252,6 +270,9 @@ def test_lines_that_come_while_it_runs_give_the_same_verdicts(
     # Every partition moved on by its markers, again and again.
     assert len(marked) == PARTITIONS, marked
     assert min(marked.values()) > 10, marked
+    # Read as it came, judged time entered each minute in turn: a progress marker each.
+    judged = surroundings.markers()
+    assert len({window_start(t, MINUTE) for t in judged}) == len(judged) >= 5, judged
 
 
 def test_minutes_of_lines_at_once_after_it_caught_up_give_the_same_verdicts(

@@ -226,6 +226,16 @@ class Detector:
     def scoring_from(self) -> datetime | None:
         return None if self._clock is None else self._clock.scoring_from
 
+    @property
+    def judged_until(self) -> datetime | None:
+        """Every verdict up to it is made: each window ending at or before it is closed,
+        and each trace whose last line is at or before it is judged (ADR 0040). None
+        until the clock starts."""
+        clock = self._clock
+        if clock is None or clock.watermark is None:
+            return None
+        return min(clock.closed_before, clock.watermark - self.settings.trace_idle)
+
     # ---------------------------------------------------------------- lines
 
     @property
