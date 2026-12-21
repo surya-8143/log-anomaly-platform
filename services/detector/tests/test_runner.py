@@ -171,17 +171,31 @@ def lines(partition: int, *added: Line) -> list[Message]:
     ]
 
 
-def eof(partition: int) -> Message:
-    return Message(topic=TOPIC, partition=partition, error=KafkaError(KafkaError._PARTITION_EOF))
+def marker(partition: int, latest: datetime) -> Message:
+    """log-ingestor's progress marker (ADR 0039)."""
+    value = IngestProgress(latest=latest).model_dump_json().encode()
+    return Message(topic=TOPIC, partition=partition, value=value, headers=progress.HEADERS)
+
+
+def markers(latest: datetime) -> list[Message]:
+    """The markers log-ingestor sends after a batch: one in each partition."""
+    return [marker(0, latest), marker(1, latest)]
+
+
+def passing(partition: int) -> Message:
+    """A Kafka error that librdkafka deals with by itself."""
+    return Message(topic=TOPIC, partition=partition, error=KafkaError(KafkaError._TRANSPORT))
 
 
 def a_minute() -> list[Message]:
-    """Partition 0: a warm-up line, one in the minute after it, and one late enough to
-    close that minute; partition 1 is read to its end (a silent service)."""
+    """Two of log-ingestor's batches. Partition 0: a warm-up line and one in the minute
+    after it, then one late enough to close that minute; partition 1 has no lines (a
+    silent service), only the markers."""
     return [
         *lines(0, line(at=T0 + 10 * S), line(at=T0 + 70 * S)),
-        eof(1),
+        *markers(T0 + 70 * S),
         *lines(0, line(at=T0 + 2 * MINUTE + 15 * S)),
+        *markers(T0 + 2 * MINUTE + 15 * S),
     ]
 
 
@@ -231,9 +245,9 @@ def test_a_batch_without_verdicts_is_still_marked_as_read() -> None:
     assert run.timeline == ["commit", "chores", "chores"]
 
 
-def test_events_alone_leave_nothing_to_mark_as_read() -> None:
+def test_kafka_events_alone_leave_nothing_to_mark_as_read() -> None:
     # Committing with nothing new read is an error in librdkafka (no offset stored).
-    run = Run([eof(0), eof(1)])
+    run = Run([passing(0), passing(1)])
 
     run()
 
@@ -241,7 +255,7 @@ def test_events_alone_leave_nothing_to_mark_as_read() -> None:
 
 
 def test_each_partition_is_one_of_the_cores_sources() -> None:
-    # Partition 1 is neither heard from nor caught up: nothing may be judged yet.
+    # Partition 1 has given neither a line nor a marker: nothing may be judged yet.
     run = Run(lines(0, line(at=T0 + 10 * S), line(at=T0 + 70 * S), line(at=T0 + 3 * MINUTE)))
 
     run()
@@ -251,12 +265,13 @@ def test_each_partition_is_one_of_the_cores_sources() -> None:
     run = Run(
         lines(0, line(at=T0 + 10 * S), line(at=T0 + 70 * S), line(at=T0 + 3 * MINUTE)),
         lines(1, line(ORDERS, "x", at=T0 + 20 * S)),
-        [eof(1)],
+        [marker(1, T0 + 3 * MINUTE)],
     )
 
     run()
 
-    # Partition 0 alone holds the clock now, at 3 minutes: the minute of 1 closes.
+    # Partition 1's marker moves it on to 3 minutes, where partition 0 is: the minute of 1
+    # closes.
     assert {start for start, _ in run.store.scores} == {T0 + MINUTE}
 
 
@@ -301,38 +316,43 @@ def test_a_message_that_breaks_the_contract_is_skipped_and_counted() -> None:
         Message(topic=TOPIC, partition=0, offset=0, value=b"not json"),
         Message(topic=TOPIC, partition=0, offset=1, value=json.dumps(broken).encode()),
         Message(topic=TOPIC, partition=0, offset=2, value=None),
+        # Progress markers without a time zone, and without a value.
+        Message(topic=TOPIC, partition=1, value=b'{"latest": "2026-12-21T10:00:00"}',
+                headers=progress.HEADERS),
+        Message(topic=TOPIC, partition=1, value=None, headers=progress.HEADERS),
         *lines(0, line(at=T0 + 30 * S)),
-    ]
+    ]  # fmt: skip
     run = Run(batch)
 
     run()
 
-    assert metric("detector_invalid_messages_total") == before + 3
+    assert metric("detector_invalid_messages_total") == before + 5
     assert run.detector.stats.lines == 1
+    assert run.detector.watermark is None  # partition 1 was not heard from
     assert "commit" in run.timeline  # otherwise one bad message would be read forever
 
 
-def test_a_progress_marker_is_not_a_line() -> None:
-    """log-ingestor's markers (ADR 0039) are skipped quietly, not counted as broken."""
-    marker = Message(
-        topic=TOPIC,
-        partition=0,
-        offset=0,
-        value=IngestProgress(latest=T0).model_dump_json().encode(),
-        headers=progress.HEADERS,
-    )
+def test_a_progress_marker_moves_its_partition_on_and_is_not_a_line() -> None:
+    taken = metric("detector_progress_markers_total")
     invalid = metric("detector_invalid_messages_total")
-    run = Run([marker, *lines(0, line(at=T0 + 10 * S))])
+    run = Run(
+        [
+            *lines(0, *(line(at=T0 + n * S) for n in (10, 70, 135))),
+            marker(1, T0 + 135 * S),
+        ]
+    )
 
     run()
 
-    assert run.detector.stats.lines == 1
+    assert run.detector.stats.lines == 3
+    assert run.detector.watermark == T0 + 2 * MINUTE
+    assert {start for start, _ in run.store.scores} == {T0 + MINUTE}
+    assert metric("detector_progress_markers_total") == taken + 1
     assert metric("detector_invalid_messages_total") == invalid
 
 
 def test_a_passing_kafka_error_is_skipped() -> None:
-    passing = Message(topic=TOPIC, partition=0, error=KafkaError(KafkaError._TRANSPORT))
-    run = Run([passing, *a_minute()])
+    run = Run([passing(0), *a_minute()])
 
     run()
 

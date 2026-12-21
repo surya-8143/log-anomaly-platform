@@ -4,15 +4,16 @@
   in a group): a minute's verdict needs every service's lines. It holds a lock in
   platform-db, so a second copy waits until the first stops.
 - **Each partition is one of the core's sources** (detect.py): the clock follows the
-  partition furthest behind, and a partition read to its end (Kafka's end-of-partition
-  event) does not hold it back.
+  partition furthest behind, each at the later of its latest line and its latest
+  progress marker (log-ingestor's, ADR 0039). A partition whose services are silent
+  still moves on; one whose lines are not read yet holds the clock back.
 - **Per batch:** its verdicts are stored (scores and anomalies, one transaction); the new
   anomalies are sent to the anomalies topic and marked as sent once it has confirmed
   them; then the batch is marked as read. A crash anywhere repeats work, but loses no
   stored anomaly: those not marked as sent are sent at the next start. It loses the
   windows and traces still open: after a start, the first window is a warm-up (ADR 0035).
-- **A message that breaks the logs.parsed contract** is counted and skipped. Progress
-  markers (log-ingestor's, ADR 0039) are not lines: they are skipped too, for now.
+- **A message that breaks its contract** (a line's or a progress marker's) is counted
+  and skipped.
 - **On any database or Kafka error it stops** (crash-only); Compose starts it again.
 - **The models** are the versions the registry's alias points at (champion.py, ADR
   0038). Every so often it asks again, and swaps in a version the alias has moved to,
@@ -51,7 +52,7 @@ from detector.models import Models
 from detector.store import CHUNK, Store
 from detector.verdicts import anomaly_of, kafka_key, to_json
 from py_common import progress
-from py_common.contracts import Anomaly, ParsedLogEvent
+from py_common.contracts import Anomaly, IngestProgress, ParsedLogEvent
 from py_common.logs import get_logger
 
 logger = get_logger()
@@ -246,7 +247,7 @@ def loop(
                 _log(found)
                 if store.save(scores, found, now):
                     publish(store, producer, settings.anomalies_topic, clock)
-            # Events alone (a partition read to its end) leave nothing to mark as read.
+            # Kafka's error events alone leave nothing to mark as read.
             if any(message.error() is None for message in messages):
                 consumer.commit(asynchronous=False)
             metrics.BATCH_SECONDS.observe(time.perf_counter() - started)
@@ -256,19 +257,19 @@ def loop(
 
 
 def judge(detector: Detector, messages: Sequence[Message]) -> list[Finding]:
-    """Gives each line to the core as its partition's; returns what became final."""
+    """Gives each line and progress marker to the core as its partition's; returns what
+    became final."""
     findings: list[Finding] = []
     for message in messages:
         source = str(message.partition())
         error = message.error()
         if error is None:
             if progress.is_progress(message.headers()):
-                continue  # not a line (ADR 0039); the clock does not use them yet
-            line = _line(message)
-            if line is not None:
+                latest = _marker(message)
+                if latest is not None:
+                    findings += detector.progress(source, latest)
+            elif (line := _line(message)) is not None:
                 findings += detector.add(line, source)
-        elif error.code() == KafkaError._PARTITION_EOF:
-            findings += detector.caught_up(source)
         elif error.fatal():
             raise KafkaException(error)
         else:
@@ -280,15 +281,30 @@ def _line(message: Message) -> Line | None:
     try:
         event = ParsedLogEvent.model_validate_json(message.value() or b"", strict=True)
     except ValidationError as exc:
-        metrics.INVALID_MESSAGES.inc()
-        logger.warning(
-            "message skipped: not a logs.parsed event",
-            partition=message.partition(),
-            offset=message.offset(),
-            err=exc.errors(include_url=False, include_input=False)[0]["msg"],
-        )
+        _skip(message, "message skipped: not a logs.parsed event", exc)
         return None
     return from_event(event)
+
+
+def _marker(message: Message) -> datetime | None:
+    """A progress marker's time: the latest line log-ingestor had read (ADR 0039)."""
+    try:
+        marker = IngestProgress.model_validate_json(message.value() or b"", strict=True)
+    except ValidationError as exc:
+        _skip(message, "message skipped: not a progress marker", exc)
+        return None
+    metrics.PROGRESS_MARKERS.inc()
+    return marker.latest
+
+
+def _skip(message: Message, msg: str, exc: ValidationError) -> None:
+    metrics.INVALID_MESSAGES.inc()
+    logger.warning(
+        msg,
+        partition=message.partition(),
+        offset=message.offset(),
+        err=exc.errors(include_url=False, include_input=False)[0]["msg"],
+    )
 
 
 def publish(store: Verdicts, producer: Writer, topic: str, clock: Clock = wall_clock) -> int:
@@ -388,8 +404,6 @@ def _consumer_config(settings: Settings) -> dict[str, object]:
         "enable.auto.commit": False,
         # A group with nothing marked as read: new lines only, or Redpanda's oldest.
         "auto.offset.reset": settings.start_from,
-        # An event each time a partition is read to its end: then it is caught up.
-        "enable.partition.eof": True,
         "error_cb": _kafka_error,
         "logger": _librdkafka_logger(),
     }

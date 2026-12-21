@@ -22,13 +22,21 @@ While building task 5.4 (c), a test sent seven minutes of lines at once to a det
 - **`latest` never goes back.** It is the latest line time log-ingestor has read since it started; a batch of older lines repeats it. After a restart it starts again from the first batch, and a reader keeps the highest it has seen.
 - **What it promises:** every line read so far is sent. Lines that log-ingestor reads later can still be a little older than `latest`, because lines can be out of order before it (the Collector reads each container's file separately). Readers keep their lateness for that (the detector: 15 s).
 
-**What the detector does with them (the next change):** each partition's time becomes the later of its latest line and its latest marker. The end-of-partition rule goes away. A silent partition gets markers, so it no longer holds the clock back. A partition whose lines are still on their way holds the clock until it is read past them, because its marker comes after them. Until then, the detector skips markers.
+**What the detector does with them** (`Detector.progress`, ADR 0037 amended):
+
+- **Each partition's time is the later of its latest line and its latest marker.** The clock is still the partition furthest behind, and the end-of-partition rule is gone (`enable.partition.eof` is off).
+- **A silent partition gets markers,** so it does not hold the clock back for long.
+- **A partition whose lines are still on their way holds the clock** until it is read past them, because its marker comes after them.
+- **Markers are counted** (`detector_progress_markers_total`). One that breaks its contract is counted as invalid and skipped, as a broken line is.
 
 ## Consequences
 
 - **The race is gone, not just narrowed:** the order inside a partition does the work, not timing.
+  - The end-to-end test that sends seven minutes of lines at once to a detector that has read every partition to its end passed 25 runs out of 25. The cached-high-watermark attempt failed about one run in six.
+  - The core's tests write made-up traffic into 3 sources in random batches, each with its markers, while reading them in random turns, and require the verdicts of one source read in order. With a clock that follows the source furthest ahead instead, all 8 seeds fail.
 - **A few more messages:** one marker per partition per batch (3 per batch in Compose), about 40 bytes each.
 - **Readers of `logs.parsed` must tell markers from lines.** The detector is the only one (ADR 0027), and `py_common.progress.is_progress` is the test. Every test helper that reads the topic sees the header (`Sent.is_progress`).
+- **The detector needs log-ingestor's markers.** With a log-ingestor from before them, a partition with no lines is never heard from, and nothing is judged. `task up` builds both from the same commit (`--build`), so they change together.
 - **When log-ingestor stops, the markers stop**, and so does the detector's clock: it cannot judge minutes it has no lines for. A minute with no line at all is not scored anyway (ADR 0035).
 - **log-ingestor now needs `logs.parsed` at start** to know its partitions, and stops with exit code 1 if it is missing (as the detector does). Its producer has `allow.auto.create.topics` off: librdkafka's default would create a missing topic just by asking for it, on a broker that allows that (the test Redpanda does), and topics are made only by `create-topics.sh` (ADR 0023).
 

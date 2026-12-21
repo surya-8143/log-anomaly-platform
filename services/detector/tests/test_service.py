@@ -3,8 +3,9 @@ models trained by logad: what ADR 0037 promises, end to end. Each test gets its 
 topics (logs.parsed with three partitions, as in Compose); the database is emptied
 after each one.
 
-The lines are made-up shop traffic with faults, sent keyed by service as log-ingestor
-sends them. The detector's verdicts are compared with the core's (detect.py) on the same
+The lines are made-up shop traffic with faults, sent as log-ingestor sends them: keyed
+by service, each batch followed by a progress marker in every partition (ADR 0039). The
+detector's verdicts are compared with the core's (detect.py) on the same
 lines read in time order from one place: reading three partitions at their own speeds
 must change nothing. A run lasts until the detector's clock (its watermark metric)
 reaches where the core's ended, so a wrong verdict shows as a difference, not a wait.
@@ -17,7 +18,7 @@ import time
 import uuid
 from collections import Counter
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -51,9 +52,11 @@ from detector_testing import (
 from ingestor_testing import Database, Kafka, Sent, wait_until
 from logad import shop_traces as st
 from logad import shop_windows as sw
-from py_common.contracts import Anomaly
+from py_common import progress
+from py_common.contracts import Anomaly, IngestProgress
 
 GROUP = "detector"
+PARTITIONS = 3  # logs.parsed's, as in Compose
 
 
 @dataclass(frozen=True)
@@ -65,6 +68,7 @@ class Surroundings:
     trained: Trained
     parsed: str
     anomalies: str
+    latest: list[datetime] = field(default_factory=list)  # the latest line time sent
 
     def settings(self, **changes: Any) -> Settings:
         values: dict[str, Any] = {
@@ -84,16 +88,23 @@ class Surroundings:
         return Settings(**{**values, **changes})
 
     def send(self, lines: Sequence[Line]) -> None:
-        """logs.parsed messages, keyed by service as log-ingestor sends them."""
+        """One batch, as log-ingestor sends it: the lines keyed by service, then a
+        progress marker in every partition with the latest line time sent so far."""
         producer = Producer({"bootstrap.servers": self.kafka.brokers})
         for one in lines:
             producer.produce(self.parsed, value=event_json(one), key=one.service.encode())
+        times = [*self.latest, *(one.time for one in lines)]
+        if times:
+            self.latest[:] = [max(times)]  # it never goes back
+            marker = IngestProgress(latest=self.latest[0]).model_dump_json().encode()
+            for partition in range(PARTITIONS):
+                producer.produce(self.parsed, value=marker, partition=partition,
+                                 headers=progress.HEADERS)  # fmt: skip
         assert producer.flush(30) == 0
 
     def stream(self, lines: Sequence[Line]) -> None:
-        """As log-ingestor sends them while the detector runs: a few seconds of lines at
-        a time. (Minutes of lines at once, after every partition was read to its end, let
-        the partition read first run the clock ahead of the others: a known limit.)"""
+        """As log-ingestor sends them while the detector runs: a batch of a few seconds
+        of lines at a time."""
         bursts: dict[int, list[Line]] = {}
         for one in lines:
             bursts.setdefault(int(one.time.timestamp()) // 3, []).append(one)
@@ -146,7 +157,7 @@ def surroundings(kafka: Kafka, database: Database, trained: Trained) -> Surround
     surroundings = Surroundings(
         kafka, database, trained, f"logs.parsed.{suffix}", f"anomalies.{suffix}"
     )
-    kafka.create_topics(surroundings.parsed)
+    kafka.create_topics(surroundings.parsed, partitions=PARTITIONS)
     kafka.create_topics(surroundings.anomalies, partitions=1)
     return surroundings
 
@@ -198,25 +209,26 @@ def test_it_finds_what_the_core_finds_in_the_same_lines(surroundings: Surroundin
         )
     assert all(row["published_at"] is not None for row in stored.values())
     # The lines really were spread: at least two partitions had some.
-    assert len({s.partition for s in surroundings.kafka.read_all(surroundings.parsed)}) >= 2
+    sent_lines = [s for s in surroundings.kafka.read_all(surroundings.parsed) if not s.is_progress]
+    assert len({s.partition for s in sent_lines}) >= 2
 
 
 def test_lines_that_come_while_it_runs_give_the_same_verdicts(
     surroundings: Surroundings, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # As log-ingestor sends them: a few seconds of lines at a time, so the partitions are
-    # read to their end again and again, and a caught-up one gets new lines.
+    # As log-ingestor sends them: a few seconds of lines at a time, each batch with its
+    # markers, so the partitions are read to their end again and again before more come.
     lines = lines_of(shop_rows(T0, 7, seed=5, broken=[3], silent_payments=[4]))
     expected = core(surroundings.trained, lines)
     metrics.WATERMARK.set(0)
-    caught_up: Counter[str] = Counter()
-    original = Detector.caught_up
+    marked: Counter[str] = Counter()
+    original = Detector.progress
 
-    def counted(detector: Detector, source: str) -> list[Finding]:
-        caught_up[source] += 1
-        return original(detector, source)
+    def counted(detector: Detector, source: str, latest: datetime) -> list[Finding]:
+        marked[source] += 1
+        return original(detector, source, latest)
 
-    monkeypatch.setattr(Detector, "caught_up", counted)
+    monkeypatch.setattr(Detector, "progress", counted)
 
     assert expected.watermark is not None
     end = expected.watermark.timestamp()
@@ -237,8 +249,44 @@ def test_lines_that_come_while_it_runs_give_the_same_verdicts(
     }
     stored = {row["anomaly_id"] for row in surroundings.stored()}
     assert stored == {a.anomaly_id for a in expected.found}
-    # The partitions with lines were read to their end, then got more, again and again.
-    assert sum(n > 10 for n in caught_up.values()) >= 2, caught_up
+    # Every partition moved on by its markers, again and again.
+    assert len(marked) == PARTITIONS, marked
+    assert min(marked.values()) > 10, marked
+
+
+def test_minutes_of_lines_at_once_after_it_caught_up_give_the_same_verdicts(
+    surroundings: Surroundings,
+) -> None:
+    """A backlog sent at once, as when the pipeline was down for minutes: every partition
+    was read to its end, then one can be read far ahead of the others. Their markers come
+    after their lines, so they hold the clock back until those are read (ADR 0039)."""
+    lines = lines_of(shop_rows(T0, 10, seed=6, broken=[6], silent_payments=[8]))
+    cut = T0 + 3 * MINUTE
+    before, after = [x for x in lines if x.time < cut], [x for x in lines if x.time >= cut]
+    first, expected = core(surroundings.trained, before), core(surroundings.trained, lines)
+    assert first.watermark is not None
+    assert expected.watermark is not None
+    caught_up, end = first.watermark.timestamp(), expected.watermark.timestamp()
+    late = REGISTRY.get_sample_value("detector_late_lines_total", {"what": "window"}) or 0.0
+    metrics.WATERMARK.set(0)
+    surroundings.send(before)
+
+    def at(timestamp: float) -> bool:
+        return REGISTRY.get_sample_value("detector_watermark_timestamp_seconds") == timestamp
+
+    with RunningDetector(surroundings.settings()) as detector:
+        wait_until(lambda: not detector.running or at(caught_up))
+        surroundings.send(after)  # seven minutes at once
+        wait_until(lambda: not detector.running or at(end))
+    assert detector.error is None
+
+    assert REGISTRY.get_sample_value("detector_late_lines_total", {"what": "window"}) == late
+    assert {(r["start_at"], r["service"], r["score"]) for r in surroundings.scores()} == {
+        (x.start, x.service, x.score) for x in expected.scores
+    }
+    assert {row["anomaly_id"] for row in surroundings.stored()} == {
+        a.anomaly_id for a in expected.found
+    }
 
 
 def test_a_restart_reads_on_from_where_it_stopped(surroundings: Surroundings) -> None:

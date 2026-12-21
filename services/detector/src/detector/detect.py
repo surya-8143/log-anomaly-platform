@@ -18,11 +18,13 @@ replaying a recorded export gives exactly what ``logad`` computes from it in one
 **Lines can come from several sources** (Kafka partitions, ADR 0037), each in its own
 order, read at its own speed. Then the time is that of the source furthest behind: a
 source still being read holds the clock back, so one read ahead closes no window early.
-A source that has nothing more to give for now (:meth:`Detector.caught_up`) does not
-hold it back, or a service that went silent would stop every verdict. Nothing is judged
-until every source has been heard from, by a line or by being caught up. Lines that come
-before then wait, so the first window is the one after the earliest of them. The
-watermark never goes back.
+A source's time is the later of its latest line and its latest **progress marker**
+(:meth:`Detector.progress`, ADR 0039): its writer's word that every line it had read by
+then is in the source. So a source whose services went silent still moves on, and one
+whose lines are still on their way holds the clock until they are read, as its marker
+comes after them. Nothing is judged until every source has been heard from, by a line
+or a marker, and a line has come. Lines that come before then wait, so the first window
+is the one after the earliest of them. The watermark never goes back.
 
 As in training (ADR 0033, 0034), some data is not judged:
 
@@ -148,15 +150,6 @@ class _OpenTrace:
 
 
 @dataclass
-class _Source:
-    """One place lines come from, such as a Kafka partition."""
-
-    heard: bool = False  # it gave a line, or said it was caught up
-    caught_up: bool = False  # it has nothing more to give for now, and gave no line since
-    latest: datetime | None = None  # its latest line time
-
-
-@dataclass
 class _Clock:
     """Where the detector is in the lines' time; made once every source is heard from."""
 
@@ -189,7 +182,9 @@ class Detector:
         self._models = models
         self.settings = settings or DetectorSettings()
         self.stats = Stats()
-        self._sources = {name: _Source() for name in sources}
+        # Each source's time: the later of its latest line and its latest progress
+        # marker; None until it is heard from.
+        self._sources: dict[str, datetime | None] = dict.fromkeys(sources)
         if not self._sources:
             raise ValueError("a detector needs at least one source")
         self._waiting: list[Line] = []  # lines that came before every source was heard from
@@ -245,36 +240,35 @@ class Detector:
     def add(self, line: Line, source: str = ONE_SOURCE) -> list[Finding]:
         """Take one line from `source`; return the windows and anomalous traces it made
         final."""
-        state = self._source(source)
+        self._move(source, line.time)
         self.stats.lines += 1
-        state.heard, state.caught_up = True, False
-        state.latest = line.time if state.latest is None else max(state.latest, line.time)
         if self._clock is None:
             self._waiting.append(line)
             return list(self._start())
         self._place(line, self._clock)
         return list(self._advance(self._clock))
 
-    def caught_up(self, source: str) -> list[Finding]:
-        """`source` has given every line it has for now (a Kafka partition read to its
-        end): until its next line, it no longer holds the clock back. Returns what that
-        made final."""
-        state = self._source(source)
-        state.heard, state.caught_up = True, True
+    def progress(self, source: str, latest: datetime) -> list[Finding]:
+        """A progress marker from `source` (ADR 0039): every line its writer had read,
+        the latest of them written at `latest`, is in the source before the marker. So
+        the source is at `latest` at least, with lines of its own or none. Returns what
+        that made final."""
+        self._move(source, latest)
         if self._clock is None:
             return list(self._start())
         return list(self._advance(self._clock))
 
-    def _source(self, name: str) -> _Source:
-        try:
-            return self._sources[name]
-        except KeyError:
-            raise UnknownSourceError(f"no source {name!r}; there are {self.sources}") from None
+    def _move(self, source: str, time: datetime) -> None:
+        """Moves `source` on to `time`; never back."""
+        if source not in self._sources:
+            raise UnknownSourceError(f"no source {source!r}; there are {self.sources}")
+        now = self._sources[source]
+        self._sources[source] = time if now is None else max(now, time)
 
     def _start(self) -> Iterator[Finding]:
         """Once every source is heard from and a line has come: the clock starts at the
         earliest line, and the lines kept until now are taken."""
-        if not self._waiting or not all(s.heard for s in self._sources.values()):
+        if not self._waiting or self._time() is None:
             return
         first = window_start(min(line.time for line in self._waiting), self.window)
         clock = _Clock(scoring_from=first + self.window, closed_before=first + self.window)
@@ -291,14 +285,9 @@ class Detector:
             self._take(line, clock)
 
     def _time(self) -> datetime | None:
-        """The time of the source furthest behind, among those not caught up; when every
-        source is caught up, the latest line time of all."""
-        sources = self._sources.values()
-        behind = [s.latest for s in sources if not s.caught_up and s.latest is not None]
-        if behind:
-            return min(behind)
-        seen = [s.latest for s in sources if s.latest is not None]
-        return max(seen) if seen else None
+        """The time of the source furthest behind; None until every source is heard from."""
+        times = [time for time in self._sources.values() if time is not None]
+        return min(times) if len(times) == len(self._sources) else None
 
     def _warmup(self, line: Line) -> None:
         self.stats.warmup_lines += 1
