@@ -127,6 +127,19 @@ class Stats:
     traces_skipped: int = 0  # began before the first window that is judged
 
 
+@dataclass(frozen=True)
+class Held:
+    """What the detector keeps in memory now (:meth:`Detector.held`). Each part is let
+    go once it is final, so it depends on the traffic's rate, not on how long it ran."""
+
+    windows: int  # open windows: the minutes the watermark has not passed yet
+    window_lines: int  # the lines in them
+    traces: int  # open traces: not idle for `trace_idle` yet
+    trace_lines: int  # the lines in them
+    remembered: int  # IDs of judged or skipped traces, kept for `remember_traces`
+    waiting: int  # lines kept until every source is heard from
+
+
 @dataclass
 class _OpenWindow:
     services: dict[str, ServiceWindow] = field(default_factory=dict)
@@ -417,3 +430,14 @@ class Detector:
     def pending(self) -> tuple[int, int]:
         """How many windows and traces are still open."""
         return len(self._windows), len(self._traces)
+
+    def held(self) -> Held:
+        """Everything kept in memory, counted."""
+        return Held(
+            windows=len(self._windows),
+            window_lines=sum(len(w.event_ids) for w in self._windows.values()),
+            traces=len(self._traces),
+            trace_lines=sum(len(t.lines) for t in self._traces.values()),
+            remembered=len(self._judged) + len(self._skipped),
+            waiting=len(self._waiting),
+        )
