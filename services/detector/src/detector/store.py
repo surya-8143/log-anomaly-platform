@@ -10,12 +10,17 @@ Rows are written once: a verdict made again after a restart (the same window, or
 same anomaly ID) is skipped. Each service migrates only its own schema (its Alembic
 version table is there too), so these tables never touch log-ingestor's or
 chaos-controller's.
+
+The anomalies table is also the detector's **outbox** (ADR 0037): an anomaly is stored
+first, with no `published_at`, and marked once the topic has confirmed it. Anomalies a
+crash left unmarked are sent at the next start, so none is lost between the two.
 """
 
 from __future__ import annotations
 
-from collections.abc import Sequence
-from datetime import datetime
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import contextmanager, suppress
+from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import (
@@ -30,8 +35,13 @@ from sqlalchemy import (
     String,
     Table,
     create_engine,
+    func,
+    select,
+    text,
+    update,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB, insert
+from sqlalchemy.exc import SQLAlchemyError
 
 from detector.detect import WindowScore
 from py_common.contracts import Anomaly
@@ -81,9 +91,21 @@ anomalies = Table(
     Column("unseen", JSONB, nullable=False),  # [{"key": ..., "lines": ...}]
     Column("model", String(32), nullable=False),
     Column("model_version", Integer),
+    # When the anomalies topic confirmed it; null: not sent yet (the outbox, ADR 0037).
+    Column("published_at", DateTime(timezone=True)),
     CheckConstraint("kind IN ('window', 'trace')", name="kind"),
     Index(None, "start_at"),
+    # Only the few rows not sent yet: finding them stays cheap however many are stored.
+    Index(
+        "ix_anomalies_unpublished",
+        "detected_at",
+        "anomaly_id",
+        postgresql_where=text("published_at IS NULL"),
+    ),
 )
+
+# The number of the Postgres advisory lock that only the running detector holds.
+DETECTOR_LOCK = 0x444554  # "DET"
 
 
 def score_row(score: WindowScore, scored_at: datetime) -> dict[str, Any]:
@@ -121,6 +143,29 @@ def anomaly_row(anomaly: Anomaly) -> dict[str, Any]:
     }
 
 
+def anomaly_from_row(row: Mapping[str, Any]) -> Anomaly:
+    """The message a stored anomaly was made from (the reverse of `anomaly_row`)."""
+    return Anomaly.model_validate(
+        {
+            "anomaly_id": row["anomaly_id"],
+            "kind": row["kind"],
+            "detected_at": row["detected_at"].astimezone(UTC),
+            "start": row["start_at"].astimezone(UTC),
+            "end": row["end_at"].astimezone(UTC),
+            "services": row["services"],
+            "trace_id": row["trace_id"],
+            "score": row["score"],
+            "threshold": row["threshold"],
+            "lines": row["lines"],
+            "errors": row["errors"],
+            "keys": row["keys"],
+            "unseen": row["unseen"],
+            "model": row["model"],
+            "model_version": row["model_version"],
+        }
+    )
+
+
 CHUNK = 1_000  # rows per INSERT: Postgres takes at most 65,535 values in one statement
 
 
@@ -133,6 +178,24 @@ class Store:
 
     def __init__(self, database_url: str) -> None:
         self.engine = create_engine(database_url, pool_pre_ping=True)
+
+    @contextmanager
+    def lock(self, on_wait: Callable[[], None] = lambda: None) -> Iterator[None]:
+        """Holds the detector's lock for as long as the block runs: a second detector
+        would judge the same lines again, from windows it holds in its own memory. If
+        another detector holds it, calls `on_wait`, then waits for that one to stop."""
+        with self.engine.connect() as connection:
+            if not connection.scalar(select(func.pg_try_advisory_lock(DETECTOR_LOCK))):
+                on_wait()
+                connection.scalar(select(func.pg_advisory_lock(DETECTOR_LOCK)))
+            connection.commit()
+            try:
+                yield
+            finally:
+                # If the database went away, so did the lock (it belongs to the session).
+                with suppress(SQLAlchemyError):
+                    connection.scalar(select(func.pg_advisory_unlock(DETECTOR_LOCK)))
+                    connection.commit()
 
     def save(
         self, scores: Sequence[WindowScore], found: Sequence[Anomaly], scored_at: datetime
@@ -152,6 +215,26 @@ class Store:
                 )
                 new += len(connection.execute(statement).all())
         return new
+
+    def unpublished(self, limit: int = CHUNK) -> list[Anomaly]:
+        """Anomalies not confirmed by the topic yet, oldest first, at most `limit`."""
+        query = (
+            select(anomalies)
+            .where(anomalies.c.published_at.is_(None))
+            .order_by(anomalies.c.detected_at, anomalies.c.anomaly_id)
+            .limit(limit)
+        )
+        with self.engine.connect() as connection:
+            return [anomaly_from_row(dict(row)) for row in connection.execute(query).mappings()]
+
+    def mark_published(self, anomaly_ids: Sequence[str], published_at: datetime) -> None:
+        with self.engine.begin() as connection:
+            for start in range(0, len(anomaly_ids), CHUNK):
+                connection.execute(
+                    update(anomalies)
+                    .where(anomalies.c.anomaly_id.in_(anomaly_ids[start : start + CHUNK]))
+                    .values(published_at=published_at)
+                )
 
     def close(self) -> None:
         self.engine.dispose()

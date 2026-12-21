@@ -8,7 +8,7 @@ stand-in trace model knows the patterns a test gives it.
 from __future__ import annotations
 
 import random
-from collections import Counter
+from collections import Counter, deque
 from collections.abc import Iterable
 from dataclasses import replace
 from datetime import datetime, timedelta
@@ -20,6 +20,7 @@ from detector.detect import (
     DetectorSettings,
     Finding,
     TraceAnomaly,
+    UnknownSourceError,
     WindowLengthChangedError,
     WindowScore,
 )
@@ -57,6 +58,10 @@ def traces(findings: Iterable[Finding]) -> list[TraceAnomaly]:
 def tick(at: datetime) -> Line:
     """A line with no trace, to move the detector's time on."""
     return line(PAYMENTS, "tick", at=at)
+
+
+def feed_from(detector: Detector, source: str, lines: Iterable[Line]) -> list[Finding]:
+    return [finding for added in lines for finding in detector.add(added, source)]
 
 
 # ---------------------------------------------------------------- settings
@@ -371,3 +376,145 @@ def test_the_order_lines_arrive_in_within_the_lateness_changes_nothing(seed: int
     assert second.stats.duplicates == sum(r.time >= T0 + MINUTE for r in lines[::10])
     assert second.stats.late_lines == second.stats.late_trace_lines == 0
     assert first.stats.traces_checked == second.stats.traces_checked
+
+
+# ---------------------------------------------------------------- sources (Kafka partitions)
+
+
+def test_the_clock_waits_for_the_source_furthest_behind() -> None:
+    detector = Detector(models(), sources=["0", "1"])
+    early = [line(at=T0 + 10 * S), line(at=T0 + 70 * S), line(at=T0 + 5 * MINUTE)]
+    feed_from(detector, "0", early)  # source 0 is read ahead
+    found = detector.add(line(ORDERS, "x", at=T0 + 12 * S), "1")
+
+    assert found == []
+    assert detector.watermark == T0 - 3 * S  # source 1's 12 s, less the lateness
+    found = detector.add(line(ORDERS, "x", at=T0 + 2 * MINUTE + 15 * S), "1")
+
+    assert {(w.start, w.service, w.lines) for w in windows(found)} == {
+        (T0 + MINUTE, ORDERS, 0),
+        (T0 + MINUTE, PAYMENTS, 0),
+        (T0 + MINUTE, SF, 1),
+    }
+    assert detector.stats.late_lines == 0
+
+
+def test_a_source_that_is_caught_up_does_not_hold_the_clock_back() -> None:
+    detector = Detector(models(), sources=["0", "1"])
+    detector.add(line(at=T0 + 10 * S), "0")
+    detector.caught_up("1")  # nothing in source 1: its service is silent
+    found = feed_from(detector, "0", [line(at=T0 + 70 * S), line(at=T0 + 2 * MINUTE + 15 * S)])
+
+    assert {w.start for w in windows(found)} == {T0 + MINUTE}
+
+    # Its next line makes it hold the clock again, until it is caught up again.
+    detector.add(line(ORDERS, "x", at=T0 + 2 * MINUTE + 20 * S), "1")
+    assert detector.add(line(at=T0 + 4 * MINUTE), "0") == []
+    assert detector.watermark == T0 + 2 * MINUTE + 5 * S
+    found = detector.caught_up("1")
+
+    assert {w.start for w in windows(found)} == {T0 + 2 * MINUTE}
+    assert detector.watermark == T0 + 3 * MINUTE + 45 * S
+
+
+def test_with_every_source_caught_up_the_clock_is_the_latest_line_of_all() -> None:
+    detector = Detector(models(), sources=["0", "1"])
+    feed_from(detector, "0", [line(at=T0 + 10 * S), line(at=T0 + 70 * S)])
+    detector.add(line(ORDERS, "x", at=T0 + 2 * MINUTE + 15 * S), "1")
+
+    assert detector.caught_up("1") == []  # source 0 is still behind, at 70 s
+    found = detector.caught_up("0")
+
+    assert {w.start for w in windows(found)} == {T0 + MINUTE}
+    assert detector.watermark == T0 + 2 * MINUTE
+
+
+def test_nothing_is_judged_until_every_source_is_heard_from() -> None:
+    detector = Detector(models(), sources=["0", "1", "2"])
+    ahead = [line(at=T0 + 3 * MINUTE + n * S) for n in range(0, 120, 10)]
+
+    assert feed_from(detector, "0", ahead) == []
+    assert detector.caught_up("1") == []
+    assert (detector.watermark, detector.scoring_from, detector.waiting) == (None, None, 12)
+    detector.add(line(ORDERS, "x", at=T0 + 30 * S), "2")
+
+    # The first window is the one after the earliest line, whichever source gave it.
+    assert detector.scoring_from == T0 + MINUTE
+    assert detector.watermark == T0 + 15 * S
+    assert detector.waiting == 0
+    assert detector.stats.lines == 13
+    assert detector.stats.warmup_lines == 1
+    assert detector.stats.late_lines == 0
+
+
+def test_the_watermark_never_goes_back() -> None:
+    detector = Detector(models(), sources=["0", "1"])
+    detector.add(line(at=T0 + 10 * S), "0")
+    detector.caught_up("1")
+    detector.add(line(at=T0 + 2 * MINUTE), "0")
+    assert detector.watermark == T0 + MINUTE + 45 * S
+
+    # Source 1 comes back behind source 0, but within the lateness: its line counts.
+    detector.add(line(ORDERS, "x", at=T0 + MINUTE + 50 * S), "1")
+
+    assert detector.watermark == T0 + MINUTE + 45 * S
+    assert detector.stats.late_lines == 0
+    assert detector.pending() == (2, 0)  # the windows of 1 and 2 minutes are open
+
+
+def test_sources_must_be_known() -> None:
+    detector = Detector(models(), sources=["0", "1"])
+
+    with pytest.raises(UnknownSourceError, match="no source '9'"):
+        detector.add(line(), "9")
+    with pytest.raises(UnknownSourceError, match="no source '9'"):
+        detector.caught_up("9")
+    with pytest.raises(UnknownSourceError):
+        detector.add(line())  # the default source is not one of them
+    assert detector.stats.lines == 0
+    with pytest.raises(ValueError, match="at least one source"):
+        Detector(models(), sources=[])
+
+
+def read_like_kafka(
+    detector: Detector, lines: list[Line], seed: int
+) -> tuple[list[Finding], dict[str, str]]:
+    """Each service's lines in one of the detector's sources (two may share one, or
+    none), as Kafka partitions by key; then the sources read in turns of random length,
+    each caught up once it is read to its end."""
+    rng = random.Random(seed)  # noqa: S311 - a test's shuffle, not a secret
+    of_service = {service: rng.choice(detector.sources) for service in SERVICES}
+    queues = {
+        source: deque(added for added in lines if of_service[added.service] == source)
+        for source in detector.sources
+    }
+    found: list[Finding] = []
+    unread = list(detector.sources)
+    while unread:
+        source = rng.choice(unread)
+        queue = queues[source]
+        for _ in range(min(len(queue), rng.randint(1, 400))):
+            found += detector.add(queue.popleft(), source)
+        if not queue:
+            found += detector.caught_up(source)
+            unread.remove(source)
+    return found, of_service
+
+
+@pytest.mark.parametrize("seed", range(8))
+def test_how_lines_are_spread_over_sources_and_read_changes_nothing(seed: int) -> None:
+    rows = shop_rows(T0, 20, seed=seed, broken=[4, 5], silent_payments=[9, 10], nothing=[13])
+    lines = [*lines_of(rows), tick(T0 + 30 * MINUTE)]
+    patterns = normal_patterns()
+
+    one = Detector(models(patterns=patterns, threshold=50.0))
+    in_one = Counter(feed(one, lines))
+    several = Detector(models(patterns=patterns, threshold=50.0), sources=["0", "1", "2"])
+    found, of_service = read_like_kafka(several, lines, seed)
+
+    assert Counter(found) == in_one, of_service
+    assert len(windows(in_one)) == 18 * len(SERVICES)
+    assert traces(in_one)
+    assert several.scoring_from == one.scoring_from
+    assert several.watermark == one.watermark
+    assert several.stats == one.stats

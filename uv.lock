@@ -1229,8 +1229,10 @@ version = "0.1.0"
 source = { editable = "services/detector" }
 dependencies = [
     { name = "alembic" },
+    { name = "confluent-kafka" },
     { name = "numpy" },
     { name = "onnxruntime" },
+    { name = "prometheus-client" },
     { name = "psycopg", extra = ["binary"] },
     { name = "py-common" },
     { name = "pydantic-settings" },
@@ -1240,8 +1242,10 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "alembic", specifier = ">=1.20.1" },
+    { name = "confluent-kafka", specifier = ">=2.16.2" },
     { name = "numpy", specifier = ">=2.5.5" },
     { name = "onnxruntime", specifier = ">=1.32.0" },
+    { name = "prometheus-client", specifier = ">=0.26.0" },
     { name = "psycopg", extras = ["binary"], specifier = ">=3.3.10" },
     { name = "py-common", editable = "libs/py-common" },
     { name = "pydantic-settings", specifier = ">=2.16.4" },

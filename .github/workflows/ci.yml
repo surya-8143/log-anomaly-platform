@@ -144,3 +144,7 @@ jobs:
       - name: Build the chaos controller's image
         # Its services depend on the shop's and the pipeline's, so all three profiles.
         run: docker compose --profile shop --profile pipeline --profile chaos build chaos-migrate
+
+      - name: Build the detector's image
+        # Its services depend on the pipeline's, so both profiles.
+        run: docker compose --profile pipeline --profile detector build detector-migrate

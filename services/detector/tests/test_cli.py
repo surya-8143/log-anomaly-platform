@@ -1,15 +1,18 @@
-"""`detector migrate`, as Compose will run it: an exit code, and one JSON line saying why."""
+"""`detector migrate` and `detector run`, as Compose runs them: an exit code, and a JSON
+line saying why."""
 
 from __future__ import annotations
 
 import json
 import socket
+from pathlib import Path
 from typing import Any
 
 import pytest
 
 from detector.cli import main
 from detector.config import Settings
+from detector_testing import Trained
 from ingestor_testing import Database
 
 
@@ -36,6 +39,8 @@ def a_closed_port() -> int:
         ("DATABASE_URL", "sqlite:///detector.db", "DATABASE_URL: Value error, must start with"),
         ("DATABASE_URL", "not a url", "DATABASE_URL: Value error, not a database URL"),
         ("LOG_LEVEL", "verbose", "LOG_LEVEL: Input should be"),
+        ("START_FROM", "middle", "START_FROM: Input should be 'latest' or 'earliest'"),
+        ("BATCH_MESSAGES", "0", "BATCH_MESSAGES: Input should be greater than or equal to 1"),
     ],
 )
 def test_invalid_settings_stop_with_exit_code_2(
@@ -60,7 +65,7 @@ def test_migrate_says_which_revision_and_hides_the_password(
     assert main(["migrate"]) == 0
 
     [line] = logged(capsys)
-    assert (line["msg"], line["revision"], line["service"]) == ("database migrated", "0001",
+    assert (line["msg"], line["revision"], line["service"]) == ("database migrated", "0002",
                                                                 "detector")  # fmt: skip
     assert "platform-test" not in json.dumps(line)
     assert "***" in line["database"]
@@ -84,3 +89,36 @@ def test_a_command_is_required(capsys: pytest.CaptureFixture[str]) -> None:
         main([])
 
     assert exit_.value.code == 2
+
+
+def test_run_without_its_models_stops_with_exit_code_1(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("TRACES_DIR", str(tmp_path / "shop_traces"))
+    monkeypatch.setenv("WINDOWS_DIR", str(tmp_path / "shop_windows"))
+
+    assert main(["run"]) == 1
+
+    *_, line = logged(capsys)
+    assert (line["level"], line["msg"]) == ("fatal", "models not loaded")
+    assert line["err"]["message"].endswith("traces.json: missing")
+
+
+def test_run_without_a_database_stops_with_exit_code_1(
+    trained: Trained, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    url = f"postgresql+psycopg://platform:secret@127.0.0.1:{a_closed_port()}/platform"
+    for name, value in {
+        "DATABASE_URL": url,
+        "TRACES_DIR": str(trained.traces),
+        "WINDOWS_DIR": str(trained.windows),
+        "HOST": "127.0.0.1",
+        "METRICS_PORT": "0",
+    }.items():
+        monkeypatch.setenv(name, value)
+
+    assert main(["run"]) == 1
+
+    *_, line = logged(capsys)
+    assert (line["level"], line["msg"]) == ("fatal", "detector failed")
+    assert "secret" not in capsys.readouterr().out + json.dumps(line)
