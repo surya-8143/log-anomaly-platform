@@ -1,28 +1,34 @@
-"""Helpers for the detector's tests: lines, small models, and a made-up shop.
+"""Helpers for the detector's tests: lines, small models, a made-up shop, and the
+detector itself running in a thread.
 
 `shop_rows` makes lines the way the demo shop writes them (page views, checkouts,
 declines, health checks), as rows with the columns ``logad export`` reads from
 platform-db. `train` turns a baseline of them into real model folders with ``logad``'s
 own training code, and the parity tests give the same rows to ``logad`` and to the
-detector.
+detector. `event_json` turns a line into a logs.parsed message, and `RunningDetector`
+runs the whole service (runner.serve) on them.
 """
 
 from __future__ import annotations
 
 import json
+import threading
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any, cast
+from types import TracebackType
+from typing import Any, Self, cast
 
 import numpy as np
 import onnxruntime as ort
 import polars as pl
 
+from detector.config import Settings
 from detector.detect import TraceAnomaly, WindowScore
 from detector.lines import Line, line_from
 from detector.models import Models, ServiceModel, TraceModel, WindowModel
+from detector.runner import serve
 from detector.windows import expected_features
 from logad import shop_traces as st
 from logad import shop_windows as sw
@@ -77,6 +83,71 @@ def request(
     return line(
         service, DONE, at=at, method=method, route=route, status=status, severity=severity, **kwargs
     )
+
+
+# ---------------------------------------------------------------- logs.parsed messages
+
+
+def event_json(added: Line) -> bytes:
+    """A line as the logs.parsed message log-ingestor writes for it (its contract is
+    contracts/logs.parsed.schema.json): numbers in attributes are floats (ADR 0024)."""
+    attributes: dict[str, Any] = {}
+    if added.method is not None:
+        attributes["method"] = added.method
+    if added.route is not None:
+        attributes["route"] = added.route
+    if added.status_code is not None:
+        attributes["status_code"] = float(added.status_code)
+    if added.duration_ms is not None:
+        attributes["duration_ms"] = float(added.duration_ms)
+    message = {
+        "event_id": added.event_id,
+        "time": added.time.isoformat(),
+        "service": added.service,
+        "severity": added.severity,
+        "message": added.template,
+        "template_id": TEMPLATE_IDS.setdefault(added.template, len(TEMPLATE_IDS) + 1),
+        "template": added.template,
+        "attributes": attributes,
+        "trace_id": added.trace_id,
+        "span_id": None,
+        "stream": "stdout",
+    }
+    return json.dumps(message).encode()
+
+
+class RunningDetector:
+    """The detector (runner.serve) in a thread for the length of a `with` block, then
+    stopped as SIGTERM would stop it. An error that stopped it is kept in `error`."""
+
+    def __init__(self, settings: Settings) -> None:
+        self.error: Exception | None = None
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._serve, args=(settings,), daemon=True)
+
+    def _serve(self, settings: Settings) -> None:
+        try:
+            serve(settings, self._stop)
+        except Exception as exc:
+            self.error = exc
+
+    @property
+    def running(self) -> bool:
+        return self._thread.is_alive()
+
+    def __enter__(self) -> Self:
+        self._thread.start()
+        return self
+
+    def __exit__(
+        self,
+        kind: type[BaseException] | None,
+        error: BaseException | None,
+        tb: TracebackType | None,
+    ) -> None:
+        self._stop.set()
+        self._thread.join(timeout=30)
+        assert not self._thread.is_alive(), "the detector did not stop within 30 s"
 
 
 # ---------------------------------------------------------------- findings

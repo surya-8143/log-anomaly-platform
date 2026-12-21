@@ -1,16 +1,18 @@
-"""The detector's tables in platform-db (ADR 0036): what is stored, and that a verdict
-made again is stored once."""
+"""The detector's tables in platform-db (ADR 0036): what is stored, that a verdict made
+again is stored once, the outbox of anomalies not sent yet, and the lock that keeps a
+second detector waiting (ADR 0037)."""
 
 from __future__ import annotations
 
 import math
+import threading
 from collections.abc import Iterator
 
 import pytest
 
 from detector.detect import Finding
 from detector.store import Store
-from detector.verdicts import anomaly_of
+from detector.verdicts import anomaly_of, to_json
 from detector_testing import (
     DB_ERROR,
     FAILED,
@@ -81,6 +83,7 @@ def test_an_anomaly_is_stored_as_it_is_sent(store: Store, database: Database) ->
         "unseen": [{"key": DB_ERROR, "lines": 3}, {"key": FAILED, "lines": 3}],
         "model": "shop_windows",
         "model_version": 2,
+        "published_at": None,  # not sent yet
     }
     assert rows["trace"]["services"] == [SF, ORDERS]
     assert rows["trace"]["keys"] == list(trace_anomaly().keys)
@@ -121,3 +124,57 @@ def test_many_rows_go_in_one_save(store: Store, database: Database) -> None:
 def test_nothing_to_save_is_fine(store: Store, database: Database) -> None:
     assert store.save([], [], SEEN) == 0
     assert database.scalar("SELECT count(*) FROM detector.window_scores") == 0
+
+
+# ---------------------------------------------------------------- the outbox (ADR 0037)
+
+
+def test_an_anomaly_waits_in_the_outbox_until_it_is_marked_as_sent(store: Store) -> None:
+    first, second = anomalies(window_score(), trace_anomaly())
+    later = second.model_copy(update={"detected_at": SEEN + MINUTE})
+    store.save([], [later, first], SEEN)
+
+    assert store.unpublished() == [first, later]  # oldest first, exactly as made
+    store.mark_published([first.anomaly_id], SEEN + 2 * MINUTE)
+
+    assert store.unpublished() == [later]
+    store.mark_published([later.anomaly_id], SEEN + 2 * MINUTE)
+    assert store.unpublished() == []
+
+
+def test_an_anomaly_from_the_outbox_is_the_message_it_was(store: Store) -> None:
+    found = anomalies(window_score(score=math.inf), trace_anomaly(keys=("k",) * 250))
+    store.save([], found, SEEN)
+
+    assert sorted(to_json(a) for a in store.unpublished()) == sorted(to_json(a) for a in found)
+
+
+def test_the_outbox_is_read_a_chunk_at_a_time(store: Store) -> None:
+    scores = [window_score(start=T0 + n * MINUTE, end=T0 + (n + 1) * MINUTE) for n in range(5)]
+    found = anomalies(*scores)
+    store.save([], found, SEEN)
+
+    # Found at the same time: then in the order of their IDs.
+    assert store.unpublished(limit=2) == sorted(found, key=lambda a: a.anomaly_id)[:2]
+
+
+def test_a_second_detector_waits_for_the_first_to_stop(database: Database) -> None:
+    first, second = Store(database.url), Store(database.url)
+    waited = threading.Event()
+    got_it = threading.Event()
+
+    def start_second() -> None:
+        with second.lock(on_wait=waited.set):
+            got_it.set()
+
+    try:
+        with first.lock():
+            thread = threading.Thread(target=start_second)
+            thread.start()
+            assert waited.wait(5)
+            assert not got_it.wait(0.3)  # still waiting
+        assert got_it.wait(5)  # the first stopped: the second goes on
+        thread.join(5)
+    finally:
+        first.close()
+        second.close()

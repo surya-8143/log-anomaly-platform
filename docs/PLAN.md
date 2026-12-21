@@ -265,7 +265,7 @@ log-anomaly-platform/
   - (b) The window model: PCA residual per service, deployed as ONNX, compared with Isolation Forest on the same minutes ([ADR 0033](adr/0033-shop-window-model.md), [results](results/shop-windows.md)).
 - [ ] 5.4 `detector` service:
   - (a) The core ([ADR 0035](adr/0035-detector-core.md)): a buffer per trace (judged once no line of it has come for 5 s) and a window per service and whole minute (scored even when the service is silent), in the lines' own time. Runs inference with ONNX Runtime. Whole minutes replace the sliding window first planned: windows starting past the minute gave about 3 false alarms an hour on normal data. Parity tests require `logad`'s verdicts on the same lines.
-  - (b) The service: consumes `logs.parsed` and writes anomalies to the topic and the database.
+  - (b) The service ([ADR 0036](adr/0036-anomalies-and-detector-tables.md), [ADR 0037](adr/0037-detector-service.md)): consumes every partition of `logs.parsed`, its clock following the one furthest behind, and writes each anomaly to the `anomalies` topic and to platform-db's `detector` schema with every scored minute (an outbox, so a crash loses none). Compose profile `detector`.
   - (c) Loads `champion` at startup and polls the registry, **hot-reloading** when the alias changes.
 - [ ] 5.5 Incident correlator: opens, updates and resolves incidents. Discord webhook alerts, rate-limited; the **user** creates the webhook and stores it as a secret.
 - [ ] 5.6 Evaluation: a chaos campaign (~20 faults over ~4 h) writes `docs/results/chaos-eval.md` with recall, precision, false alarms per hour, median and p90 time-to-detect, and a breakdown per scenario.

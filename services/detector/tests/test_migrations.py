@@ -38,7 +38,7 @@ def test_the_migrations_match_the_tables(database: Database) -> None:
 def test_the_schema_lives_beside_the_other_services_tables(database: Database) -> None:
     assert migrate_chaos(database.url) == "0002"
 
-    assert database.scalar("SELECT version_num FROM detector.alembic_version") == "0001"
+    assert database.scalar("SELECT version_num FROM detector.alembic_version") == "0002"
     assert database.scalar("SELECT version_num FROM chaos.alembic_version") == "0002"
     assert database.scalar("SELECT version_num FROM public.alembic_version") == "0001"
     for table in ("detector.window_scores", "detector.anomalies", "chaos.faults"):
@@ -51,12 +51,31 @@ def test_the_migrations_can_be_undone_and_applied_again(database: Database) -> N
     assert database.scalar("SELECT to_regclass('detector.anomalies')::text") is None
     assert database.scalar("SELECT to_regclass('detector.window_scores')::text") is None
 
-    assert migrate(database.url) == "0001"
+    assert migrate(database.url) == "0002"
     assert database.scalar("SELECT to_regclass('detector.anomalies')::text") == (
         "detector.anomalies"
     )
 
 
 def test_migrating_again_changes_nothing(database: Database) -> None:
-    assert migrate(database.url) == "0001"
-    assert migrate(database.url) == "0001"
+    assert migrate(database.url) == "0002"
+    assert migrate(database.url) == "0002"
+
+
+def test_anomalies_stored_before_0002_count_as_not_sent_yet(
+    database: Database,
+) -> None:
+    config = alembic_config(database.url)
+    command.downgrade(config, "0001")
+    database.execute(
+        "INSERT INTO detector.anomalies (anomaly_id, kind, detected_at, start_at, end_at,"
+        " services, lines, errors, unseen, model)"
+        " VALUES (repeat('a', 32), 'window', now(), now(), now(), '{shop-orders}', 0, 0,"
+        " '[]', 'shop_windows')"
+    )
+
+    command.upgrade(config, "head")
+
+    assert (
+        database.scalar("SELECT count(*) FROM detector.anomalies WHERE published_at IS NULL") == 1
+    )

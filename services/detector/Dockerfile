@@ -1,0 +1,36 @@
+# The detector's image (ADR 0037): Python 3.12 with the service and its runtime packages
+# only, installed by uv from the lockfile: ONNX Runtime and numpy for the models, never
+# PyTorch or scikit-learn. The models are not in it: Compose mounts their folders.
+# Built from the repo root: docker build -f services/detector/Dockerfile .
+
+FROM ghcr.io/astral-sh/uv:0.13.14 AS uv
+
+FROM python:3.12-slim-bookworm AS build
+COPY --from=uv /uv /usr/local/bin/uv
+# Compile to bytecode now (faster start); copy files, not links, out of uv's cache;
+# use the image's Python, never download one.
+ENV UV_COMPILE_BYTECODE=1 \
+    UV_LINK_MODE=copy \
+    UV_PYTHON_DOWNLOADS=never \
+    UV_PROJECT_ENVIRONMENT=/app/.venv
+WORKDIR /src
+COPY pyproject.toml uv.lock ./
+COPY ml/pyproject.toml ml/README.md ml/
+COPY libs/py-common libs/py-common
+COPY services/detector services/detector
+# Exactly the locked versions (--frozen), without dev tools (--no-dev), and the
+# workspace packages built in, not linked to /src (--no-editable).
+RUN --mount=type=cache,target=/root/.cache/uv \
+    uv sync --frozen --no-dev --no-editable --package detector
+
+FROM python:3.12-slim-bookworm
+# An ordinary user, not root.
+RUN useradd --uid 10001 --no-create-home --shell /usr/sbin/nologin detector
+COPY --from=build /app/.venv /app/.venv
+ENV PATH="/app/.venv/bin:$PATH" \
+    PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1
+USER detector
+EXPOSE 8130
+# `detector migrate` runs first, as its own container (docker-compose.yml).
+CMD ["detector", "run"]

@@ -53,7 +53,7 @@ As chaos-controller does (ADR 0030), the detector migrates only its own schema, 
 - The time columns are `start_at` and `end_at`, because `end` is a reserved word in SQL.
 - **A row is written once:** a window already scored and an ID already stored are skipped (`ON CONFLICT DO NOTHING`).
 
-The service (task 5.4 (b), next) stores a batch's verdicts, then publishes its anomalies, then marks the batch's lines as read, as log-ingestor does (ADR 0026). A crash in between repeats verdicts but loses none.
+The service stores a batch's verdicts, then sends its anomalies, then marks the batch's lines as read, as log-ingestor does (ADR 0026). The anomalies table is also its outbox, so an anomaly stored just before a crash is still sent after it (ADR 0037).
 
 ## Consequences
 

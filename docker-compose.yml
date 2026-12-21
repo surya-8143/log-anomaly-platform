@@ -9,6 +9,8 @@
 #             platform-db and log-ingestor (ADR 0026). task up PROFILES=pipeline
 #   chaos     chaos-controller (ADR 0030): named faults in the shop, with their ground
 #             truth in platform-db. Needs the other two: task up PROFILES=shop,pipeline,chaos
+#   detector  the detector (ADR 0035-0037): the shop's lines against its models, anomalies
+#             to Kafka and platform-db. Needs the pipeline: task up PROFILES=shop,pipeline,detector
 #
 # Settings come from .env (made from .env.example by `task setup`).
 name: log-anomaly-platform
@@ -491,6 +493,65 @@ services:
       start_period: 20s
       start_interval: 1s
     mem_limit: 256m
+    restart: unless-stopped
+
+  # ---------------------------------------------------------------- detector (Phase 5)
+  # Creates or updates the detector schema in platform-db (its own tables, ADR 0036), then
+  # exits.
+  detector-migrate:
+    build:
+      context: .
+      dockerfile: services/detector/Dockerfile
+    image: log-anomaly-platform/detector:local
+    profiles: [detector]
+    command: ["detector", "migrate"]
+    environment:
+      DATABASE_URL: postgresql+psycopg://platform:${PLATFORM_DB_PASSWORD:-platform-local}@platform-db:5432/platform
+    depends_on:
+      platform-db:
+        condition: service_healthy
+    mem_limit: 256m
+    restart: "no"
+
+  # Reads logs.parsed and judges every service-minute and every request with the shop's
+  # models; each anomaly goes to the anomalies topic and to platform-db (ADR 0035-0037).
+  # One copy only: a second waits for the first's lock. Its own log lines are not
+  # collected (no `logging: *shop-logs`), so it never judges itself.
+  detector:
+    image: log-anomaly-platform/detector:local
+    profiles: [detector]
+    environment:
+      KAFKA_BROKERS: redpanda:9092
+      DATABASE_URL: postgresql+psycopg://platform:${PLATFORM_DB_PASSWORD:-platform-local}@platform-db:5432/platform
+      TRACES_DIR: /models/shop_traces
+      WINDOWS_DIR: /models/shop_windows
+      LOG_LEVEL: ${PIPELINE_LOG_LEVEL:-info}
+    # The model folders `task ml:train-shop` writes, read-only (task 5.4 (c) loads the
+    # registry's champion instead).
+    volumes:
+      - ./ml/data/models/shop_traces:/models/shop_traces:ro
+      - ./ml/data/models/shop_windows:/models/shop_windows:ro
+    ports:
+      - "127.0.0.1:8130:8130" # Prometheus metrics, this machine only
+    depends_on:
+      detector-migrate:
+        condition: service_completed_successfully
+      redpanda-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request; urllib.request.urlopen('http://127.0.0.1:8130/metrics', timeout=2)
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 20s
+      start_interval: 1s
+    mem_limit: 256m
+    # On any failure it stops (crash-only); started again, it reads on from the last
+    # batch it marked as read, and first sends the anomalies it had not sent.
     restart: unless-stopped
 
 volumes:

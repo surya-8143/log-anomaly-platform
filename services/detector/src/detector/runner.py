@@ -1,0 +1,389 @@
+"""The detector's loop (ADR 0037): read logs.parsed, judge, store, send, mark as read.
+
+- **One detector reads every partition** of logs.parsed (assigned by hand, not shared
+  in a group): a minute's verdict needs every service's lines. It holds a lock in
+  platform-db, so a second copy waits until the first stops.
+- **Each partition is one of the core's sources** (detect.py): the clock follows the
+  partition furthest behind, and a partition read to its end (Kafka's end-of-partition
+  event) does not hold it back.
+- **Per batch:** its verdicts are stored (scores and anomalies, one transaction); the new
+  anomalies are sent to the anomalies topic and marked as sent once it has confirmed
+  them; then the batch is marked as read. A crash anywhere repeats work, but loses no
+  stored anomaly: those not marked as sent are sent at the next start. It loses the
+  windows and traces still open: after a start, the first window is a warm-up (ADR 0035).
+- **A message that breaks the logs.parsed contract** is counted and skipped.
+- **On any database or Kafka error it stops** (crash-only); Compose starts it again.
+"""
+
+from __future__ import annotations
+
+import logging
+import signal
+import threading
+import time
+from collections.abc import Callable, Sequence
+from datetime import UTC, datetime
+from functools import partial
+from types import FrameType
+from typing import Any, Literal, Protocol
+
+from confluent_kafka import (
+    Consumer,
+    KafkaError,
+    KafkaException,
+    Message,
+    Producer,
+    TopicPartition,
+)
+from prometheus_client import start_http_server
+from pydantic import ValidationError
+
+from detector import metrics
+from detector.config import SERVICE, Settings
+from detector.detect import Detector, Finding, WindowScore
+from detector.lines import Line, from_event
+from detector.models import Models
+from detector.store import CHUNK, Store
+from detector.verdicts import anomaly_of, kafka_key, to_json
+from py_common.contracts import Anomaly, ParsedLogEvent
+from py_common.logs import get_logger
+
+logger = get_logger()
+
+LAG_EVERY_S = 5.0  # how often the consumer lag metric is refreshed
+FLUSH_TIMEOUT_S = 30.0  # how long the anomalies topic may take to confirm a chunk
+
+# What signal.signal takes and returns.
+Handler = Callable[[int, FrameType | None], Any] | int | signal.Handlers | None
+Clock = Callable[[], datetime]
+
+
+def wall_clock() -> datetime:
+    return datetime.now(UTC)
+
+
+class PublishError(RuntimeError):
+    """The anomalies topic did not confirm every anomaly sent."""
+
+
+class TopicError(RuntimeError):
+    """A topic the detector needs does not exist."""
+
+
+class Every:
+    """A chore: runs `action` on the first call, then on calls at least `seconds` apart."""
+
+    def __init__(
+        self,
+        seconds: float,
+        action: Callable[[], object],
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self._seconds = seconds
+        self._action = action
+        self._clock = clock
+        self._last: float | None = None
+
+    def __call__(self) -> None:
+        now = self._clock()
+        if self._last is None or now - self._last >= self._seconds:
+            self._action()
+            self._last = now
+
+
+class Reader(Protocol):
+    """The part of a Kafka consumer the loop uses."""
+
+    def consume(self, num_messages: int, timeout: float) -> list[Message]: ...
+    def commit(self, *, asynchronous: Literal[False]) -> list[TopicPartition]: ...
+
+
+class Writer(Protocol):
+    """The part of a Kafka producer the loop uses."""
+
+    def produce(
+        self,
+        topic: str,
+        *,
+        value: bytes,
+        key: bytes,
+        on_delivery: Callable[[KafkaError | None, Message], None],
+    ) -> None: ...
+    def poll(self, timeout: float) -> int: ...
+    def flush(self, timeout: float) -> int: ...
+
+
+class Verdicts(Protocol):
+    """The part of the store the loop uses (store.py)."""
+
+    def save(
+        self, scores: Sequence[WindowScore], found: Sequence[Anomaly], scored_at: datetime
+    ) -> int: ...
+    def unpublished(self, limit: int = CHUNK) -> list[Anomaly]: ...
+    def mark_published(self, anomaly_ids: Sequence[str], published_at: datetime) -> None: ...
+
+
+def run(settings: Settings) -> None:
+    """Runs until SIGTERM or Ctrl+C. Raises on any error (the caller logs it and exits)."""
+    stop = threading.Event()
+    previous = _stop_on_signals(stop)
+    try:
+        serve(settings, stop)
+    finally:
+        for signum, handler in previous.items():
+            signal.signal(signum, handler)
+
+
+def serve(settings: Settings, stop: threading.Event) -> None:
+    """Runs until `stop` is set. Raises on any error. Unlike run(), it works in any thread
+    (Python sets signal handlers only in the main one): the tests run it in one."""
+    logger.info(
+        "detector starting",
+        brokers=settings.kafka_brokers,
+        topic=settings.parsed_topic,
+        anomalies_topic=settings.anomalies_topic,
+        database=settings.database_for_logs,
+        traces=str(settings.traces_dir),
+        windows=str(settings.windows_dir),
+        metrics_port=settings.metrics_port,
+    )
+    models = Models.load(settings.traces_dir, settings.windows_dir)
+    server, _ = start_http_server(settings.metrics_port, addr=settings.host)
+    store = Store(settings.database_url)
+    try:
+        with store.lock(on_wait=lambda: logger.warning("waiting for the detector lock")):
+            consumer = Consumer(_consumer_config(settings))
+            producer = Producer(_producer_config(settings))
+            try:
+                partitions = _partitions(consumer, settings.parsed_topic)
+                _partitions(consumer, settings.anomalies_topic)
+                consumer.assign([TopicPartition(settings.parsed_topic, p) for p in partitions])
+                detector = Detector(models, sources=[str(p) for p in partitions])
+                metrics.thresholds(models)
+                resent = publish(store, producer, settings.anomalies_topic)  # a crash's
+                logger.info(
+                    "detector started",
+                    partitions=len(partitions),
+                    services=sorted(models.windows.services),
+                    patterns=len(models.traces.patterns),
+                    resent=resent,
+                )
+                chores = [Every(LAG_EVERY_S, partial(_update_lag, consumer))]
+                loop(settings, detector, store, consumer, producer, stop, chores)
+            finally:
+                consumer.close()
+                producer.flush(FLUSH_TIMEOUT_S)
+            logger.info("detector stopped", lines=detector.stats.lines)
+    finally:
+        store.close()
+        server.shutdown()
+
+
+def loop(
+    settings: Settings,
+    detector: Detector,
+    store: Verdicts,
+    consumer: Reader,
+    producer: Writer,
+    stop: threading.Event,
+    chores: Sequence[Callable[[], None]] = (),
+    clock: Clock = wall_clock,
+) -> None:
+    """Batch after batch, until `stop` is set. After each poll, even one that brought
+    nothing, the metrics are brought up to date and the chores run."""
+    recorder = metrics.Recorder()
+    while not stop.is_set():
+        messages = consumer.consume(settings.batch_messages, settings.batch_wait_ms / 1_000)
+        if messages:
+            started = time.perf_counter()
+            findings = judge(detector, messages)
+            if findings:
+                now = clock()
+                scores = [f for f in findings if isinstance(f, WindowScore)]
+                found = [a for f in findings if (a := anomaly_of(f, now)) is not None]
+                metrics.scores(scores)
+                _log(found)
+                if store.save(scores, found, now):
+                    publish(store, producer, settings.anomalies_topic, clock)
+            # Events alone (a partition read to its end) leave nothing to mark as read.
+            if any(message.error() is None for message in messages):
+                consumer.commit(asynchronous=False)
+            metrics.BATCH_SECONDS.observe(time.perf_counter() - started)
+        recorder.update(detector)
+        for chore in chores:
+            chore()
+
+
+def judge(detector: Detector, messages: Sequence[Message]) -> list[Finding]:
+    """Gives each line to the core as its partition's; returns what became final."""
+    findings: list[Finding] = []
+    for message in messages:
+        source = str(message.partition())
+        error = message.error()
+        if error is None:
+            line = _line(message)
+            if line is not None:
+                findings += detector.add(line, source)
+        elif error.code() == KafkaError._PARTITION_EOF:
+            findings += detector.caught_up(source)
+        elif error.fatal():
+            raise KafkaException(error)
+        else:
+            logger.warning("kafka error", err=str(error))  # librdkafka retries by itself
+    return findings
+
+
+def _line(message: Message) -> Line | None:
+    try:
+        event = ParsedLogEvent.model_validate_json(message.value() or b"", strict=True)
+    except ValidationError as exc:
+        metrics.INVALID_MESSAGES.inc()
+        logger.warning(
+            "message skipped: not a logs.parsed event",
+            partition=message.partition(),
+            offset=message.offset(),
+            err=exc.errors(include_url=False, include_input=False)[0]["msg"],
+        )
+        return None
+    return from_event(event)
+
+
+def publish(store: Verdicts, producer: Writer, topic: str, clock: Clock = wall_clock) -> int:
+    """Sends every anomaly not sent yet, a chunk at a time, and marks each chunk as sent
+    once the topic has confirmed all of it. Returns how many it sent."""
+    failures: list[KafkaError] = []
+
+    def delivered(error: KafkaError | None, _: Message) -> None:
+        if error is not None:
+            failures.append(error)
+
+    sent = 0
+    while chunk := store.unpublished(CHUNK):
+        for anomaly in chunk:
+            _produce(producer, topic, kafka_key(anomaly), to_json(anomaly), delivered)
+        waiting = producer.flush(FLUSH_TIMEOUT_S)
+        if failures:
+            raise PublishError(
+                f"{len(failures)} anomalies refused by {topic}, the first with: {failures[0]}"
+            )
+        if waiting:
+            raise PublishError(
+                f"{waiting} anomalies not confirmed by {topic} within {FLUSH_TIMEOUT_S:.0f} s"
+            )
+        store.mark_published([anomaly.anomaly_id for anomaly in chunk], clock())
+        metrics.PUBLISHED.inc(len(chunk))
+        sent += len(chunk)
+        if len(chunk) < CHUNK:
+            break
+    return sent
+
+
+def _log(found: Sequence[Anomaly]) -> None:
+    for anomaly in found:
+        logger.info(
+            "anomaly found",
+            kind=anomaly.kind,
+            services=anomaly.services,
+            start=anomaly.start.isoformat(),
+            score=anomaly.score,
+            trace_id=anomaly.trace_id,
+            unseen=[unseen.key for unseen in anomaly.unseen],
+        )
+
+
+def _produce(
+    producer: Writer,
+    topic: str,
+    key: bytes,
+    value: bytes,
+    delivered: Callable[[KafkaError | None, Message], None],
+) -> None:
+    while True:
+        try:
+            producer.produce(topic, value=value, key=key, on_delivery=delivered)
+            return
+        except BufferError:  # the producer's local queue is full: let it send some
+            producer.poll(1.0)
+
+
+def _partitions(consumer: Consumer, topic: str) -> list[int]:
+    """The topic's partitions; TopicError if it does not exist (topics are made only by
+    deploy/redpanda/create-topics.sh, ADR 0023)."""
+    found = consumer.list_topics(topic, timeout=10).topics.get(topic)
+    if found is None or found.error is not None or not found.partitions:
+        problem = "missing" if found is None or found.error is None else found.error.str()
+        raise TopicError(f"topic {topic}: {problem}")
+    return sorted(found.partitions)
+
+
+def _update_lag(consumer: Consumer) -> None:
+    """Per partition: lines in logs.parsed after the last one marked as read (or, with
+    nothing marked yet, after where reading starts: a new group starts at the end)."""
+    assignment = consumer.assignment()
+    if not assignment:
+        return
+    try:
+        starts = {p.partition: p.offset for p in consumer.position(assignment)}
+        for partition in consumer.committed(assignment, timeout=1.0):
+            low, high = consumer.get_watermark_offsets(partition, timeout=1.0)
+            read_up_to = partition.offset
+            if read_up_to < 0:  # nothing marked as read yet
+                read_up_to = max(starts.get(partition.partition, -1), low)
+            metrics.CONSUMER_LAG.labels(partition=str(partition.partition)).set(
+                max(high - read_up_to, 0)
+            )
+    except KafkaException as exc:  # a metric is not worth stopping for
+        logger.warning("consumer lag not updated", err=exc)
+
+
+def _consumer_config(settings: Settings) -> dict[str, object]:
+    return {
+        "bootstrap.servers": settings.kafka_brokers,
+        "group.id": settings.group_id,
+        "client.id": SERVICE,
+        # Marked as read only once its verdicts are stored and sent (the top of this file).
+        "enable.auto.commit": False,
+        # A group with nothing marked as read: new lines only, or Redpanda's oldest.
+        "auto.offset.reset": settings.start_from,
+        # An event each time a partition is read to its end: then it is caught up.
+        "enable.partition.eof": True,
+        "error_cb": _kafka_error,
+        "logger": _librdkafka_logger(),
+    }
+
+
+def _producer_config(settings: Settings) -> dict[str, object]:
+    return {
+        "bootstrap.servers": settings.kafka_brokers,
+        "client.id": SERVICE,
+        # Retries never repeat or reorder an anomaly within the partition.
+        "enable.idempotence": True,
+        "linger.ms": 20,
+        "error_cb": _kafka_error,
+        "logger": _librdkafka_logger(),
+    }
+
+
+def _kafka_error(error: KafkaError) -> None:
+    """Errors of the connection as a whole, such as every broker being down."""
+    if error.fatal():
+        raise KafkaException(error)
+    logger.warning("kafka error", err=str(error))  # librdkafka reconnects by itself
+
+
+def _librdkafka_logger() -> logging.Logger:
+    # librdkafka's own lines put values inside the text (ADR 0014): warnings only.
+    librdkafka = logging.getLogger("librdkafka")
+    librdkafka.setLevel(logging.WARNING)
+    return librdkafka
+
+
+def _stop_on_signals(stop: threading.Event) -> dict[signal.Signals, Handler]:
+    """Sets `stop` on SIGTERM (how Compose and Kubernetes stop a container) and on
+    Ctrl+C. Returns the handlers it replaced."""
+
+    def handle(signum: int, _: FrameType | None) -> None:
+        logger.info("detector stopping", signal=signal.Signals(signum).name)
+        stop.set()
+
+    return {signum: signal.signal(signum, handle) for signum in (signal.SIGTERM, signal.SIGINT)}

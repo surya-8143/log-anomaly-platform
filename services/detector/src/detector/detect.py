@@ -15,6 +15,15 @@ watermark reaches its end, and a trace is finished once the watermark is ``trace
 past its last line. So a backlog read after a restart lands in the right windows, and
 replaying a recorded export gives exactly what ``logad`` computes from it in one go.
 
+**Lines can come from several sources** (Kafka partitions, ADR 0037), each in its own
+order, read at its own speed. Then the time is that of the source furthest behind: a
+source still being read holds the clock back, so one read ahead closes no window early.
+A source that has nothing more to give for now (:meth:`Detector.caught_up`) does not
+hold it back, or a service that went silent would stop every verdict. Nothing is judged
+until every source has been heard from, by a line or by being caught up. Lines that come
+before then wait, so the first window is the one after the earliest of them. The
+watermark never goes back.
+
 As in training (ADR 0033, 0034), some data is not judged:
 
 - **The first window** after the detector starts (it may hold only part of its lines)
@@ -29,7 +38,7 @@ as late and left out.
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
@@ -40,6 +49,8 @@ from detector.models import Models
 from detector.windows import ServiceWindow, window_start
 
 UNSEEN_SHOWN = 3  # how many of a window's unseen keys a WindowScore names
+#: The only source of a detector made without a list of them (tests and replays).
+ONE_SOURCE = "all"
 
 
 @dataclass(frozen=True)
@@ -137,12 +148,25 @@ class _OpenTrace:
 
 
 @dataclass
+class _Source:
+    """One place lines come from, such as a Kafka partition."""
+
+    heard: bool = False  # it gave a line, or said it was caught up
+    caught_up: bool = False  # it has nothing more to give for now, and gave no line since
+    latest: datetime | None = None  # its latest line time
+
+
+@dataclass
 class _Clock:
-    """Where the detector is in the lines' time; made at the first line."""
+    """Where the detector is in the lines' time; made once every source is heard from."""
 
     scoring_from: datetime  # the first window that is judged
     closed_before: datetime  # every window before it is closed
-    latest: datetime  # the latest line time seen
+    watermark: datetime | None = None  # everything before it is final
+
+
+class UnknownSourceError(KeyError):
+    """A line or a message came from a source the detector was not made with."""
 
 
 class WindowLengthChangedError(ValueError):
@@ -151,12 +175,24 @@ class WindowLengthChangedError(ValueError):
 
 
 class Detector:
-    """Feed it lines with :meth:`add`; it returns what became final with each one."""
+    """Feed it lines with :meth:`add`; it returns what became final with each one.
 
-    def __init__(self, models: Models, settings: DetectorSettings | None = None) -> None:
+    `sources` names where lines come from (Kafka partitions); the default is a single
+    one, for lines in one stream, such as a recorded export."""
+
+    def __init__(
+        self,
+        models: Models,
+        settings: DetectorSettings | None = None,
+        sources: Iterable[str] = (ONE_SOURCE,),
+    ) -> None:
         self._models = models
         self.settings = settings or DetectorSettings()
         self.stats = Stats()
+        self._sources = {name: _Source() for name in sources}
+        if not self._sources:
+            raise ValueError("a detector needs at least one source")
+        self._waiting: list[Line] = []  # lines that came before every source was heard from
         self._clock: _Clock | None = None
         self._windows: dict[datetime, _OpenWindow] = {}
         self._traces: dict[str, _OpenTrace] = {}
@@ -187,8 +223,9 @@ class Detector:
 
     @property
     def watermark(self) -> datetime | None:
-        """The latest line time minus the lateness: everything before it is final."""
-        return None if self._clock is None else self._clock.latest - self.settings.lateness
+        """The time of the source furthest behind minus the lateness: everything before
+        it is final. None until every source is heard from."""
+        return None if self._clock is None else self._clock.watermark
 
     @property
     def scoring_from(self) -> datetime | None:
@@ -196,19 +233,72 @@ class Detector:
 
     # ---------------------------------------------------------------- lines
 
-    def add(self, line: Line) -> list[Finding]:
-        """Take one line; return the windows and anomalous traces it made final."""
+    @property
+    def sources(self) -> tuple[str, ...]:
+        return tuple(self._sources)
+
+    @property
+    def waiting(self) -> int:
+        """Lines kept until every source is heard from."""
+        return len(self._waiting)
+
+    def add(self, line: Line, source: str = ONE_SOURCE) -> list[Finding]:
+        """Take one line from `source`; return the windows and anomalous traces it made
+        final."""
+        state = self._source(source)
         self.stats.lines += 1
+        state.heard, state.caught_up = True, False
+        state.latest = line.time if state.latest is None else max(state.latest, line.time)
         if self._clock is None:
-            first = window_start(line.time, self.window) + self.window
-            self._clock = _Clock(scoring_from=first, closed_before=first, latest=line.time)
-        clock = self._clock
+            self._waiting.append(line)
+            return list(self._start())
+        self._place(line, self._clock)
+        return list(self._advance(self._clock))
+
+    def caught_up(self, source: str) -> list[Finding]:
+        """`source` has given every line it has for now (a Kafka partition read to its
+        end): until its next line, it no longer holds the clock back. Returns what that
+        made final."""
+        state = self._source(source)
+        state.heard, state.caught_up = True, True
+        if self._clock is None:
+            return list(self._start())
+        return list(self._advance(self._clock))
+
+    def _source(self, name: str) -> _Source:
+        try:
+            return self._sources[name]
+        except KeyError:
+            raise UnknownSourceError(f"no source {name!r}; there are {self.sources}") from None
+
+    def _start(self) -> Iterator[Finding]:
+        """Once every source is heard from and a line has come: the clock starts at the
+        earliest line, and the lines kept until now are taken."""
+        if not self._waiting or not all(s.heard for s in self._sources.values()):
+            return
+        first = window_start(min(line.time for line in self._waiting), self.window)
+        clock = _Clock(scoring_from=first + self.window, closed_before=first + self.window)
+        self._clock = clock
+        waiting, self._waiting = self._waiting, []
+        for line in waiting:
+            self._place(line, clock)
+        yield from self._advance(clock)
+
+    def _place(self, line: Line, clock: _Clock) -> None:
         if line.time < clock.scoring_from:
             self._warmup(line)
         else:
             self._take(line, clock)
-        clock.latest = max(clock.latest, line.time)
-        return list(self._advance(clock))
+
+    def _time(self) -> datetime | None:
+        """The time of the source furthest behind, among those not caught up; when every
+        source is caught up, the latest line time of all."""
+        sources = self._sources.values()
+        behind = [s.latest for s in sources if not s.caught_up and s.latest is not None]
+        if behind:
+            return min(behind)
+        seen = [s.latest for s in sources if s.latest is not None]
+        return max(seen) if seen else None
 
     def _warmup(self, line: Line) -> None:
         self.stats.warmup_lines += 1
@@ -254,7 +344,13 @@ class Detector:
     # ---------------------------------------------------------------- what becomes final
 
     def _advance(self, clock: _Clock) -> Iterator[Finding]:
-        watermark = clock.latest - self.settings.lateness
+        time = self._time()
+        if time is None:
+            return
+        watermark = time - self.settings.lateness
+        if clock.watermark is not None:
+            watermark = max(watermark, clock.watermark)  # it never goes back
+        clock.watermark = watermark
         closing = window_start(watermark, self.window)
         while clock.closed_before < closing:
             yield from self._close(clock.closed_before)
