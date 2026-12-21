@@ -235,6 +235,35 @@ def _build_parser() -> argparse.ArgumentParser:
         help="platform-db (default: PLATFORM_DATABASE_URL, else the local stack's)",
     )
 
+    chaos_eval = commands.add_parser(
+        "chaos-eval",
+        help="how well a chaos campaign's faults were caught: recall, precision, false alarms,"
+        " time-to-detect (ADR 0043)",
+    )
+    chaos_eval.add_argument(
+        "--campaign", type=int, help="its ID (default: the latest campaign that has ended)"
+    )
+    chaos_eval.add_argument(
+        "--margin",
+        type=int,
+        default=120,
+        help="seconds after a fault was healed that its symptoms still count as the fault",
+    )
+    chaos_eval.add_argument(
+        "--results", type=Path, default=Path("../docs/results/chaos-eval.md"), help="the page"
+    )
+    chaos_eval.add_argument(
+        "--report-dir",
+        type=Path,
+        default=Path("reports/chaos"),
+        help="where campaign-<id>.json goes: every fault and incident, and the numbers",
+    )
+    chaos_eval.add_argument(
+        "--database-url",
+        default=os.environ.get("PLATFORM_DATABASE_URL"),
+        help="platform-db (default: PLATFORM_DATABASE_URL, else the local stack's)",
+    )
+
     windows = commands.add_parser(
         "train-shop-windows",
         help="the shop's window model: PCA (deployed, ONNX) and Isolation Forest per service",
@@ -423,6 +452,56 @@ def _export_shop(args: argparse.Namespace) -> int:
         return 1
     print(json.dumps(summary, indent=2))
     print(f"wrote {out_dir}")
+    return 0
+
+
+def _chaos_eval(args: argparse.Namespace) -> int:
+    """Evaluate a chaos campaign against the incidents it caused (task 5.6, ADR 0043)."""
+    from logad.chaos_eval import EvaluationError, evaluate_campaign
+    from logad.shop import DEFAULT_DATABASE_URL, UnreachableError
+
+    if args.margin < 0:
+        print("--margin is a number of seconds, 0 or more")
+        return 1
+    try:
+        report = evaluate_campaign(
+            args.database_url or DEFAULT_DATABASE_URL,
+            args.results,
+            args.report_dir,
+            campaign=args.campaign,
+            margin_s=args.margin,
+        )
+    except ModuleNotFoundError as error:
+        if error.name != "psycopg":
+            raise
+        print("logad chaos-eval needs psycopg: uv sync --all-packages --all-extras")
+        return 1
+    except (EvaluationError, UnreachableError) as error:
+        print(f"nothing evaluated: {error}")
+        return 1
+    s, ttd = report["summary"], report["summary"]["time_to_detect_s"]
+
+    def seconds(value: float | None) -> str:
+        return "-" if value is None else f"{value:.0f} s"
+
+    per_hour = s["false_alarms_per_hour"]
+    print(
+        f"campaign {report['campaign']['id']}: {s['detected']} of {s['faults']} faults detected,"
+        f" {s['matched']} of {s['incidents']} incidents matched a fault,"
+        f" {s['false_alarms']} false alarms in {s['normal_hours']:.1f} h of normal traffic"
+        + ("" if per_hour is None else f" ({per_hour:.2f} an hour)")
+    )
+    print(
+        f"time-to-detect: median {seconds(ttd['median'])}, p90 {seconds(ttd['p90'])},"
+        f" slowest {seconds(ttd['max'])}"
+    )
+    for name, sc in report["scenarios"].items():
+        print(
+            f"  {name:<15} {sc['detected']} of {sc['faults']} detected,"
+            f" median {seconds(sc['median_s'])}"
+        )
+    written = args.report_dir / f"campaign-{report['campaign']['id']}.json"
+    print(f"wrote {args.results} and {written}")
     return 0
 
 
@@ -657,6 +736,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
     elif args.command == "export":
         return _export_shop(args)
+    elif args.command == "chaos-eval":
+        return _chaos_eval(args)
     elif args.command == "train-shop-windows":
         return _train_shop_windows(args)
     elif args.command == "register-shop-windows":

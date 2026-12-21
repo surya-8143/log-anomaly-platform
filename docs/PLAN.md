@@ -272,6 +272,8 @@ log-anomaly-platform/
   - (b) `services/correlator` ([ADR 0041](adr/0041-incident-correlator.md)): one incident at a time across services, every anomaly while it is open joins it; it resolves once 3 minutes past its last anomaly are judged; severity only rises. The plan's "within 60 s of each other" became "fewer than 3 normal minutes between them".
   - (c) Discord ([ADR 0042](adr/0042-discord-notifier.md)): the events table is an outbox; at most one message every 5 s with up to 10 events; Discord's rate limits followed; back-off when it fails; stops on a refused webhook. The URL is the user's, in `.env`, and never logged.
 - [ ] 5.6 Evaluation: a chaos campaign (~20 faults over ~4 h) writes `docs/results/chaos-eval.md` with recall, precision, false alarms per hour, median and p90 time-to-detect, and a breakdown per scenario.
+  - (a) `logad chaos-eval` ([ADR 0043](adr/0043-chaos-evaluation.md)): a fault is caught when an incident took an anomaly whose lines' time meets the fault (from its injection to 2 min after it was healed); time-to-detect runs to that anomaly's arrival in an incident; false alarms are counted per hour of the minutes the detector scored outside faults.
+  - (b) The campaign ([runbook](runbooks/chaos-eval.md)): 24 faults, so each of the 6 scenarios runs 4 times, over about 4 h, with everything in Compose.
 - [ ] 5.7 Tests:
   - Unit tests for windowing and buffering.
   - Model-behavior tests: a known bad sequence is flagged, a known normal one isn't.

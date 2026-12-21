@@ -235,6 +235,14 @@ tasks:
     cmds:
       - uv run chaos-controller stop-campaign {{.CLI_ARGS}}
 
+  chaos:eval:
+    desc: "How well a campaign's faults were caught (ADR 0043): writes docs/results/chaos-eval.md and ml/reports/chaos/campaign-N.json (`-- --campaign N`, default the latest that ended)"
+    dir: ml
+    cmds:
+      - >-
+        export PLATFORM_DATABASE_URL="postgresql://platform:${PLATFORM_DB_PASSWORD:-platform-local}@127.0.0.1:5434/platform"
+        && uv run logad chaos-eval {{.CLI_ARGS}}
+
   # ---------------------------------------------------------------- detector (Phase 5)
   # The detector and the incident correlator run in Compose:
   # task up PROFILES=shop,pipeline,ml,detector (ADR 0037, 0038, 0041).

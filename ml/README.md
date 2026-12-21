@@ -12,6 +12,7 @@ Run from the repo root:
 task ml:download     # fetch and verify Loghub HDFS_v1 into ml/data/raw/
 task ml:export-shop  # the shop's own logs from platform-db (traces, windows, fault labels)
 task ml:train-shop   # the shop's live models: windows (PCA per service, ONNX) and traces (known patterns)
+task chaos:eval      # how well a chaos campaign's faults became incidents (docs/results/chaos-eval.md)
 task ml:test         # run the logad tests
 ```
 
@@ -30,5 +31,7 @@ The shop's own dataset is made here, not downloaded. `logad export` (installed w
 The shop's window model is trained on that baseline (`logad train-shop-windows`, `ml/src/logad/shop_windows.py`): one PCA residual model per service, exported as ONNX with a manifest of its features and thresholds, and registered in MLflow as `shop_windows`. Isolation Forest is trained on the same minutes for comparison. Why, and how the threshold is set: [ADR 0033](../docs/adr/0033-shop-window-model.md); the numbers: [results](../docs/results/shop-windows.md).
 
 The shop's trace model is trained on the same baseline (`logad train-shop-traces`, `ml/src/logad/shop_traces.py`): the known patterns of normal traces (a trace's keys, sorted), written as `traces.json` and registered in MLflow as `shop_traces`. A trace alerts when its pattern is not one of them. LogBERT-lite is trained on the same patterns for comparison. Why: [ADR 0034](../docs/adr/0034-shop-trace-model.md); the numbers: [results](../docs/results/shop-traces.md).
+
+The whole platform is evaluated on a chaos campaign (`logad chaos-eval`, `ml/src/logad/chaos_eval.py`): it reads the campaign's faults, the correlator's incidents and the detector's scored minutes from platform-db, and gives incident recall and precision, false alarms per hour of normal traffic, and time-to-detect, per scenario. How faults and incidents are matched: [ADR 0043](../docs/adr/0043-chaos-evaluation.md); running a campaign: [the runbook](../docs/runbooks/chaos-eval.md).
 
 Loghub: Jieming Zhu, Shilin He, Pinjia He, Jinyang Liu, Michael R. Lyu. _Loghub: A Large Collection of System Log Datasets for AI-driven Log Analytics._ ISSRE 2023.
