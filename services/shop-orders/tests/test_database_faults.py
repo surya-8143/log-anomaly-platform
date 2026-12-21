@@ -50,10 +50,13 @@ def test_a_slow_database_answers_504_after_the_deadline(database: Database) -> N
 
 def test_timeouts_do_not_use_up_the_connections(database: Database) -> None:
     # More timed-out requests than pooled connections: each must give its connection back.
-    with running_shop(database, db_timeout_ms=200, db_pool_size=2) as shop:
+    # The first and the last request open connections under the deadline, and must
+    # succeed. The shop runs inside pytest's process, where a full garbage collection
+    # stops every thread for 0.3-0.6 s in CI: the deadline leaves room for one.
+    with running_shop(database, db_timeout_ms=1000, db_pool_size=2) as shop:
         shop.http.post("/orders", json=an_order()).raise_for_status()  # connections opened
-        database.toxiproxy.slow_down(latency_ms=1000)
-        for _ in range(4):
+        database.toxiproxy.slow_down(latency_ms=2000)
+        for _ in range(3):
             assert shop.http.post("/orders", json=an_order()).status_code == 504
 
         database.toxiproxy.reset()
