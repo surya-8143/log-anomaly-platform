@@ -1,0 +1,112 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/surya-8143/log-anomaly-platform/blob/main/contracts/anomalies.schema.json",
+  "title": "Anomaly",
+  "description": "One message on the topic anomalies: something the detector judged unusual, either one service's minute (kind window, the window model, ADR 0033) or one request (kind trace, the trace model, ADR 0034). Written by the detector (ADR 0035, 0036); the Kafka key is the first of services. Delivered at least once: readers drop repeats by anomaly_id. Readers ignore fields they do not know (ADR 0027).",
+  "type": "object",
+  "required": [
+    "anomaly_id",
+    "kind",
+    "detected_at",
+    "start",
+    "end",
+    "services",
+    "trace_id",
+    "score",
+    "threshold",
+    "lines",
+    "errors",
+    "keys",
+    "unseen",
+    "model",
+    "model_version"
+  ],
+  "properties": {
+    "anomaly_id": {
+      "description": "A hash of what was judged and by which model version: the same verdict always has the same ID.",
+      "type": "string",
+      "pattern": "^[0-9a-f]{32}$"
+    },
+    "kind": {
+      "description": "window: one service's minute scored at or above its threshold. trace: one request whose lines are not a known pattern.",
+      "enum": ["window", "trace"]
+    },
+    "detected_at": {
+      "description": "When the detector raised it, by the detector's clock (UTC). The lines' own times are start and end.",
+      "type": "string",
+      "format": "date-time"
+    },
+    "start": {
+      "description": "window: the minute's start. trace: the time of its first line.",
+      "type": "string",
+      "format": "date-time"
+    },
+    "end": {
+      "description": "window: the minute's end, not included (start + 60 s). trace: the time of its last line.",
+      "type": "string",
+      "format": "date-time"
+    },
+    "services": {
+      "description": "window: its one service. trace: the services the request went through, each once, in the order they first wrote.",
+      "type": "array",
+      "items": { "type": "string" },
+      "minItems": 1
+    },
+    "trace_id": {
+      "description": "trace: the request's W3C trace ID (ADR 0017). window: null.",
+      "type": ["string", "null"],
+      "pattern": "^[0-9a-f]{32}$"
+    },
+    "score": {
+      "description": "window: the model's score for the minute. trace: null (a pattern is known or not).",
+      "type": ["number", "null"]
+    },
+    "threshold": {
+      "description": "window: its service's threshold; the minute alerts when score >= threshold. trace: null.",
+      "type": ["number", "null"]
+    },
+    "lines": {
+      "description": "window: the service's lines in the minute (0 when it wrote nothing). trace: the request's lines.",
+      "type": "integer",
+      "minimum": 0
+    },
+    "errors": {
+      "description": "How many of those lines have the level error or fatal.",
+      "type": "integer",
+      "minimum": 0
+    },
+    "keys": {
+      "description": "trace: its lines' keys (ADR 0032) in time order, the first 100 if it has more. window: null.",
+      "type": ["array", "null"],
+      "items": { "type": "string" },
+      "maxItems": 100
+    },
+    "unseen": {
+      "description": "Its keys that training never saw (window: that service never wrote them in a normal minute; trace: no normal request wrote them), the most common first, at most 3.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/UnseenKey" },
+      "maxItems": 3
+    },
+    "model": {
+      "description": "The registered model that judged it: shop_windows (kind window) or shop_traces (kind trace).",
+      "enum": ["shop_windows", "shop_traces"]
+    },
+    "model_version": {
+      "description": "That model's version in the MLflow registry, or null when the detector loaded it from a folder.",
+      "type": ["integer", "null"],
+      "minimum": 1
+    }
+  },
+  "$defs": {
+    "UnseenKey": {
+      "title": "UnseenKey",
+      "description": "A key training never saw, and how many of the anomaly's lines had it.",
+      "type": "object",
+      "required": ["key", "lines"],
+      "properties": {
+        "key": { "type": "string", "minLength": 1 },
+        "lines": { "type": "integer", "minimum": 1 }
+      }
+    }
+  }
+}

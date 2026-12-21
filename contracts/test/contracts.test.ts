@@ -12,7 +12,7 @@ import { Ajv2020 } from "ajv/dist/2020.js";
 import addFormats from "ajv-formats";
 import { describe, expect, it } from "vitest";
 
-import type { ParsedLogEvent } from "../ts/index.ts";
+import type { Anomaly, ParsedLogEvent } from "../ts/index.ts";
 
 const CONTRACTS = join(import.meta.dirname, "..");
 
@@ -48,7 +48,7 @@ function validator<T>(topic: string): (message: unknown) => message is T {
 }
 
 it("has contracts", () => {
-  expect(topics()).toContain("logs.parsed");
+  expect(topics()).toEqual(["anomalies", "logs.parsed"]);
 });
 
 describe.each(topics())("%s", (topic) => {
@@ -97,6 +97,42 @@ describe("ParsedLogEvent", () => {
 
     expect(line(message)).toBe(
       "2026-12-15T22:05:20Z shop-payments - #23 panic: runtime error: index out of range [3] with length 3 (stderr), no trace",
+    );
+  });
+});
+
+describe("Anomaly", () => {
+  const isAnomaly = validator<Anomaly>("anomalies");
+
+  // What a reader such as the incident correlator does with a message (tsc checks it
+  // against the generated type).
+  function summary(anomaly: Anomaly): string {
+    const what =
+      anomaly.kind === "window"
+        ? `score ${anomaly.score?.toFixed(1)} >= ${anomaly.threshold?.toFixed(1)}`
+        : `trace ${anomaly.trace_id?.slice(0, 8)}, ${anomaly.keys?.length} keys`;
+    const unseen = anomaly.unseen.map((u) => `${u.key} x${u.lines}`).join("; ");
+    const version = anomaly.model_version === null ? "folder" : `v${anomaly.model_version}`;
+    return `${anomaly.start} ${anomaly.services.join(">")} ${what} (${anomaly.model} ${version})${unseen ? `: ${unseen}` : ""}`;
+  }
+
+  it("narrows a window anomaly to the type", () => {
+    const message = example("anomalies", "window-database-errors");
+
+    if (!isAnomaly(message)) throw new Error("window-database-errors should be valid");
+
+    expect(summary(message)).toBe(
+      "2026-12-16T10:05:00Z shop-orders score 1898.5 >= 2.0 (shop_windows v2): shop-orders | error | database error x14; shop-orders | error | request completed | POST /orders 504 x13; shop-orders | error | request completed | GET /orders/{order_id} 504 x1",
+    );
+  });
+
+  it("narrows a trace anomaly to the type", () => {
+    const message = example("anomalies", "trace-database-error");
+
+    if (!isAnomaly(message)) throw new Error("trace-database-error should be valid");
+
+    expect(summary(message)).toMatch(
+      /^2026-12-16T09:48:58.828000Z shop-storefront>shop-orders trace 003f2775, 5 keys \(shop_traces v1\)/,
     );
   });
 });
