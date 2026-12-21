@@ -1,22 +1,27 @@
-"""The Kafka loop's order: store, pass on, wait for logs.parsed to confirm, then mark the
-batch as read; and stop on any failure before marking it. Kafka here is a fake;
-test_pipeline.py runs the whole ingestor against a real Redpanda."""
+"""The Kafka loop's order: store, pass on, mark every partition's progress, wait for
+logs.parsed to confirm, then mark the batch as read; and stop on any failure before
+marking it. Kafka here is a fake; test_pipeline.py runs the whole ingestor against a
+real Redpanda."""
 
 import json
 import threading
 from collections import deque
 from collections.abc import Callable
+from datetime import datetime
 from typing import Literal
 
 import pytest
 from confluent_kafka import KafkaError, KafkaException, Message, TopicPartition
 
-from ingestor_testing import SHOP_PAYMENTS, message, record
+from contracts_testing import errors, undeclared_fields
+from ingestor_testing import DAY_NS, SHOP_PAYMENTS, T0, message, record
 from log_ingestor.config import Settings
 from log_ingestor.events import LogEvent
 from log_ingestor.ingest import Ingestor
 from log_ingestor.runner import Every, PublishError, loop
 from log_ingestor.templates import Templates
+from py_common import progress
+from py_common.contracts import IngestProgress
 
 Delivered = Callable[[KafkaError | None, Message], None]
 
@@ -60,18 +65,34 @@ class FakeProducer:
     def __init__(
         self, timeline: list[str], error: KafkaError | None = None, unconfirmed: int = 0
     ) -> None:
-        self.sent: list[tuple[str, bytes, bytes]] = []
+        self.sent: list[tuple[str, bytes | None, bytes]] = []  # log lines: topic, key, value
+        self.markers: list[tuple[int, bytes]] = []  # progress markers: partition, value
+        self.order: list[str] = []  # "line" or "marker <partition>", as produced
         self.full_once = False  # the first produce finds the local queue full
         self._waiting: list[Delivered] = []
         self._timeline = timeline
         self._error = error
         self._unconfirmed = unconfirmed
 
-    def produce(self, topic: str, *, value: bytes, key: bytes, on_delivery: Delivered) -> None:
+    def produce(
+        self,
+        topic: str,
+        *,
+        value: bytes,
+        key: bytes | None = None,
+        partition: int = -1,
+        headers: progress.Headers | None = None,
+        on_delivery: Delivered,
+    ) -> None:
         if self.full_once:
             self.full_once = False
             raise BufferError("Local: Queue full")
-        self.sent.append((topic, key, value))
+        if progress.is_progress(headers):
+            self.markers.append((partition, value))
+            self.order.append(f"marker {partition}")
+        else:
+            self.sent.append((topic, key, value))
+            self.order.append("line")
         self._waiting.append(on_delivery)
         self._timeline.append("produce")
 
@@ -98,12 +119,20 @@ class Run:
         self.store = MemoryStore(self.timeline)
         self.consumer = FakeConsumer(list(batches), self.stop, self.timeline)
         self.producer = FakeProducer(self.timeline, error, unconfirmed)
+        self.partitions = (0, 1, 2)  # logs.parsed's, as in Compose
 
     def __call__(self) -> None:
         settings = Settings(parsed_topic="logs.parsed", batch_wait_ms=1)
         ingestor = Ingestor(self.store, Templates())
         chores = [lambda: self.timeline.append("chores")]
-        loop(settings, ingestor, self.consumer, self.producer, self.stop, chores)
+        loop(settings, ingestor, self.consumer, self.producer, self.stop, chores, self.partitions)
+
+    def latest(self) -> list[datetime]:
+        """The time each progress marker gave, in the order they were sent."""
+        return [
+            IngestProgress.model_validate_json(v, strict=True).latest
+            for _, v in self.producer.markers
+        ]
 
 
 def kafka(*payloads: bytes) -> list[Message]:
@@ -116,7 +145,8 @@ def test_a_batch_is_marked_as_read_only_after_logs_parsed_confirmed_it() -> None
     run()
 
     # The chores run after the commit, never inside a batch; also after the empty poll.
-    assert run.timeline == ["store", *["produce"] * 4, "flush", "commit", "chores", "chores"]
+    # 4 lines, then a progress marker for each of the 3 partitions.
+    assert run.timeline == ["store", *["produce"] * 7, "flush", "commit", "chores", "chores"]
     topics = {topic for topic, _, _ in run.producer.sent}
     assert topics == {"logs.parsed"}
     assert {key for _, key, _ in run.producer.sent} == {b"shop-payments"}
@@ -136,10 +166,44 @@ def test_batch_after_batch_until_stopped() -> None:
     assert run.timeline.count("chores") == 4  # after each poll
 
 
+def test_after_its_lines_every_partition_gets_a_progress_marker() -> None:
+    """ADR 0039: the marker is behind the batch's lines in every partition, flushed
+    with them, and gives the time of the latest line read."""
+    run = Run(kafka(SHOP_PAYMENTS))
+
+    run()
+
+    assert run.producer.order == ["line"] * 4 + ["marker 0", "marker 1", "marker 2"]
+    assert run.latest() == [max(e.time for e in run.store.events.values())] * 3
+    for _, value in run.producer.markers:
+        assert errors("logs.parsed.progress", json.loads(value)) == []
+        assert undeclared_fields("logs.parsed.progress", json.loads(value)) == set()
+
+
+def test_the_progress_marker_never_goes_back() -> None:
+    later = message("shop-orders", record("order paid", time_ns=T0 + DAY_NS))
+    earlier = message("shop-orders", record("order shipped", time_ns=T0 + 1_000))
+    run = Run(kafka(later), kafka(earlier))
+
+    run()
+
+    marked = run.latest()
+    assert marked[:3] == marked[3:]  # the second batch's line was older
+    assert len(marked) == 6
+
+
+def test_no_marker_before_the_first_line() -> None:
+    run = Run(kafka(b"not json at all"))
+
+    run()
+
+    assert run.producer.markers == []
+
+
 def test_a_delivery_error_stops_before_marking_the_batch_as_read() -> None:
     run = Run(kafka(SHOP_PAYMENTS), error=KafkaError(KafkaError._MSG_TIMED_OUT))
 
-    with pytest.raises(PublishError, match=r"4 events refused by logs\.parsed.*_MSG_TIMED_OUT"):
+    with pytest.raises(PublishError, match=r"7 messages refused by logs\.parsed.*_MSG_TIMED_OUT"):
         run()
 
     assert run.timeline[-1] == "flush"  # no commit
@@ -148,7 +212,7 @@ def test_a_delivery_error_stops_before_marking_the_batch_as_read() -> None:
 def test_events_not_confirmed_in_time_stop_before_marking_the_batch_as_read() -> None:
     run = Run(kafka(SHOP_PAYMENTS), unconfirmed=2)
 
-    with pytest.raises(PublishError, match=r"2 events not confirmed by logs\.parsed"):
+    with pytest.raises(PublishError, match=r"2 messages not confirmed by logs\.parsed"):
         run()
 
     assert run.timeline[-1] == "flush"  # no commit

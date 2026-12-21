@@ -3,6 +3,7 @@ ADR 0026 promises, end to end. Each test gets its own topics; the database is em
 each one. Lines carry today's time, so retention never drops them in the middle of a test.
 """
 
+import threading
 import time
 import uuid
 from collections import Counter, defaultdict
@@ -25,6 +26,7 @@ from ingestor_testing import (
     wait_until,
 )
 from log_ingestor.config import Settings
+from log_ingestor.runner import TopicError, serve
 from log_ingestor.store import partition_name
 
 GROUP = "log-ingestor"
@@ -59,7 +61,8 @@ class Pipeline:
         assert ingestor.error is None
 
     def sent(self) -> list[Sent]:
-        return self.kafka.read_all(self.parsed)
+        """The log lines in logs.parsed (not the progress markers)."""
+        return [s for s in self.kafka.read_all(self.parsed) if not s.is_progress]
 
     def stored(self) -> int:
         return int(self.database.scalar("SELECT count(*) FROM log_events"))
@@ -127,6 +130,48 @@ def test_lines_go_through_to_postgres_and_logs_parsed(pipeline: Pipeline) -> Non
         assert [step for _, step in lines] == list(range(len(lines)))
     assert len(kinds(sent)) == 3  # one template per kind of line
     assert partition_name(old) not in pipeline.database.partitions()  # retention, at start
+
+
+def test_every_partition_ends_with_a_progress_marker_past_its_lines(
+    pipeline: Pipeline,
+) -> None:
+    """ADR 0039, what the detector counts on: in each partition, every line is followed
+    by a marker at or after its time, the markers never go back, and the partition
+    ends with one. A partition no service writes to gets the markers too."""
+    start = time.time_ns()
+    pipeline.kafka.produce(pipeline.raw, *checkouts(4, start))
+    pipeline.run_until_all_read()
+    pipeline.kafka.produce(pipeline.raw, *checkouts(3, start + 10 * SECOND_NS))
+    pipeline.run_until_all_read()
+
+    by_partition: dict[int, list[Sent]] = defaultdict(list)
+    for s in pipeline.kafka.read_all(pipeline.parsed):
+        by_partition[s.partition].append(s)
+    assert set(by_partition) == {0, 1, 2}
+    latest_line = max(datetime.fromisoformat(s.value["time"]) for s in pipeline.sent())
+    for messages in by_partition.values():
+        assert messages[-1].is_progress
+        marked = [datetime.fromisoformat(m.value["latest"]) for m in messages if m.is_progress]
+        assert marked == sorted(marked)
+        assert marked[-1] == latest_line
+        for n, s in enumerate(messages):
+            if not s.is_progress:
+                after = [m for m in messages[n:] if m.is_progress]
+                assert datetime.fromisoformat(after[0].value["latest"]) >= datetime.fromisoformat(
+                    s.value["time"]
+                )
+        for m in messages:
+            if m.is_progress:
+                assert errors("logs.parsed.progress", m.value) == []
+                assert m.key is None
+
+
+def test_it_stops_at_once_if_logs_parsed_is_missing(pipeline: Pipeline) -> None:
+    """It must know logs.parsed's partitions, for their progress markers."""
+    settings = pipeline.settings().model_copy(update={"parsed_topic": "no.such.topic"})
+
+    with pytest.raises(TopicError, match=r"topic no\.such\.topic"):
+        serve(settings, threading.Event())
 
 
 def test_a_restart_goes_on_where_the_last_run_stopped(pipeline: Pipeline) -> None:

@@ -7,6 +7,11 @@ before that point means the batch is read again: the database skips events it al
 has, and logs.parsed may get some events twice (each carries its event ID). Nothing is
 lost. On any error the process stops, and Compose or Kubernetes starts it again.
 
+After each batch's lines, every partition of logs.parsed gets a progress marker (ADR
+0039): the time of the latest line read so far. Kafka keeps a partition's order, so a
+reader that reaches the marker has that partition's lines up to then, even a partition
+whose services wrote nothing (py_common.progress).
+
 Between two batches the loop does its chores: refreshing the lag metric every few seconds,
 and dropping days older than the retention every hour (retention.py).
 """
@@ -36,6 +41,8 @@ from log_ingestor.config import SERVICE, Settings
 from log_ingestor.ingest import Ingestor
 from log_ingestor.store import Store
 from log_ingestor.templates import Templates
+from py_common import progress
+from py_common.contracts import IngestProgress
 from py_common.logs import get_logger
 
 logger = get_logger()
@@ -43,13 +50,18 @@ logger = get_logger()
 LAG_EVERY_S = 5.0  # how often the consumer lag metric is refreshed
 RETENTION_EVERY_S = 3_600.0  # how often days older than the retention are dropped
 FLUSH_TIMEOUT_S = 30.0  # how long logs.parsed may take to confirm a batch
+TOPICS_TIMEOUT_S = 10.0  # how long Kafka may take to say which partitions a topic has
 
 # What signal.signal takes and returns.
 Handler = Callable[[int, FrameType | None], Any] | int | signal.Handlers | None
 
 
 class PublishError(RuntimeError):
-    """logs.parsed did not confirm every event of a batch."""
+    """logs.parsed did not confirm every message of a batch (lines and markers)."""
+
+
+class TopicError(RuntimeError):
+    """logs.parsed does not exist, or Kafka could not say which partitions it has."""
 
 
 class Every:
@@ -88,7 +100,9 @@ class Writer(Protocol):
         topic: str,
         *,
         value: bytes,
-        key: bytes,
+        key: bytes | None = ...,
+        partition: int = ...,
+        headers: progress.Headers | None = ...,
         on_delivery: Callable[[KafkaError | None, Message], None],
     ) -> None: ...
     def poll(self, timeout: float) -> int: ...
@@ -124,10 +138,13 @@ def serve(settings: Settings, stop: threading.Event) -> None:
         with store.writer_lock(on_wait=lambda: logger.warning("waiting for the writer lock")):
             templates = Templates(store.load_parser_state())
             ingestor = Ingestor(store, templates)
-            consumer = Consumer(_consumer_config(settings))
             producer = Producer(_producer_config(settings))
+            partitions = _partitions(producer, settings.parsed_topic)  # before any reading
+            consumer = Consumer(_consumer_config(settings))
             consumer.subscribe([settings.raw_topic])
-            logger.info("ingestor started", templates=len(templates.texts()))
+            logger.info(
+                "ingestor started", templates=len(templates.texts()), partitions=len(partitions)
+            )
             chores = [
                 Every(LAG_EVERY_S, partial(_update_lag, consumer)),
                 Every(
@@ -138,7 +155,7 @@ def serve(settings: Settings, stop: threading.Event) -> None:
                 ),
             ]
             try:
-                loop(settings, ingestor, consumer, producer, stop, chores)
+                loop(settings, ingestor, consumer, producer, stop, chores, partitions)
             finally:
                 consumer.close()  # leaves the group at once, so a restart need not wait
                 producer.flush(FLUSH_TIMEOUT_S)
@@ -155,10 +172,13 @@ def loop(
     producer: Writer,
     stop: threading.Event,
     chores: Sequence[Callable[[], None]] = (),
+    partitions: Sequence[int] = (0,),
 ) -> None:
     """Batch after batch, until `stop` is set. After each poll, even one that brought
-    nothing, the chores run (each one knows itself whether it is due)."""
+    nothing, the chores run (each one knows itself whether it is due). `partitions` are
+    logs.parsed's, which each get a progress marker after every batch."""
     failures: list[KafkaError] = []
+    latest: datetime | None = None  # the latest line time read since the start
 
     def delivered(error: KafkaError | None, _: Message) -> None:
         if error is not None:
@@ -171,16 +191,24 @@ def loop(
             started = time.perf_counter()
             result = ingestor.process(payloads)
             for parsed in result.parsed:
-                _produce(producer, settings.parsed_topic, parsed.key, parsed.to_json(), delivered)
+                _produce(producer, settings.parsed_topic, parsed.to_json(), delivered,
+                         key=parsed.key)  # fmt: skip
+                if latest is None or parsed.event.time > latest:  # it never goes back
+                    latest = parsed.event.time
+            if latest is not None:  # after the lines, so behind them in every partition
+                marker = IngestProgress(latest=latest).model_dump_json().encode()
+                for partition in partitions:
+                    _produce(producer, settings.parsed_topic, marker, delivered,
+                             partition=partition, headers=progress.HEADERS)  # fmt: skip
             waiting = producer.flush(FLUSH_TIMEOUT_S)
             if failures:
                 raise PublishError(
-                    f"{len(failures)} events refused by {settings.parsed_topic}, "
+                    f"{len(failures)} messages refused by {settings.parsed_topic}, "
                     f"the first with: {failures[0]}"
                 )
             if waiting:
                 raise PublishError(
-                    f"{waiting} events not confirmed by {settings.parsed_topic} "
+                    f"{waiting} messages not confirmed by {settings.parsed_topic} "
                     f"within {FLUSH_TIMEOUT_S:.0f} s"
                 )
             consumer.commit(asynchronous=False)
@@ -207,16 +235,31 @@ def _payloads(messages: list[Message]) -> list[bytes]:
 def _produce(
     producer: Writer,
     topic: str,
-    key: bytes,
     value: bytes,
     delivered: Callable[[KafkaError | None, Message], None],
+    *,
+    key: bytes | None = None,
+    partition: int = -1,  # -1: chosen from the key
+    headers: progress.Headers | None = None,
 ) -> None:
     while True:
         try:
-            producer.produce(topic, value=value, key=key, on_delivery=delivered)
+            producer.produce(topic, value=value, key=key, partition=partition,
+                             headers=headers, on_delivery=delivered)  # fmt: skip
             return
         except BufferError:  # the producer's local queue is full: let it send some
             producer.poll(1.0)
+
+
+def _partitions(producer: Producer, topic: str) -> list[int]:
+    """logs.parsed's partitions, asked once at start; TopicError if it does not exist
+    (topics are made only by deploy/redpanda/create-topics.sh, ADR 0023, so a partition
+    added later needs a restart, as in the detector)."""
+    found = producer.list_topics(topic, timeout=TOPICS_TIMEOUT_S).topics.get(topic)
+    if found is None or found.error is not None or not found.partitions:
+        problem = "missing" if found is None or found.error is None else found.error.str()
+        raise TopicError(f"topic {topic}: {problem}")
+    return sorted(found.partitions)
 
 
 def _update_lag(consumer: Consumer) -> None:
@@ -257,6 +300,9 @@ def _producer_config(settings: Settings) -> dict[str, object]:
         "enable.idempotence": True,
         "compression.type": "zstd",
         "linger.ms": 20,  # a few ms to fill a batch; the whole batch is flushed anyway
+        # Topics are made only by create-topics.sh (ADR 0023). Without this, asking
+        # for a missing topic's partitions would create it on a broker that allows it.
+        "allow.auto.create.topics": False,
         "error_cb": _kafka_error,
         "logger": _librdkafka_logger(),
     }

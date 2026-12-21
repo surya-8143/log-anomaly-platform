@@ -10,7 +10,7 @@ import json
 import threading
 import time
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from types import TracebackType
 from typing import Any, Self
@@ -26,6 +26,7 @@ from testcontainers.community.postgres import PostgresContainer
 from log_ingestor.cli import migrate
 from log_ingestor.config import Settings
 from log_ingestor.runner import serve
+from py_common import progress
 
 ROOT = Path(__file__).resolve().parents[3]
 DATA = Path(__file__).parent / "data"
@@ -196,6 +197,12 @@ class Sent:
     partition: int
     key: bytes | None
     value: dict[str, Any]
+    headers: list[tuple[str, progress.Value]] = field(default_factory=list)
+
+    @property
+    def is_progress(self) -> bool:
+        """A progress marker on logs.parsed (ADR 0039), not a log line."""
+        return progress.is_progress(self.headers)
 
 
 @dataclass(frozen=True)
@@ -233,7 +240,10 @@ class Kafka:
                     message = consumer.poll(10.0)
                     assert message is not None, f"{topic}[{partition}] ended early"
                     assert message.error() is None, message.error()
-                    sent.append(Sent(partition, message.key(), json.loads(message.value() or b"")))
+                    value = json.loads(message.value() or b"")
+                    headers = message.headers() or []
+                    pairs = list(headers.items() if isinstance(headers, dict) else headers)
+                    sent.append(Sent(partition, message.key(), value, pairs))
                     if message.offset() == high - 1:
                         break
         finally:

@@ -2,10 +2,11 @@
 
 The shapes of the platform's messages, one JSON Schema per Kafka topic: the source of truth (ADR 0027). Code for each language is generated from them; never edit the generated files.
 
-| Topic         | Schema                                             | Python (`py_common.contracts`) | TypeScript (`contracts/ts`) |
-| ------------- | -------------------------------------------------- | ------------------------------ | --------------------------- |
-| `logs.parsed` | [logs.parsed.schema.json](logs.parsed.schema.json) | `ParsedLogEvent`               | `ParsedLogEvent`            |
-| `anomalies`   | [anomalies.schema.json](anomalies.schema.json)     | `Anomaly`                      | `Anomaly`                   |
+| Topic         | Schema                                                               | Python (`py_common.contracts`) | TypeScript (`contracts/ts`) |
+| ------------- | -------------------------------------------------------------------- | ------------------------------ | --------------------------- |
+| `logs.parsed` | [logs.parsed.schema.json](logs.parsed.schema.json)                   | `ParsedLogEvent`               | `ParsedLogEvent`            |
+| `logs.parsed` | [logs.parsed.progress.schema.json](logs.parsed.progress.schema.json) | `IngestProgress`               | `IngestProgress`            |
+| `anomalies`   | [anomalies.schema.json](anomalies.schema.json)                       | `Anomaly`                      | `Anomaly`                   |
 
 ## Read a message
 
@@ -32,6 +33,8 @@ const isParsedLogEvent = ajv.compile<ParsedLogEvent>(schema);
 ```
 
 Readers ignore fields they do not know: a writer may add one before every reader is updated.
+
+`logs.parsed` carries two kinds of message: log lines, and log-ingestor's progress markers (ADR 0039), which have the Kafka header `kind: progress`. A schema file is named after its topic; `logs.parsed.progress` is the markers' (not a topic of its own). In Python, `py_common.progress.is_progress(message.headers())` tells them apart.
 
 ## Change a contract
 

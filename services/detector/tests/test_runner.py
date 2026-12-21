@@ -42,7 +42,8 @@ from detector_testing import (
     window_model,
     window_score,
 )
-from py_common.contracts import Anomaly, ParsedLogEvent
+from py_common import progress
+from py_common.contracts import Anomaly, IngestProgress, ParsedLogEvent
 
 Delivered = Callable[[KafkaError | None, Message], None]
 S = timedelta(seconds=1)
@@ -309,6 +310,24 @@ def test_a_message_that_breaks_the_contract_is_skipped_and_counted() -> None:
     assert metric("detector_invalid_messages_total") == before + 3
     assert run.detector.stats.lines == 1
     assert "commit" in run.timeline  # otherwise one bad message would be read forever
+
+
+def test_a_progress_marker_is_not_a_line() -> None:
+    """log-ingestor's markers (ADR 0039) are skipped quietly, not counted as broken."""
+    marker = Message(
+        topic=TOPIC,
+        partition=0,
+        offset=0,
+        value=IngestProgress(latest=T0).model_dump_json().encode(),
+        headers=progress.HEADERS,
+    )
+    invalid = metric("detector_invalid_messages_total")
+    run = Run([marker, *lines(0, line(at=T0 + 10 * S))])
+
+    run()
+
+    assert run.detector.stats.lines == 1
+    assert metric("detector_invalid_messages_total") == invalid
 
 
 def test_a_passing_kafka_error_is_skipped() -> None:

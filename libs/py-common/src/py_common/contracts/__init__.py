@@ -6,5 +6,6 @@ Readers validate with `Model.model_validate_json(value, strict=True)` (ADR 0027)
 
 from py_common.contracts.anomalies import Anomaly
 from py_common.contracts.logs_parsed import ParsedLogEvent
+from py_common.contracts.logs_parsed_progress import IngestProgress
 
-__all__ = ["Anomaly", "ParsedLogEvent"]
+__all__ = ["Anomaly", "IngestProgress", "ParsedLogEvent"]
