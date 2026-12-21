@@ -81,11 +81,13 @@ known-first-party = [
     "log_ingestor",
     "chaos_controller",
     "detector",
+    "correlator",
     "contracts_testing",
     "orders_testing",
     "ingestor_testing",
     "chaos_testing",
     "detector_testing",
+    "correlator_testing",
     "deploy_testing",
 ]
 
@@ -136,6 +138,7 @@ pythonpath = [
     "services/log-ingestor/tests",
     "services/chaos-controller/tests",
     "services/detector/tests",
+    "services/correlator/tests",
     "deploy/tests",
 ]
 

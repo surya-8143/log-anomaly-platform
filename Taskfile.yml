@@ -236,7 +236,8 @@ tasks:
       - uv run chaos-controller stop-campaign {{.CLI_ARGS}}
 
   # ---------------------------------------------------------------- detector (Phase 5)
-  # The detector runs in Compose: task up PROFILES=shop,pipeline,ml,detector (ADR 0037, 0038).
+  # The detector and the incident correlator run in Compose:
+  # task up PROFILES=shop,pipeline,ml,detector (ADR 0037, 0038, 0041).
   detector:run:
     desc: "Migrate platform-db, then run the detector on this machine with MLflow's champion models, metrics on http://127.0.0.1:8130/metrics (needs `task up PROFILES=pipeline,ml`; stop its container first: `docker compose stop detector`)"
     env:
@@ -260,6 +261,29 @@ tasks:
         round(threshold::numeric, 2) AS threshold, lines, errors,
         unseen->0->>'key' AS most_common_unseen, published_at IS NOT NULL AS sent
         FROM detector.anomalies ORDER BY detected_at DESC, anomaly_id LIMIT 20"
+
+  correlator:run:
+    desc: "Migrate platform-db, then run the incident correlator on this machine, metrics on http://127.0.0.1:8140/metrics (needs `task up PROFILES=pipeline`; stop its container first: `docker compose stop correlator`)"
+    env:
+      HOST: 127.0.0.1
+    cmds:
+      # platform-db on 127.0.0.1:5434 and Redpanda on 127.0.0.1:19092 (the default).
+      - >-
+        export DATABASE_URL="postgresql+psycopg://platform:${PLATFORM_DB_PASSWORD:-platform-local}@127.0.0.1:5434/platform"
+        && uv run correlator migrate
+        && uv run correlator run
+
+  correlator:incidents:
+    desc: The latest 10 incidents (incidents.incidents in platform-db), newest first
+    cmds:
+      - >-
+        docker compose exec platform-db psql -U platform -d platform -c "
+        SELECT left(incident_id, 8) AS incident, status, severity,
+        to_char(started_at AT TIME ZONE 'UTC', 'MM-DD HH24:MI:SS') AS started_utc,
+        to_char(last_end_at AT TIME ZONE 'UTC', 'HH24:MI:SS') AS last_end_utc,
+        array_to_string(services, ', ') AS services, windows, traces,
+        unseen->0->>'key' AS most_common_unseen
+        FROM incidents.incidents ORDER BY started_at DESC LIMIT 10"
 
   # ---------------------------------------------------------------- ML (logad)
   ml:download:

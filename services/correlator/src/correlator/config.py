@@ -1,0 +1,59 @@
+"""The correlator's settings: environment variables, with defaults for the laptop."""
+
+from typing import Annotated, Literal
+
+from pydantic import AfterValidator, Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
+from sqlalchemy import make_url
+from sqlalchemy.exc import ArgumentError
+
+from py_common.logs import LogLevel
+
+SERVICE = "correlator"
+
+# The laptop's platform-db (Compose publishes it on port 5434). In Compose, DATABASE_URL
+# names platform-db.
+DEFAULT_DATABASE_URL = "postgresql+psycopg://platform:platform-local@127.0.0.1:5434/platform"
+
+
+def _database_url(value: str) -> str:
+    try:
+        url = make_url(value)
+    except ArgumentError as exc:
+        raise ValueError(f"not a database URL: {exc}") from exc
+    if url.drivername != "postgresql+psycopg":
+        raise ValueError("must start with postgresql+psycopg:// (Postgres, psycopg 3 driver)")
+    return value
+
+
+class Settings(BaseSettings):
+    """Read from environment variables of the same name in capitals, such as DATABASE_URL."""
+
+    model_config = SettingsConfigDict(frozen=True, extra="ignore")
+
+    # Programs on the laptop reach Redpanda on 127.0.0.1:19092; containers on redpanda:9092.
+    kafka_brokers: str = Field(default="127.0.0.1:19092", min_length=1)
+    anomalies_topic: str = Field(default="anomalies", min_length=1)
+    # Redpanda remembers, for this group, how far the anomalies topic was read.
+    group_id: str = Field(default="correlator", min_length=1)
+    # Where a group with nothing marked as read starts: at new anomalies (latest), or at
+    # the oldest Redpanda still keeps (earliest: a week of anomalies, ADR 0023), which
+    # makes incidents of all of them.
+    start_from: Literal["latest", "earliest"] = "latest"
+    # One batch: up to this many messages, or what arrived within batch_wait_ms. Its
+    # incidents are stored before it is marked as read.
+    batch_messages: int = Field(default=1_000, ge=1, le=100_000)
+    batch_wait_ms: int = Field(default=500, ge=1, le=60_000)
+    # An incident resolves once the detector has judged this long past the end of its
+    # latest anomaly with no new one: 3 minutes, the plan's "3 normal windows" (ADR 0041).
+    resolve_after_s: int = Field(default=180, ge=60, le=86_400)
+    database_url: Annotated[str, AfterValidator(_database_url)] = DEFAULT_DATABASE_URL
+    # Prometheus metrics on http://HOST:METRICS_PORT/metrics.
+    host: str = "0.0.0.0"  # noqa: S104 (in a container, every interface is the point)
+    metrics_port: int = Field(default=8140, ge=0, le=65_535)
+    log_level: LogLevel = "info"
+
+    @property
+    def database_for_logs(self) -> str:
+        """The database URL without its password."""
+        return make_url(self.database_url).render_as_string(hide_password=True)
