@@ -1,0 +1,373 @@
+"""The detector's core with stand-in models: when windows and traces become final, what
+is left out, and that the order lines arrive in does not change the verdicts.
+
+The stand-in window model scores a row as the sum of its features (`SumSession`); the
+stand-in trace model knows the patterns a test gives it.
+"""
+
+from __future__ import annotations
+
+import random
+from collections import Counter
+from collections.abc import Iterable
+from dataclasses import replace
+from datetime import datetime, timedelta
+
+import pytest
+
+from detector.detect import (
+    Detector,
+    DetectorSettings,
+    Finding,
+    TraceAnomaly,
+    WindowLengthChangedError,
+    WindowScore,
+)
+from detector.lines import Line
+from detector_testing import (
+    MINUTE,
+    ORDERS,
+    PAYMENTS,
+    SERVICES,
+    SF,
+    T0,
+    line,
+    lines_of,
+    models,
+    request,
+    shop_rows,
+)
+
+S = timedelta(seconds=1)
+CHECKOUT = ["shop-storefront | info | checkout started", "shop-orders | info | order created"]
+
+
+def feed(detector: Detector, lines: Iterable[Line]) -> list[Finding]:
+    return [finding for added in lines for finding in detector.add(added)]
+
+
+def windows(findings: Iterable[Finding]) -> list[WindowScore]:
+    return [f for f in findings if isinstance(f, WindowScore)]
+
+
+def traces(findings: Iterable[Finding]) -> list[TraceAnomaly]:
+    return [f for f in findings if isinstance(f, TraceAnomaly)]
+
+
+def tick(at: datetime) -> Line:
+    """A line with no trace, to move the detector's time on."""
+    return line(PAYMENTS, "tick", at=at)
+
+
+# ---------------------------------------------------------------- settings
+
+
+def test_settings_must_make_sense() -> None:
+    with pytest.raises(ValueError, match="lateness"):
+        DetectorSettings(lateness=-S)
+    with pytest.raises(ValueError, match="trace_idle"):
+        DetectorSettings(trace_idle=timedelta(0))
+    with pytest.raises(ValueError, match="remember_traces"):
+        DetectorSettings(remember_traces=10 * S)
+
+
+# ---------------------------------------------------------------- windows
+
+
+def test_the_first_window_is_warm_up_and_is_never_scored() -> None:
+    detector = Detector(models())
+
+    found = feed(detector, [line(at=T0 + 10 * S), line(at=T0 + 50 * S), tick(T0 + 3 * MINUTE)])
+
+    assert detector.scoring_from == T0 + MINUTE
+    assert detector.stats.warmup_lines == 2
+    assert all(w.start >= T0 + MINUTE for w in windows(found))
+
+
+def test_a_window_closes_once_the_watermark_reaches_its_end() -> None:
+    detector = Detector(models())
+    feed(detector, [line(at=T0 + 10 * S), line(SF, "hello", at=T0 + 65 * S)])
+
+    assert feed(detector, [line(ORDERS, "x", at=T0 + 2 * MINUTE + 14 * S)]) == []
+    assert detector.watermark == T0 + MINUTE + 59 * S
+    found = feed(detector, [line(ORDERS, "x", at=T0 + 2 * MINUTE + 15 * S)])
+
+    assert [(w.service, w.start, w.end, w.lines) for w in windows(found)] == [
+        (ORDERS, T0 + MINUTE, T0 + 2 * MINUTE, 0),  # silent services are scored too
+        (PAYMENTS, T0 + MINUTE, T0 + 2 * MINUTE, 0),
+        (SF, T0 + MINUTE, T0 + 2 * MINUTE, 1),
+    ]
+    assert detector.stats.windows_scored == 3
+
+
+def test_a_window_is_scored_by_its_services_model_and_alerts_at_its_threshold() -> None:
+    keys: dict[str, list[str]] = {s: [] for s in SERVICES}
+    keys[SF] = ["shop-storefront | info | request completed | GET /products 200"]
+    detector = Detector(models(keys=keys, threshold=13.0))
+    feed(detector, [line(at=T0)])
+
+    found = feed(
+        detector,
+        [
+            request(SF, "GET", "/products", 200, at=T0 + 61 * S, duration_ms=4.0),
+            request(SF, "GET", "/products", 503, at=T0 + 62 * S, duration_ms=2.0),
+            line(SF, "boom", at=T0 + 63 * S, severity="error"),
+            tick(T0 + 2 * MINUTE + 15 * S),
+        ],
+    )
+    (score,) = (w for w in windows(found) if w.service == SF)
+
+    # key=GET 200: 1, unseen: 2, lines: 3, errors: 2, warnings: 0, requests: 2,
+    # server_errors: 1, p50: 3, p95: 3.9, max: 4
+    assert score.score == pytest.approx(1 + 2 + 3 + 2 + 2 + 1 + 3 + 3.9 + 4)
+    assert score.threshold == 13.0
+    assert score.alert
+    assert (score.lines, score.errors) == (3, 2)
+    assert score.unseen == (
+        ("shop-storefront | error | boom", 1),
+        ("shop-storefront | error | request completed | GET /products 503", 1),
+    )
+    assert score.model_version == 2
+    assert not replace(score, score=12.99).alert
+    assert replace(score, score=13.0).alert  # score >= threshold
+
+
+def test_a_window_names_its_three_most_common_unseen_keys() -> None:
+    detector = Detector(models())
+    feed(detector, [line(at=T0)])
+    written = ["a"] * 1 + ["c"] * 2 + ["b"] * 3 + ["d"] * 3  # by count, then by name
+    found = feed(detector, [line(SF, t, at=T0 + 61 * S) for t in written])
+    found += feed(detector, [tick(T0 + 2 * MINUTE + 15 * S)])
+    (score,) = (w for w in windows(found) if w.service == SF)
+
+    assert score.unseen == (
+        ("shop-storefront | info | b", 3),
+        ("shop-storefront | info | d", 3),
+        ("shop-storefront | info | c", 2),
+    )
+
+
+def test_a_minute_with_no_line_at_all_is_not_scored() -> None:
+    detector = Detector(models())
+    found = feed(
+        detector,
+        [
+            line(at=T0),
+            line(at=T0 + 70 * S),
+            # minute 2: nothing (the pipeline was down)
+            line(at=T0 + 3 * MINUTE + 10 * S),
+            tick(T0 + 5 * MINUTE + 15 * S),  # minute 4 closes: nothing in it either
+        ],
+    )
+
+    assert sorted({w.start for w in windows(found)}) == [T0 + MINUTE, T0 + 3 * MINUTE]
+    assert detector.stats.windows_silent == 2  # minutes 2 and 4
+    assert detector.stats.windows_scored == 2 * len(SERVICES)
+
+
+def test_a_line_within_the_lateness_counts_and_a_later_one_does_not() -> None:
+    detector = Detector(models())
+    feed(detector, [line(at=T0), line(at=T0 + 61 * S), line(at=T0 + 2 * MINUTE + 14 * S)])
+    feed(detector, [line(SF, "on time", at=T0 + 119 * S)])  # 15 s behind the latest: in time
+    feed(detector, [tick(T0 + 2 * MINUTE + 15 * S)])  # minute 1 closes
+    found = feed(detector, [line(SF, "too late", at=T0 + 100 * S)])
+
+    assert found == []
+    assert detector.stats.late_lines == 1
+    closed = feed(detector, [tick(T0 + 4 * MINUTE)])
+    assert {w.start for w in windows(closed)} == {T0 + 2 * MINUTE}
+
+
+def test_a_line_seen_twice_counts_once() -> None:
+    detector = Detector(models())
+    twice = line(SF, "hello", at=T0 + 61 * S, trace_id="t1")
+    found = feed(detector, [line(at=T0), twice, twice, tick(T0 + 2 * MINUTE + 15 * S)])
+    (score,) = (w for w in windows(found) if w.service == SF)
+
+    assert score.lines == 1
+    assert detector.stats.duplicates == 1
+    assert detector.stats.lines == 4
+
+
+# ---------------------------------------------------------------- traces
+
+
+def checkout(at: datetime, trace_id: str, *extra: str) -> list[Line]:
+    lines = [
+        line(SF, "checkout started", at=at, trace_id=trace_id),
+        line(ORDERS, "order created", at=at + timedelta(milliseconds=3), trace_id=trace_id),
+    ]
+    later = at + timedelta(milliseconds=9)
+    return lines + [line(ORDERS, t, at=later, severity="error", trace_id=trace_id) for t in extra]
+
+
+def test_a_trace_is_judged_once_it_has_been_idle_long_enough() -> None:
+    detector = Detector(models(patterns=[CHECKOUT]))
+    feed(
+        detector,
+        [line(at=T0), *checkout(T0 + 70 * S, "known"), *checkout(T0 + 70 * S, "new", "db error")],
+    )
+
+    assert feed(detector, [tick(T0 + 90 * S)]) == []  # watermark 75 s: 0.009 s too early
+    found = traces(feed(detector, [tick(T0 + 91 * S)]))
+
+    assert [t.trace_id for t in found] == ["new"]
+    (anomaly,) = found
+    assert anomaly.keys == (*CHECKOUT, "shop-orders | error | db error")  # in time order
+    assert anomaly.new_keys == ("shop-orders | error | db error",)
+    assert anomaly.services == (SF, ORDERS)
+    assert anomaly.errors == 1
+    assert (anomaly.start, anomaly.end) == (T0 + 70 * S, T0 + 70 * S + timedelta(milliseconds=9))
+    assert anomaly.model_version == 1
+    assert detector.stats.traces_checked == 2
+    assert detector.stats.traces_alerting == 1
+    assert detector.pending()[1] == 0
+
+
+def test_a_traces_lines_are_put_in_time_order_whatever_order_they_came_in() -> None:
+    detector = Detector(models())
+    lines = checkout(T0 + 70 * S, "t1", "db error")
+    found = traces(feed(detector, [line(at=T0), *reversed(lines), tick(T0 + 2 * MINUTE)]))
+
+    assert found[0].keys == tuple(added.key for added in lines)
+
+
+def test_a_trace_with_a_line_in_the_warm_up_is_never_judged() -> None:
+    detector = Detector(models(), DetectorSettings(remember_traces=MINUTE))
+    found = feed(
+        detector,
+        [
+            line(at=T0 + 59 * S, trace_id="early"),
+            line(at=T0 + 61 * S, trace_id="early"),
+            line(at=T0 + 62 * S, trace_id="late-start"),
+            line(at=T0 + 63 * S, trace_id="late-start"),
+            line(at=T0 + 50 * S, trace_id="late-start"),  # in the warm-up, after the fact
+            # Watermark 120 s: IDs last seen before 60 s are forgotten. "late-start" is
+            # remembered by its latest line (63 s), not by its warm-up one (50 s).
+            tick(T0 + 135 * S),
+            line(at=T0 + 136 * S, trace_id="late-start"),
+            tick(T0 + 3 * MINUTE),
+        ],
+    )
+
+    assert traces(found) == []
+    assert detector.stats.traces_skipped == 2
+    assert detector.stats.traces_checked == 0
+
+
+def test_a_line_of_a_judged_trace_is_late_and_does_not_start_a_new_one() -> None:
+    detector = Detector(models())
+    feed(detector, [line(at=T0), *checkout(T0 + 70 * S, "t1"), tick(T0 + 91 * S)])
+    found = feed(detector, [line(ORDERS, "straggler", at=T0 + 80 * S, trace_id="t1")])
+    found += feed(detector, [tick(T0 + 5 * MINUTE)])
+
+    assert detector.stats.late_trace_lines == 1
+    assert traces(found) == []
+    assert detector.stats.traces_checked == 1
+
+
+def test_a_trace_id_is_forgotten_after_a_while() -> None:
+    settings = DetectorSettings(remember_traces=MINUTE)
+    detector = Detector(models(), settings)
+    feed(detector, [line(at=T0), *checkout(T0 + 70 * S, "t1"), tick(T0 + 3 * MINUTE)])
+    found = feed(detector, [*checkout(T0 + 3 * MINUTE, "t1"), tick(T0 + 4 * MINUTE)])
+
+    assert [t.trace_id for t in traces(found)] == ["t1"]  # a new trace with the old ID
+    assert detector.stats.traces_checked == 2
+
+
+def test_lines_without_a_trace_go_only_to_their_window() -> None:
+    detector = Detector(models())
+    found = feed(detector, [line(at=T0), line(at=T0 + 61 * S), tick(T0 + 3 * MINUTE)])
+
+    assert traces(found) == []
+    assert detector.stats.traces_checked == 0
+    assert detector.pending() == (1, 0)  # minute 3's window is still open
+
+
+def test_finished_traces_come_out_oldest_first() -> None:
+    detector = Detector(models())
+    lines = [line(at=T0)]
+    for n, second in enumerate([75, 61, 68, 61]):
+        lines.append(line(SF, "x", at=T0 + second * S, trace_id=f"t{n}"))
+
+    found = traces(feed(detector, [*lines, tick(T0 + 2 * MINUTE)]))
+
+    assert [t.trace_id for t in found] == ["t1", "t3", "t2", "t0"]
+
+
+# ---------------------------------------------------------------- new models
+
+
+def test_new_models_judge_what_closes_after_the_swap() -> None:
+    detector = Detector(models(threshold=1e9))
+    feed(detector, [line(at=T0), line(SF, "x", at=T0 + 61 * S, trace_id="t1")])
+    detector.swap(models(threshold=0.0, patterns=[["shop-storefront | info | x"]]))
+    found = feed(detector, [tick(T0 + 2 * MINUTE + 15 * S)])
+
+    assert all(w.alert and w.threshold == 0.0 for w in windows(found))
+    assert traces(found) == []  # the new trace model knows the pattern
+    assert detector.stats.traces_checked == 1
+
+
+def test_models_with_another_window_length_cannot_be_swapped_in() -> None:
+    detector = Detector(models())
+
+    with pytest.raises(WindowLengthChangedError, match="0:01:00 to 0:00:30"):
+        detector.swap(models(window_s=30))
+    assert detector.window == MINUTE
+
+
+def test_windows_follow_the_models_window_length() -> None:
+    detector = Detector(models(window_s=30))
+    found = feed(detector, [line(at=T0 + 10 * S), line(at=T0 + 40 * S), tick(T0 + 75 * S)])
+
+    assert detector.scoring_from == T0 + 30 * S
+    assert {(w.start, w.end) for w in windows(found)} == {(T0 + 30 * S, T0 + MINUTE)}
+
+
+# ---------------------------------------------------------------- order of arrival
+
+
+def normal_patterns() -> list[list[str]]:
+    """Every pattern of half an hour of normal made-up traffic."""
+    keys: dict[str, list[str]] = {}
+    for added in lines_of(shop_rows(T0 - 2 * 60 * MINUTE, 30, seed=99)):
+        if added.trace_id is not None:
+            keys.setdefault(added.trace_id, []).append(added.key)
+    return [list(p) for p in sorted({tuple(sorted(k)) for k in keys.values()})]
+
+
+def shuffled(lines: list[Line], seed: int, spread: timedelta) -> list[Line]:
+    """`lines` in a new order, each up to `spread` behind lines written after it, and
+    one in ten delivered twice (Kafka delivers at least once)."""
+    rng = random.Random(seed)  # noqa: S311 - a test's shuffle, not a secret
+    jitter = spread.total_seconds()
+    timed = [(added.time + timedelta(seconds=rng.uniform(0, jitter)), added) for added in lines]
+    timed += [(at + timedelta(seconds=rng.uniform(0, 1)), added) for at, added in timed[::10]]
+    return [added for _, added in sorted(timed, key=lambda pair: pair[0])]
+
+
+@pytest.mark.parametrize("seed", range(5))
+def test_the_order_lines_arrive_in_within_the_lateness_changes_nothing(seed: int) -> None:
+    rows = shop_rows(T0, 20, seed=seed, broken=[4, 5], silent_payments=[9], nothing=[13])
+    lines = lines_of(rows)
+    end = [tick(T0 + 30 * MINUTE)]
+    patterns = normal_patterns()
+
+    def verdicts(order: list[Line]) -> tuple[Counter[Finding], Detector]:
+        detector = Detector(models(patterns=patterns, threshold=50.0))
+        return Counter(feed(detector, [*order, *end])), detector
+
+    in_order, first = verdicts(lines)
+    out_of_order, second = verdicts(shuffled(lines, seed, spread=10 * S))
+
+    assert out_of_order == in_order
+    assert len(windows(in_order)) == 18 * len(SERVICES)  # 20 minutes, the first and 13 out
+    faulty = {T0 + m * MINUTE for m in (4, 5, 9)}
+    assert traces(in_order)
+    assert {t.start.replace(second=0, microsecond=0) for t in traces(in_order)} <= faulty
+    # Repeats of warm-up lines are dropped with them, not counted as repeats.
+    assert second.stats.duplicates == sum(r.time >= T0 + MINUTE for r in lines[::10])
+    assert second.stats.late_lines == second.stats.late_trace_lines == 0
+    assert first.stats.traces_checked == second.stats.traces_checked
