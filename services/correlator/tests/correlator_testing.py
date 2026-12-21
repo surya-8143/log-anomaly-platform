@@ -1,14 +1,18 @@
 """Helpers for the correlator's tests: anomalies and progress markers as the detector
-sends them, and the correlator itself running in a thread."""
+sends them, the correlator itself running in a thread, and a fake Discord webhook."""
 
 from __future__ import annotations
 
 import hashlib
+import json
 import threading
 from collections.abc import Sequence
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from types import TracebackType
-from typing import Self
+from typing import Any, Self
+from urllib.parse import parse_qs, urlsplit
 
 from confluent_kafka import Producer
 
@@ -142,3 +146,81 @@ class RunningCorrelator:
         self._stop.set()
         self._thread.join(timeout=30)
         assert not self._thread.is_alive(), "the correlator did not stop within 30 s"
+
+
+# ---------------------------------------------------------------- a fake Discord
+
+TOKEN = "fake-token-NEVER-LOGGED"
+WEBHOOK_PATH = f"/api/webhooks/123456/{TOKEN}"
+
+
+@dataclass(frozen=True)
+class Posted:
+    """One request the fake webhook received."""
+
+    path: str
+    query: dict[str, list[str]]
+    headers: dict[str, str]
+    body: dict[str, Any]
+
+
+@dataclass(frozen=True)
+class Answer:
+    status: int
+    body: dict[str, Any] = field(default_factory=dict)
+    headers: dict[str, str] = field(default_factory=dict)
+
+
+class FakeDiscord:
+    """An HTTP server on this machine that answers like a Discord webhook: 200 and the
+    message, or the answers queued in `answers` first. Use it in a `with` block."""
+
+    def __init__(self) -> None:
+        self.posted: list[Posted] = []
+        self.answers: list[Answer] = []
+        self._lock = threading.Lock()
+        fake = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_POST(self) -> None:
+                length = int(self.headers.get("Content-Length", "0"))
+                body = json.loads(self.rfile.read(length) or b"{}")
+                url = urlsplit(self.path)
+                with fake._lock:
+                    fake.posted.append(
+                        Posted(url.path, parse_qs(url.query), dict(self.headers.items()), body)
+                    )
+                    answer = fake.answers.pop(0) if fake.answers else Answer(200, {"id": "1"})
+                if url.path != WEBHOOK_PATH:
+                    answer = Answer(404, {"message": "Unknown Webhook", "code": 10015})
+                data = json.dumps(answer.body).encode()
+                self.send_response(answer.status)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(data)))
+                for name, value in answer.headers.items():
+                    self.send_header(name, value)
+                self.end_headers()
+                self.wfile.write(data)
+
+            def log_message(self, format: str, *args: Any) -> None:  # quiet
+                pass
+
+        self._server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
+
+    @property
+    def url(self) -> str:
+        host, port = self._server.server_address[:2]
+        return f"http://{host!s}:{port}{WEBHOOK_PATH}"
+
+    def messages(self) -> list[dict[str, Any]]:
+        with self._lock:
+            return [posted.body for posted in self.posted]
+
+    def __enter__(self) -> Self:
+        self._thread.start()
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self._server.shutdown()
+        self._server.server_close()

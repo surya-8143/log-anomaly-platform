@@ -41,6 +41,8 @@ def a_closed_port() -> int:
         ("BATCH_MESSAGES", "0", "BATCH_MESSAGES: Input should be greater than or equal to 1"),
         ("RESOLVE_AFTER_S", "30", "RESOLVE_AFTER_S: Input should be greater than or equal to 60"),
         ("ANOMALIES_TOPIC", "", "ANOMALIES_TOPIC: String should have at least 1 character"),
+        ("NOTIFY_EVERY_S", "0.5", "NOTIFY_EVERY_S: Input should be greater than or equal to 1"),
+        ("NOTIFY_MAX_AGE_S", "10", "NOTIFY_MAX_AGE_S: Input should be greater than or equal"),
     ],
 )
 def test_invalid_settings_stop_with_exit_code_2(
@@ -69,6 +71,63 @@ def test_the_defaults_are_the_laptops() -> None:
     assert "platform-local" not in settings.database_for_logs
 
 
+SECRET = "the-secret-token-part"
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        f"http://discord.com/api/webhooks/123/{SECRET}",  # not https
+        f"https://example.com/api/webhooks/123/{SECRET}",  # not Discord
+        f"https://discord.com/api/channels/123/{SECRET}",  # not a webhook
+        f"https://discord.com/api/webhooks/not-a-number/{SECRET}",
+        f"https://discord.com.example.com/api/webhooks/123/{SECRET}",
+    ],
+)
+def test_a_wrong_webhook_url_stops_it_without_showing_the_url(
+    url: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("DISCORD_WEBHOOK_URL", url)
+
+    assert main(["migrate"]) == 2
+
+    out = capsys.readouterr().out
+    [line] = [json.loads(one) for one in out.splitlines()]
+    assert "DISCORD_WEBHOOK_URL: Value error, not a Discord webhook URL" in line["detail"]
+    assert SECRET not in out
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://discord.com/api/webhooks/123456789/AbC-dEf_123",
+        "https://discordapp.com/api/webhooks/123/token",
+        "https://ptb.discord.com/api/v10/webhooks/123/token/",
+        "http://127.0.0.1:8999/api/webhooks/1/token",  # a fake on this machine (tests)
+    ],
+)
+def test_a_discord_webhook_url_is_taken_and_kept_secret(
+    url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("DISCORD_WEBHOOK_URL", url)
+
+    settings = Settings()
+
+    assert settings.discord_webhook_url is not None
+    assert settings.discord_webhook_url.get_secret_value() == url
+    assert "token" not in repr(settings)
+    assert "token" not in str(settings.discord_webhook_url)
+
+
+@pytest.mark.parametrize("value", ["", "   "])
+def test_an_empty_webhook_url_means_no_notifications(
+    value: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("DISCORD_WEBHOOK_URL", value)  # as .env.example leaves it
+
+    assert Settings().discord_webhook_url is None
+
+
 def test_migrate_says_which_revision_and_hides_the_password(
     database: Database, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -77,7 +136,7 @@ def test_migrate_says_which_revision_and_hides_the_password(
     assert main(["migrate"]) == 0
 
     [line] = logged(capsys)
-    assert (line["msg"], line["revision"], line["service"]) == ("database migrated", "0001",
+    assert (line["msg"], line["revision"], line["service"]) == ("database migrated", "0002",
                                                                 "correlator")  # fmt: skip
     assert "platform-test" not in json.dumps(line)
     assert "***" in line["database"]

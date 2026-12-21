@@ -90,6 +90,7 @@ class Run:
             self.consumer,
             self.stop,
             [lambda: self.timeline.append("chores")],
+            on_events=lambda: self.timeline.append("events stored"),
         )
 
 
@@ -117,8 +118,8 @@ def test_a_batch_is_stored_before_it_is_marked_as_read() -> None:
     run()
 
     assert run.timeline == [
-        "known", "save", "commit", "chores",
-        "save", "commit", "chores",  # a marker: no anomaly to look up
+        "known", "save", "events stored", "commit", "chores",
+        "save", "events stored", "commit", "chores",  # a marker: no anomaly to look up
         "chores",  # the empty poll that ends the run
     ]  # fmt: skip
     assert run.store.events == [(first.anomaly_id, "opened"), (first.anomaly_id, "resolved")]
@@ -149,8 +150,17 @@ def test_repeats_are_dropped_within_a_batch_and_across_batches() -> None:
                                second.anomaly_id: first.anomaly_id}  # fmt: skip
     assert run.store.incidents[first.anomaly_id].windows == 1
     assert counted("correlator_duplicate_anomalies_total") - before == 2
-    assert run.timeline[:4] == ["known", "save", "commit", "chores"]
-    assert run.timeline[4:7] == ["known", "commit", "chores"]  # nothing new to store
+    assert run.timeline[:5] == ["known", "save", "events stored", "commit", "chores"]
+    assert run.timeline[5:8] == ["known", "commit", "chores"]  # nothing new to store
+
+
+def test_anomalies_that_change_no_event_do_not_wake_the_notifier() -> None:
+    run = Run(found(window(ORDERS, minute=1)), found(window(ORDERS, minute=2)))
+
+    run()
+
+    assert run.timeline[:5] == ["known", "save", "events stored", "commit", "chores"]
+    assert run.timeline[5:9] == ["known", "save", "commit", "chores"]  # joined, no event
 
 
 def test_a_batch_of_markers_alone_stores_nothing_but_is_marked_as_read() -> None:

@@ -40,7 +40,7 @@ def test_the_migrations_match_the_tables(database: Database) -> None:
 def test_the_schema_lives_beside_the_other_services_tables(database: Database) -> None:
     assert migrate_detector(database.url) == "0002"
 
-    assert database.scalar("SELECT version_num FROM incidents.alembic_version") == "0001"
+    assert database.scalar("SELECT version_num FROM incidents.alembic_version") == "0002"
     assert database.scalar("SELECT version_num FROM detector.alembic_version") == "0002"
     assert database.scalar("SELECT version_num FROM public.alembic_version") == "0001"
     for table in (*TABLES, "detector.anomalies"):
@@ -52,11 +52,33 @@ def test_the_migrations_can_be_undone_and_applied_again(database: Database) -> N
     for table in TABLES:
         assert database.scalar(f"SELECT to_regclass('{table}')::text") is None
 
-    assert migrate(database.url) == "0001"
+    assert migrate(database.url) == "0002"
     for table in TABLES:
         assert database.scalar(f"SELECT to_regclass('{table}')::text") == table
 
 
 def test_migrating_again_changes_nothing(database: Database) -> None:
-    assert migrate(database.url) == "0001"
-    assert migrate(database.url) == "0001"
+    assert migrate(database.url) == "0002"
+    assert migrate(database.url) == "0002"
+
+
+def test_events_stored_before_0002_wait_in_the_outbox(database: Database) -> None:
+    config = alembic_config(database.url)
+    command.downgrade(config, "0001")
+    database.execute(
+        "INSERT INTO incidents.incidents (incident_id, status, severity, started_at,"
+        " last_end_at, detected_at, opened_at, services, silent_services, error_services,"
+        " windows, traces, unseen, sample_traces) VALUES (repeat('a', 32), 'open', 'minor',"
+        " now(), now(), now(), now(), '{shop-orders}', '{}', '{}', 1, 0, '[]', '{}')"
+    )
+    database.execute(
+        "INSERT INTO incidents.incident_events (incident_id, kind, severity, at)"
+        " VALUES (repeat('a', 32), 'opened', 'minor', now())"
+    )
+
+    command.upgrade(config, "head")
+
+    assert (
+        database.scalar("SELECT count(*) FROM incidents.incident_events WHERE notified_at IS NULL")
+        == 1
+    )
