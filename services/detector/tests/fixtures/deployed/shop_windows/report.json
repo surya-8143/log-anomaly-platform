@@ -1,0 +1,330 @@
+{
+  "settings": {
+    "train_share": 0.75,
+    "pca_variance": 0.95,
+    "iforest_trees": 300,
+    "seed": 0
+  },
+  "deployed": "pca",
+  "window_s": 60,
+  "baseline": {
+    "since": "2026-12-16T14:35:00+00:00",
+    "until": "2026-12-17T14:25:00+00:00",
+    "held_out_from": "2026-12-17T08:31:00+00:00",
+    "folder": "data/processed/shop/baseline",
+    "windows_sha256": "267f929e6d8381c6baf38f27f51e5baaddae20e895989e760ac27844bda04482"
+  },
+  "services": {
+    "shop-orders": {
+      "windows": {
+        "train": 1058,
+        "calibrate": 353,
+        "unusual": 1,
+        "skipped": 2
+      },
+      "keys": 6,
+      "features": 15,
+      "pca_components": 4,
+      "thresholds": {
+        "pca": 2.0004674157832087,
+        "iforest": 0.7134074792484081
+      },
+      "unusual": [
+        {
+          "start": "2026-12-17T10:42:00+00:00",
+          "errors": 2,
+          "pca": {
+            "score": 37.897,
+            "alert": true
+          },
+          "iforest": {
+            "score": 0.6638,
+            "alert": false
+          }
+        }
+      ],
+      "probes": {
+        "slower": {
+          "pca": 1.0,
+          "iforest": 0.4985835694050991
+        },
+        "new_errors": {
+          "pca": 1.0,
+          "iforest": 0.0028328611898017
+        },
+        "silent": {
+          "pca": 1.0,
+          "iforest": 0.0
+        },
+        "double": {
+          "pca": 0.20113314447592068,
+          "iforest": 0.1643059490084986
+        }
+      }
+    },
+    "shop-payments": {
+      "windows": {
+        "train": 1058,
+        "calibrate": 354,
+        "unusual": 0,
+        "skipped": 2
+      },
+      "keys": 7,
+      "features": 16,
+      "pca_components": 4,
+      "thresholds": {
+        "pca": 2.029700248878332,
+        "iforest": 0.7138672575801167
+      },
+      "unusual": [],
+      "probes": {
+        "slower": {
+          "pca": 1.0,
+          "iforest": 0.002824858757062147
+        },
+        "new_errors": {
+          "pca": 1.0,
+          "iforest": 0.002824858757062147
+        },
+        "silent": {
+          "pca": 0.0,
+          "iforest": 0.0
+        },
+        "double": {
+          "pca": 0.1638418079096045,
+          "iforest": 0.18926553672316385
+        }
+      }
+    },
+    "shop-storefront": {
+      "windows": {
+        "train": 1058,
+        "calibrate": 353,
+        "unusual": 1,
+        "skipped": 2
+      },
+      "keys": 19,
+      "features": 28,
+      "pca_components": 10,
+      "thresholds": {
+        "pca": 4.379817508892519,
+        "iforest": 0.6249082462917825
+      },
+      "unusual": [
+        {
+          "start": "2026-12-17T10:42:00+00:00",
+          "errors": 2,
+          "pca": {
+            "score": 83.8622,
+            "alert": true
+          },
+          "iforest": {
+            "score": 0.4951,
+            "alert": false
+          }
+        }
+      ],
+      "probes": {
+        "slower": {
+          "pca": 1.0,
+          "iforest": 0.10198300283286119
+        },
+        "new_errors": {
+          "pca": 1.0,
+          "iforest": 0.0
+        },
+        "silent": {
+          "pca": 1.0,
+          "iforest": 0.0
+        },
+        "double": {
+          "pca": 0.6742209631728046,
+          "iforest": 0.34560906515580736
+        }
+      }
+    }
+  },
+  "dev": {
+    "folder": "data/processed/shop/chaos-checks",
+    "since": "2026-12-16T09:47:00+00:00",
+    "until": "2026-12-16T10:49:00+00:00",
+    "windows": 81,
+    "quiet_windows": 15,
+    "faults": [
+      {
+        "id": 2,
+        "scenario": "db_outage",
+        "status": "ended",
+        "pca": [
+          "shop-orders",
+          "shop-payments",
+          "shop-storefront"
+        ],
+        "iforest": []
+      },
+      {
+        "id": 3,
+        "scenario": "slow_payments",
+        "status": "stopped",
+        "pca": [],
+        "iforest": []
+      },
+      {
+        "id": 4,
+        "scenario": "db_outage",
+        "status": "aborted",
+        "pca": [
+          "shop-orders",
+          "shop-storefront"
+        ],
+        "iforest": []
+      },
+      {
+        "id": 5,
+        "scenario": "memory_leak",
+        "status": "ended",
+        "pca": [
+          "shop-payments",
+          "shop-storefront"
+        ],
+        "iforest": []
+      },
+      {
+        "id": 6,
+        "scenario": "memory_leak",
+        "status": "ended",
+        "pca": [
+          "shop-orders",
+          "shop-storefront"
+        ],
+        "iforest": []
+      },
+      {
+        "id": 7,
+        "scenario": "db_latency",
+        "status": "ended",
+        "pca": [
+          "shop-orders",
+          "shop-storefront"
+        ],
+        "iforest": [
+          "shop-orders"
+        ]
+      },
+      {
+        "id": 8,
+        "scenario": "payments_crash",
+        "status": "ended",
+        "pca": [
+          "shop-orders",
+          "shop-payments",
+          "shop-storefront"
+        ],
+        "iforest": []
+      },
+      {
+        "id": 9,
+        "scenario": "payments_crash",
+        "status": "ended",
+        "pca": [
+          "shop-payments"
+        ],
+        "iforest": []
+      },
+      {
+        "id": 10,
+        "scenario": "db_outage",
+        "status": "ended",
+        "pca": [
+          "shop-orders",
+          "shop-storefront"
+        ],
+        "iforest": []
+      },
+      {
+        "id": 11,
+        "scenario": "memory_leak",
+        "status": "ended",
+        "pca": [
+          "shop-storefront"
+        ],
+        "iforest": []
+      },
+      {
+        "id": 12,
+        "scenario": "slow_payments",
+        "status": "stopped",
+        "pca": [
+          "shop-orders",
+          "shop-payments",
+          "shop-storefront"
+        ],
+        "iforest": []
+      },
+      {
+        "id": 13,
+        "scenario": "db_outage",
+        "status": "aborted",
+        "pca": [
+          "shop-orders",
+          "shop-storefront"
+        ],
+        "iforest": []
+      }
+    ],
+    "models": {
+      "pca": {
+        "faults_caught": 11,
+        "faults": 12,
+        "alarms_outside_faults": [
+          [
+            "shop-orders",
+            "2026-12-16T09:47:00+00:00"
+          ],
+          [
+            "shop-payments",
+            "2026-12-16T09:47:00+00:00"
+          ],
+          [
+            "shop-storefront",
+            "2026-12-16T09:47:00+00:00"
+          ],
+          [
+            "shop-orders",
+            "2026-12-16T10:43:00+00:00"
+          ],
+          [
+            "shop-payments",
+            "2026-12-16T10:43:00+00:00"
+          ],
+          [
+            "shop-storefront",
+            "2026-12-16T10:43:00+00:00"
+          ]
+        ]
+      },
+      "iforest": {
+        "faults_caught": 1,
+        "faults": 12,
+        "alarms_outside_faults": []
+      }
+    }
+  },
+  "parity": {
+    "shop-orders": {
+      "windows": 1441,
+      "max_rel_score_diff": 2.220446049250313e-16,
+      "alerts_differing": 0
+    },
+    "shop-payments": {
+      "windows": 1441,
+      "max_rel_score_diff": 2.220446049250313e-16,
+      "alerts_differing": 0
+    },
+    "shop-storefront": {
+      "windows": 1441,
+      "max_rel_score_diff": 4.305483592325299e-16,
+      "alerts_differing": 0
+    }
+  }
+}

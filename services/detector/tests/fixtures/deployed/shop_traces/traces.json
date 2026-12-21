@@ -1,0 +1,158 @@
+{
+  "model": "lookup",
+  "title": "Known patterns",
+  "pattern_rule": "a trace's keys, sorted (which lines it wrote and how many of each)",
+  "alert_rule": "the trace's pattern is not one of the known patterns",
+  "keys": [
+    "shop-orders | info | order created",
+    "shop-orders | info | order paid",
+    "shop-orders | info | request completed | GET /healthz 200",
+    "shop-orders | info | request completed | POST /orders 201",
+    "shop-orders | info | request completed | POST /orders 402",
+    "shop-orders | warn | payment declined",
+    "shop-payments | info | payment authorized",
+    "shop-payments | info | payment captured",
+    "shop-payments | info | request completed | GET /healthz 200",
+    "shop-payments | info | request completed | POST /payments/authorize 201",
+    "shop-payments | info | request completed | POST /payments/authorize 402",
+    "shop-payments | info | request completed | POST /payments/{payment_id}/capture 200",
+    "shop-payments | warn | payment declined",
+    "shop-storefront | info | cart created",
+    "shop-storefront | info | checkout started",
+    "shop-storefront | info | item added to cart",
+    "shop-storefront | info | item removed from cart",
+    "shop-storefront | info | order placed",
+    "shop-storefront | info | request completed | DELETE /cart/:cartId/items/:productId 200",
+    "shop-storefront | info | request completed | GET /cart/:cartId 200",
+    "shop-storefront | info | request completed | GET /cart/:cartId 404",
+    "shop-storefront | info | request completed | GET /healthz 200",
+    "shop-storefront | info | request completed | GET /products 200",
+    "shop-storefront | info | request completed | GET /products/:productId 200",
+    "shop-storefront | info | request completed | GET /products/:productId 404",
+    "shop-storefront | info | request completed | POST /cart 201",
+    "shop-storefront | info | request completed | POST /cart/:cartId/items 200",
+    "shop-storefront | info | request completed | POST /cart/:cartId/items 400",
+    "shop-storefront | info | request completed | POST /checkout 201",
+    "shop-storefront | info | request completed | POST /checkout 402",
+    "shop-storefront | info | request completed | POST /checkout 404",
+    "shop-storefront | warn | payment declined"
+  ],
+  "patterns": [
+    {
+      "keys": [
+        "shop-storefront | info | request completed | GET /products/:productId 200"
+      ],
+      "count": 56530
+    },
+    {
+      "keys": [
+        "shop-storefront | info | request completed | GET /products 200"
+      ],
+      "count": 29329
+    },
+    {
+      "keys": [
+        "shop-storefront | info | item added to cart",
+        "shop-storefront | info | request completed | POST /cart/:cartId/items 200"
+      ],
+      "count": 26160
+    },
+    {
+      "keys": [
+        "shop-storefront | info | cart created",
+        "shop-storefront | info | request completed | POST /cart 201"
+      ],
+      "count": 13583
+    },
+    {
+      "keys": [
+        "shop-storefront | info | request completed | GET /cart/:cartId 200"
+      ],
+      "count": 9419
+    },
+    {
+      "keys": [
+        "shop-payments | info | request completed | GET /healthz 200"
+      ],
+      "count": 6170
+    },
+    {
+      "keys": [
+        "shop-storefront | info | request completed | GET /healthz 200"
+      ],
+      "count": 6092
+    },
+    {
+      "keys": [
+        "shop-orders | info | request completed | GET /healthz 200"
+      ],
+      "count": 5977
+    },
+    {
+      "keys": [
+        "shop-orders | info | order created",
+        "shop-orders | info | order paid",
+        "shop-orders | info | request completed | POST /orders 201",
+        "shop-payments | info | payment authorized",
+        "shop-payments | info | payment captured",
+        "shop-payments | info | request completed | POST /payments/authorize 201",
+        "shop-payments | info | request completed | POST /payments/{payment_id}/capture 200",
+        "shop-storefront | info | checkout started",
+        "shop-storefront | info | order placed",
+        "shop-storefront | info | request completed | POST /checkout 201"
+      ],
+      "count": 5555
+    },
+    {
+      "keys": [
+        "shop-storefront | info | item removed from cart",
+        "shop-storefront | info | request completed | DELETE /cart/:cartId/items/:productId 200"
+      ],
+      "count": 2193
+    },
+    {
+      "keys": [
+        "shop-storefront | info | request completed | GET /cart/:cartId 404"
+      ],
+      "count": 576
+    },
+    {
+      "keys": [
+        "shop-storefront | info | request completed | POST /checkout 404"
+      ],
+      "count": 568
+    },
+    {
+      "keys": [
+        "shop-storefront | info | request completed | GET /products/:productId 404"
+      ],
+      "count": 556
+    },
+    {
+      "keys": [
+        "shop-storefront | info | request completed | POST /cart/:cartId/items 400"
+      ],
+      "count": 525
+    },
+    {
+      "keys": [
+        "shop-orders | info | order created",
+        "shop-orders | info | request completed | POST /orders 402",
+        "shop-orders | warn | payment declined",
+        "shop-payments | info | request completed | POST /payments/authorize 402",
+        "shop-payments | warn | payment declined",
+        "shop-storefront | info | checkout started",
+        "shop-storefront | info | request completed | POST /checkout 402",
+        "shop-storefront | warn | payment declined"
+      ],
+      "count": 176
+    }
+  ],
+  "baseline": {
+    "since": "2026-12-16T14:35:00+00:00",
+    "until": "2026-12-17T14:25:00+00:00",
+    "held_out_from": "2026-12-17T08:31:00+00:00",
+    "traces_sha256": "9722e6a5835418250350dd77a308848247f2a67842a6abc44149d717ef05c4f1"
+  },
+  "git_commit": "b71cb23def39f8666f8505e07d673cdf8c65ac4e"
+}

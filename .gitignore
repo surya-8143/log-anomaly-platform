@@ -49,6 +49,8 @@ ml/data/kaggle/
 mlruns/
 mlartifacts/
 *.onnx
+# ...except the copy of the deployed models that the detector's behaviour tests run (ADR 0044).
+!services/detector/tests/fixtures/deployed/**/*.onnx
 *.pt
 *.ckpt
 

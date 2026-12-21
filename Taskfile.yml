@@ -259,6 +259,15 @@ tasks:
         && uv run detector migrate
         && uv run detector run
 
+  detector:copy-models:
+    desc: Copy the trained shop models (ml/data/models) into the detector's test fixtures, for its behaviour and end-to-end tests (ADR 0044)
+    cmds:
+      - >-
+        uv run python -c "import shutil; from pathlib import Path;
+        dest = Path('services/detector/tests/fixtures/deployed');
+        [(shutil.rmtree(dest / n, ignore_errors=True), shutil.copytree(Path('ml/data/models') / n, dest / n))
+        for n in ('shop_traces', 'shop_windows')]; print('copied into', dest)"
+
   detector:anomalies:
     desc: The latest 20 anomalies the detector found (detector.anomalies in platform-db), newest first
     cmds:
@@ -416,6 +425,14 @@ tasks:
     desc: Re-run the EDA notebook on the pipeline's data and save its outputs (run ml:repro first)
     cmds:
       - uv run python ml/scripts/run_notebook.py ml/notebooks/01-hdfs-eda.ipynb
+
+  ml:record-behaviour:
+    desc: "Record a campaign's real minutes, with the live detector's verdicts, for the detector's behaviour tests (ADR 0044): `-- --campaign N`, default the latest that ended"
+    dir: ml
+    cmds:
+      - >-
+        export PLATFORM_DATABASE_URL="postgresql://platform:${PLATFORM_DB_PASSWORD:-platform-local}@127.0.0.1:5434/platform"
+        && uv run logad record-behaviour {{.CLI_ARGS}}
 
   ml:test:
     desc: Run the logad tests
