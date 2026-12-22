@@ -9,16 +9,16 @@ Task 6.1 lists the tables the Platform API needs: users, services, logs (partiti
 
 Most of them already exist in platform-db. Each belongs to the service that writes it, and each service has its own Alembic history in its own schema:
 
-| The plan's table              | Where it is                                                                                   | Written by       |
-| ----------------------------- | --------------------------------------------------------------------------------------------- | ---------------- |
-| logs (partitioned)            | `public.log_events`, one partition a day (ADR 0026, ADR 0028)                                 | log-ingestor     |
-| templates                     | `public.log_templates`                                                                        | log-ingestor     |
-| anomalies                     | `detector.anomalies` and `detector.window_scores` (ADR 0036)                                  | detector         |
-| model_events                  | `detector.model_events` (ADR 0046)                                                            | detector         |
-| incidents, incident_anomalies | `incidents.incidents`, `incidents.incident_anomalies`, `incidents.incident_events` (ADR 0041) | correlator       |
-| chaos_runs                    | `chaos.faults`, `chaos.campaigns` (ADR 0030, ADR 0031)                                        | chaos-controller |
-| services                      | no table: the services are the `service` values in the log events and the incidents           |                  |
-| users                         | missing: the API's own logins (task 6.2)                                                      | platform-api     |
+| The plan's table              | Where it is                                                                                                              | Written by       |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------ | ---------------- |
+| logs (partitioned)            | `public.log_events`, one partition a day (ADR 0026, ADR 0028)                                                            | log-ingestor     |
+| templates                     | `public.log_templates`                                                                                                   | log-ingestor     |
+| anomalies                     | `detector.anomalies` and `detector.window_scores` (ADR 0036)                                                             | detector         |
+| model_events                  | `detector.model_events` (ADR 0046)                                                                                       | detector         |
+| incidents, incident_anomalies | `incidents.incidents`, `incidents.incident_anomalies`, `incidents.incident_events` (ADR 0041)                            | correlator       |
+| chaos_runs                    | `chaos.faults`, `chaos.campaigns` (ADR 0030, ADR 0031)                                                                   | chaos-controller |
+| services                      | no table: the services are the ones the detector scores, named in the log events, window scores, anomalies and incidents |                  |
+| users                         | missing: the API's own logins (task 6.2)                                                                                 | platform-api     |
 
 So the API mostly **reads** other services' tables, and writes only its users.
 

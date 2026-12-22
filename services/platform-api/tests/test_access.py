@@ -16,6 +16,7 @@ OTHERS = [
     "public.parser_state",
     "detector.window_scores",
     "detector.anomalies",
+    "detector.model_events",
     "incidents.incidents",
     "incidents.incident_anomalies",
     "incidents.incident_events",

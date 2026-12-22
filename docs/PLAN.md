@@ -284,10 +284,10 @@ log-anomaly-platform/
 
 ### Phase 6: Platform API (FastAPI)
 
-- [ ] 6.1 Alembic schema: users, services, logs (partitioned), templates, anomalies, incidents, incident_anomalies, chaos_runs, model_events.
+- [x] 6.1 Alembic schema: users, services, logs (partitioned), templates, anomalies, incidents, incident_anomalies, chaos_runs, model_events.
   - Most of these exist already, each in the schema of the service that writes it: logs and templates (log-ingestor), anomalies (the detector), incidents and incident_anomalies (the correlator), chaos runs (chaos-controller). On 2026-12-22 the user chose that the API gets its own `api` schema and reads the others through a read-only role, and that the detector writes the model events.
   - (a) `detector.model_events` ([ADR 0046](adr/0046-model-events.md)): each load at start, swap, refused version and fallback to the cache, written by the detector, the only one that knows what ran (`task detector:model-events`).
-  - (b) `services/platform-api`: its `api` schema (users) with its own Alembic history, and its Postgres role, which reads every other schema and writes none of them. The services are the ones the detector scores, so they need no table of their own.
+  - (b) `services/platform-api` ([ADR 0047](adr/0047-platform-api-schema-and-role.md)): its `api` schema (users) with its own Alembic history, and its Postgres role `platform_api`, which reads every other schema and writes none of them (`task api:migrate`). The services are the ones the detector scores, so they need no table of their own.
 - [ ] 6.2 Auth:
   - JWT access and refresh tokens; argon2 password hashing (pwdlib).
   - Roles: viewer and admin. The admin user is seeded from env.
