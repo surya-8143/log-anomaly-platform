@@ -317,6 +317,17 @@ tasks:
         unseen->0->>'key' AS most_common_unseen
         FROM incidents.incidents ORDER BY started_at DESC LIMIT 10"
 
+  # ---------------------------------------------------------------- Platform API
+  api:migrate:
+    desc: "Create or update platform-api's own role and its api schema in platform-db, then its tables (ADR 0047; needs `task up PROFILES=pipeline`)"
+    cmds:
+      # As platform-db's owner it makes the role platform_api (reads every schema, writes
+      # only api); the migrations then run as that role. platform-db on 127.0.0.1:5434.
+      - >-
+        export ADMIN_DATABASE_URL="postgresql+psycopg://platform:${PLATFORM_DB_PASSWORD:-platform-local}@127.0.0.1:5434/platform"
+        DATABASE_URL="postgresql+psycopg://platform_api:${PLATFORM_API_DB_PASSWORD:-platform-api-local}@127.0.0.1:5434/platform"
+        && uv run platform-api migrate
+
   # ---------------------------------------------------------------- ML (logad)
   ml:download:
     desc: Download, verify and unpack Loghub HDFS_v1 into ml/data/raw/ (178 MB)
