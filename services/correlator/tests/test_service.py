@@ -1,11 +1,13 @@
 """The whole correlator (runner.serve) against a real Redpanda and Postgres: anomalies and
 progress markers on the topic become incidents in platform-db, the same ones the core
 makes of them; a restart carries on with the open incident and drops repeats; it refuses
-a topic whose markers could pass the anomalies they cover; and incident events reach a
-(fake) Discord webhook over HTTP, from the outbox, even across a restart."""
+a topic whose markers could pass the anomalies they cover; incident events reach a
+(fake) Discord webhook over HTTP, from the outbox, even across a restart; and they reach
+events.live, in order and keeping its contract."""
 
 from __future__ import annotations
 
+import json
 import threading
 import uuid
 from collections.abc import Callable
@@ -15,7 +17,7 @@ from typing import Any
 
 import pytest
 
-from correlator.config import Settings
+from correlator.config import SERVICE, Settings
 from correlator.correlate import Correlator
 from correlator.runner import TopicError, serve
 from correlator_testing import (
@@ -34,7 +36,8 @@ from correlator_testing import (
     window,
 )
 from ingestor_testing import Database, Kafka, wait_until
-from py_common.contracts import Anomaly
+from py_common.contracts import Anomaly, IncidentEvent
+from py_common.logs import configure_logging
 
 GROUP = "correlator"
 
@@ -46,11 +49,13 @@ class Surroundings:
     kafka: Kafka
     database: Database
     topic: str
+    live_topic: str
 
     def settings(self, **changes: Any) -> Settings:
         values: dict[str, Any] = {
             "kafka_brokers": self.kafka.brokers,
             "anomalies_topic": self.topic,
+            "live_topic": self.live_topic,
             "group_id": GROUP,
             "start_from": "earliest",
             "database_url": self.database.url,
@@ -71,6 +76,18 @@ class Surroundings:
         with RunningCorrelator(self.settings(**changes)) as correlator:
             wait_until(lambda: not correlator.running or condition())
         assert correlator.error is None, correlator.error
+
+    def live(self) -> list[IncidentEvent]:
+        """What events.live holds, each read as the API reads it."""
+        return [
+            IncidentEvent.model_validate_json(json.dumps(sent.value), strict=True)
+            for sent in self.kafka.read_all(self.live_topic)
+        ]
+
+    def published(self) -> bool:
+        return not self.database.scalar(
+            "SELECT count(*) FROM incidents.incident_events WHERE published_at IS NULL"
+        )
 
     def notifications(self) -> list[str | None]:
         rows = self.database.rows(
@@ -93,8 +110,9 @@ class Surroundings:
 
 @pytest.fixture
 def surroundings(kafka: Kafka, database: Database) -> Surroundings:
-    surroundings = Surroundings(kafka, database, f"anomalies.{uuid.uuid4().hex[:8]}")
-    kafka.create_topics(surroundings.topic, partitions=1)
+    name = uuid.uuid4().hex[:8]
+    surroundings = Surroundings(kafka, database, f"anomalies.{name}", f"events.live.{name}")
+    kafka.create_topics(surroundings.topic, surroundings.live_topic, partitions=1)
     return surroundings
 
 
@@ -185,6 +203,67 @@ def test_it_refuses_a_topic_with_more_than_one_partition(surroundings: Surroundi
         serve(surroundings.settings(anomalies_topic=topic), threading.Event())
 
 
+def test_it_stops_at_once_if_the_live_topic_is_missing(surroundings: Surroundings) -> None:
+    # In a thread: a correlator that did not check would run on, not stop this test.
+    with RunningCorrelator(surroundings.settings(live_topic="no.such.topic")) as correlator:
+        wait_until(lambda: not correlator.running, timeout_s=30)
+
+    assert isinstance(correlator.error, TopicError)
+    assert "topic no.such.topic: " in str(correlator.error)
+    assert "Unknown topic" in str(correlator.error)
+
+
+def test_incident_events_reach_events_live_in_order(surroundings: Surroundings) -> None:
+    first = window(ORDERS, minute=1, errors=2)
+    surroundings.send(first, window(PAYMENTS, minute=2, lines=0), T0 + 6 * MINUTE)
+
+    surroundings.run_until(lambda: surroundings.events() != [] and surroundings.published())
+
+    sent = surroundings.kafka.read_all(surroundings.live_topic)
+    assert {(one.partition, one.key) for one in sent} == {(0, first.anomaly_id.encode())}
+    live = surroundings.live()
+    assert [(event.kind, event.severity) for event in live] == [
+        ("opened", "major"),
+        ("escalated", "critical"),
+        ("resolved", "critical"),
+    ]
+    ids = surroundings.database.rows(
+        "SELECT event_id FROM incidents.incident_events ORDER BY event_id"
+    )
+    assert [event.event_id for event in live] == [row["event_id"] for row in ids]
+    assert {event.incident.incident_id for event in live} == {first.anomaly_id}
+    assert all(sent.value["incident"]["severity"] == "critical" for sent in sent)
+
+
+def test_events_made_while_it_runs_reach_events_live(surroundings: Surroundings) -> None:
+    """Not only those it finds at start: a batch's new events wake the publisher."""
+    surroundings.send(T0)  # a marker alone: read, and the outbox found empty
+    with RunningCorrelator(surroundings.settings()) as correlator:
+        wait_until(lambda: not surroundings.kafka.unread(GROUP, surroundings.topic))
+        surroundings.send(window(ORDERS, minute=1))
+        wait_until(lambda: not correlator.running or bool(surroundings.events()))
+        wait_until(lambda: not correlator.running or surroundings.published(), timeout_s=10)
+    assert correlator.error is None, correlator.error
+
+    assert [event.kind for event in surroundings.live()] == ["opened"]
+
+
+def test_events_left_in_the_live_outbox_are_sent_after_a_restart(
+    surroundings: Surroundings,
+) -> None:
+    surroundings.send(window(ORDERS, minute=1))
+    surroundings.run_until(lambda: surroundings.events() != [] and surroundings.published())
+    # As if it had crashed after storing the event, before the topic confirmed it.
+    surroundings.database.execute("UPDATE incidents.incident_events SET published_at = NULL")
+
+    surroundings.run_until(surroundings.published)
+
+    assert [(event.event_id, event.kind) for event in surroundings.live()] == [
+        (1, "opened"),
+        (1, "opened"),  # at least once: the API drops the repeat by event_id
+    ]
+
+
 def titles(discord: FakeDiscord) -> list[str]:
     return [one["title"] for body in discord.messages() for one in body["embeds"]]
 
@@ -229,6 +308,7 @@ def test_events_left_in_the_outbox_are_sent_after_a_restart(
 def test_a_refused_webhook_stops_the_notifier_not_the_correlator(
     surroundings: Surroundings, caplog: pytest.LogCaptureFixture
 ) -> None:
+    configure_logging(SERVICE)  # lines as log records, whichever test ran before
     surroundings.send(window(ORDERS, minute=1), T0 + 6 * MINUTE)
 
     with FakeDiscord() as discord:
@@ -242,6 +322,6 @@ def test_a_refused_webhook_stops_the_notifier_not_the_correlator(
         )
 
     assert surroundings.notifications() == [None, None]  # kept for a fixed URL
-    # The log records themselves: which stdout the JSON lines go to depends on the tests
-    # that configured logging before this one.
+    # The log records themselves: which stdout the JSON lines go to depends on pytest's
+    # capture.
     assert any("notifications stopped" in str(record.msg) for record in caplog.records)

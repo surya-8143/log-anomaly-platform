@@ -1,0 +1,21 @@
+{
+  "event_id": 41,
+  "kind": "acknowledged",
+  "severity": "major",
+  "at": "2026-12-16T10:06:17.912000Z",
+  "incident": {
+    "incident_id": "2efa054af1a4b71d4c14396da6fe7355",
+    "status": "open",
+    "severity": "major",
+    "started_at": "2026-12-16T10:05:00Z",
+    "last_end_at": "2026-12-16T10:06:00Z",
+    "detected_at": "2026-12-16T10:06:17.250000Z",
+    "opened_at": "2026-12-16T10:06:17.912000Z",
+    "resolved_at": null,
+    "services": ["shop-orders"],
+    "silent_services": [],
+    "error_services": ["shop-orders"],
+    "windows": 1,
+    "traces": 0
+  }
+}

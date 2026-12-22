@@ -1,0 +1,21 @@
+{
+  "event_id": 42,
+  "kind": "escalated",
+  "severity": "critical",
+  "at": "2026-12-16T10:07:16.403000Z",
+  "incident": {
+    "incident_id": "2efa054af1a4b71d4c14396da6fe7355",
+    "status": "open",
+    "severity": "critical",
+    "started_at": "2026-12-16T10:05:00Z",
+    "last_end_at": "2026-12-16T10:07:00Z",
+    "detected_at": "2026-12-16T10:06:17.250000Z",
+    "opened_at": "2026-12-16T10:06:17.912000Z",
+    "resolved_at": null,
+    "services": ["shop-orders", "shop-storefront"],
+    "silent_services": [],
+    "error_services": ["shop-orders", "shop-storefront"],
+    "windows": 3,
+    "traces": 14
+  }
+}

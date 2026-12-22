@@ -12,7 +12,13 @@ import { Ajv2020 } from "ajv/dist/2020.js";
 import addFormats from "ajv-formats";
 import { describe, expect, it } from "vitest";
 
-import type { Anomaly, DetectorProgress, IngestProgress, ParsedLogEvent } from "../ts/index.ts";
+import type {
+  Anomaly,
+  DetectorProgress,
+  IncidentEvent,
+  IngestProgress,
+  ParsedLogEvent,
+} from "../ts/index.ts";
 
 const CONTRACTS = join(import.meta.dirname, "..");
 
@@ -51,6 +57,7 @@ it("has contracts", () => {
   expect(topics()).toEqual([
     "anomalies",
     "anomalies.progress",
+    "events.live",
     "logs.parsed",
     "logs.parsed.progress",
   ]);
@@ -161,5 +168,35 @@ describe("DetectorProgress", () => {
 
     if (!isDetectorProgress(message)) throw new Error("after-a-minute should be valid");
     expect(new Date(message.judged_until).toISOString()).toBe("2026-12-21T10:03:55.250Z");
+  });
+});
+
+describe("IncidentEvent", () => {
+  const isIncidentEvent = validator<IncidentEvent>("events.live");
+
+  // What a reader such as the dashboard does with a message (tsc checks it against the
+  // generated type).
+  function headline(event: IncidentEvent): string {
+    const { incident } = event;
+    const until = incident.resolved_at === null ? "open" : `resolved ${incident.resolved_at}`;
+    return `#${event.event_id} ${event.kind} ${event.severity}: ${incident.services.join(", ")} (${incident.windows} minutes, ${incident.traces} requests; ${until})`;
+  }
+
+  it("narrows an opened incident to the type", () => {
+    const message = example("events.live", "opened-orders-database-errors");
+
+    if (!isIncidentEvent(message)) throw new Error("opened-orders-database-errors should be valid");
+
+    expect(headline(message)).toBe("#41 opened major: shop-orders (1 minutes, 0 requests; open)");
+  });
+
+  it("narrows a resolved incident to the type", () => {
+    const message = example("events.live", "resolved");
+
+    if (!isIncidentEvent(message)) throw new Error("resolved should be valid");
+
+    expect(headline(message)).toBe(
+      "#43 resolved critical: shop-orders, shop-storefront (3 minutes, 14 requests; resolved 2026-12-16T10:10:20.118000Z)",
+    );
   });
 });

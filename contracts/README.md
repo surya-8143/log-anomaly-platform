@@ -8,6 +8,7 @@ The shapes of the platform's messages, one JSON Schema per Kafka topic: the sour
 | `logs.parsed` | [logs.parsed.progress.schema.json](logs.parsed.progress.schema.json) | `IngestProgress`               | `IngestProgress`            |
 | `anomalies`   | [anomalies.schema.json](anomalies.schema.json)                       | `Anomaly`                      | `Anomaly`                   |
 | `anomalies`   | [anomalies.progress.schema.json](anomalies.progress.schema.json)     | `DetectorProgress`             | `DetectorProgress`          |
+| `events.live` | [events.live.schema.json](events.live.schema.json)                   | `IncidentEvent`                | `IncidentEvent`             |
 
 ## Read a message
 

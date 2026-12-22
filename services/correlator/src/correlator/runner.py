@@ -14,6 +14,8 @@
   and skipped.
 - **Discord** (ADR 0042): with `DISCORD_WEBHOOK_URL` set, the notifier (notify.py) runs
   as a chore after every poll and sends the stored events from the outbox.
+- **events.live** (ADR 0055): the publisher (live.py), a chore too, sends the stored
+  events to the topic the API forwards to the dashboards. The topic must exist.
 - **On any database or Kafka error it stops** (crash-only); Compose starts it again.
 """
 
@@ -29,7 +31,14 @@ from functools import partial
 from types import FrameType
 from typing import Any, Literal, Protocol
 
-from confluent_kafka import Consumer, KafkaError, KafkaException, Message, TopicPartition
+from confluent_kafka import (
+    Consumer,
+    KafkaError,
+    KafkaException,
+    Message,
+    Producer,
+    TopicPartition,
+)
 from prometheus_client import start_http_server
 from pydantic import ValidationError
 
@@ -37,6 +46,7 @@ from correlator import metrics
 from correlator.config import SERVICE, Settings
 from correlator.correlate import Changes, Correlator
 from correlator.discord import Webhook
+from correlator.live import Publisher
 from correlator.notify import Notifier
 from correlator.store import Store
 from py_common import progress
@@ -52,7 +62,8 @@ Handler = Callable[[int, FrameType | None], Any] | int | signal.Handlers | None
 
 
 class TopicError(RuntimeError):
-    """The anomalies topic is missing, or has more than one partition."""
+    """The anomalies topic is missing or has more than one partition, or events.live is
+    missing."""
 
 
 class Every:
@@ -108,6 +119,7 @@ def serve(settings: Settings, stop: threading.Event) -> None:
         "correlator starting",
         brokers=settings.kafka_brokers,
         topic=settings.anomalies_topic,
+        live_topic=settings.live_topic,
         database=settings.database_for_logs,
         resolve_after_s=settings.resolve_after_s,
         discord=settings.discord_webhook_url is not None,  # never the URL: it is the secret
@@ -125,7 +137,11 @@ def serve(settings: Settings, stop: threading.Event) -> None:
             consumer = Consumer(_consumer_config(settings))
             try:
                 partition = _partition(consumer, settings.anomalies_topic)
+                _partitions(consumer, settings.live_topic)  # it must exist
                 consumer.assign([TopicPartition(settings.anomalies_topic, partition)])
+                publisher = Publisher(
+                    store, Producer(_producer_config(settings)), settings.live_topic
+                )
                 correlator = Correlator(
                     store.open_incident(),
                     resolve_after=timedelta(seconds=settings.resolve_after_s),
@@ -135,9 +151,10 @@ def serve(settings: Settings, stop: threading.Event) -> None:
                     open_incident=None if correlator.open is None else correlator.open.incident_id,
                 )
                 chores: list[Callable[[], None]] = [
-                    Every(LAG_EVERY_S, partial(_update_lag, consumer))
+                    Every(LAG_EVERY_S, partial(_update_lag, consumer)),
+                    publisher,
                 ]
-                on_events: Callable[[], None] = lambda: None  # noqa: E731
+                wakes = [publisher.wake]
                 if webhook is not None:
                     notifier = Notifier(
                         store,
@@ -146,7 +163,12 @@ def serve(settings: Settings, stop: threading.Event) -> None:
                         max_age=timedelta(seconds=settings.notify_max_age_s),
                     )
                     chores.append(notifier)
-                    on_events = notifier.wake
+                    wakes.append(notifier.wake)
+
+                def on_events() -> None:
+                    for wake in wakes:
+                        wake()
+
                 loop(settings, correlator, store, consumer, stop, chores, on_events)
             finally:
                 consumer.close()
@@ -169,7 +191,7 @@ def loop(
 ) -> None:
     """Batch after batch, until `stop` is set. After each poll, even one that brought
     nothing, the metrics are brought up to date and the chores run. `on_events` is called
-    once a batch's new events are stored (the notifier wakes up)."""
+    once a batch's new events are stored (the publisher and the notifier wake up)."""
     while not stop.is_set():
         messages = consumer.consume(settings.batch_messages, settings.batch_wait_ms / 1_000)
         if messages:
@@ -269,19 +291,25 @@ def _log(changes: Changes) -> None:
 
 
 def _partition(consumer: Consumer, topic: str) -> int:
-    """The topic's one partition; TopicError if it is missing (topics are made only by
-    deploy/redpanda/create-topics.sh, ADR 0023) or has more than one."""
+    """The topic's one partition; TopicError if it is missing or has more than one."""
+    partitions = _partitions(consumer, topic)
+    if len(partitions) != 1:
+        raise TopicError(
+            f"topic {topic}: {len(partitions)} partitions, not 1: progress markers"
+            " would not follow the anomalies they cover (ADR 0040)"
+        )
+    [partition] = partitions
+    return partition
+
+
+def _partitions(consumer: Consumer, topic: str) -> list[int]:
+    """The topic's partitions; TopicError if it is missing (topics are made only by
+    deploy/redpanda/create-topics.sh, ADR 0023)."""
     found = consumer.list_topics(topic, timeout=10).topics.get(topic)
     if found is None or found.error is not None or not found.partitions:
         problem = "missing" if found is None or found.error is None else found.error.str()
         raise TopicError(f"topic {topic}: {problem}")
-    if len(found.partitions) != 1:
-        raise TopicError(
-            f"topic {topic}: {len(found.partitions)} partitions, not 1: progress markers"
-            " would not follow the anomalies they cover (ADR 0040)"
-        )
-    [partition] = found.partitions
-    return int(partition)
+    return sorted(int(partition) for partition in found.partitions)
 
 
 def _update_lag(consumer: Consumer) -> None:
@@ -313,6 +341,18 @@ def _consumer_config(settings: Settings) -> dict[str, object]:
         "enable.auto.commit": False,
         # A group with nothing marked as read: new anomalies only, or Redpanda's oldest.
         "auto.offset.reset": settings.start_from,
+        "error_cb": _kafka_error,
+        "logger": _librdkafka_logger(),
+    }
+
+
+def _producer_config(settings: Settings) -> dict[str, object]:
+    return {
+        "bootstrap.servers": settings.kafka_brokers,
+        "client.id": SERVICE,
+        # Retries never repeat or reorder an event within the partition.
+        "enable.idempotence": True,
+        "linger.ms": 5,  # a few events at a time, and the dashboards want them now
         "error_cb": _kafka_error,
         "logger": _librdkafka_logger(),
     }

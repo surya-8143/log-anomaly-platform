@@ -59,6 +59,8 @@ class Settings(BaseSettings):
     # Programs on the laptop reach Redpanda on 127.0.0.1:19092; containers on redpanda:9092.
     kafka_brokers: str = Field(default="127.0.0.1:19092", min_length=1)
     anomalies_topic: str = Field(default="anomalies", min_length=1)
+    # Where incident events go for the dashboards (ADR 0055).
+    live_topic: str = Field(default="events.live", min_length=1)
     # Redpanda remembers, for this group, how far the anomalies topic was read.
     group_id: str = Field(default="correlator", min_length=1)
     # Where a group with nothing marked as read starts: at new anomalies (latest), or at
