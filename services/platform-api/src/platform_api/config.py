@@ -67,6 +67,13 @@ class Settings(BaseSettings):
     # MLflow's tracking server, for GET /models (ADR 0053). Compose: http://mlflow:5000.
     registry_url: str = Field(default="http://127.0.0.1:5000", min_length=1)
     registry_timeout_s: float = Field(default=5.0, gt=0, le=60)
+    # chaos-controller, for /chaos (ADR 0054). Compose: http://chaos-controller:8120. Its
+    # token is the user's FAULT_TOKEN from .env, the one the controller itself checks;
+    # empty: the API lists faults but cannot ask for the scenarios or start one.
+    chaos_url: str = Field(default="http://127.0.0.1:8120", min_length=1)
+    fault_token: SecretStr | None = None
+    # Starting a fault can take a while (stopping a container, a crash loop's first kill).
+    chaos_timeout_s: float = Field(default=30.0, gt=0, le=120)
     host: str = "127.0.0.1"  # Compose: 0.0.0.0
     port: int = Field(default=8150, ge=0, le=65_535)
     log_level: LogLevel = "info"
@@ -80,7 +87,7 @@ class Settings(BaseSettings):
             raise ValueError("the demo account cannot be the admin")
         return value
 
-    @field_validator("api_admin_password", "jwt_secret", mode="before")
+    @field_validator("api_admin_password", "jwt_secret", "fault_token", mode="before")
     @classmethod
     def _empty_is_none(cls, value: object) -> object:
         return None if value == "" else value  # .env.example leaves them empty

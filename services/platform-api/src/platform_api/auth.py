@@ -24,6 +24,7 @@ from sqlalchemy import Engine
 
 from platform_api import passwords, sessions
 from platform_api.config import Settings
+from platform_api.controller import Controller
 from platform_api.registry import Registry
 from platform_api.tokens import InvalidTokenError, Tokens
 from platform_api.users import DEMO, Role, User, authenticate, demo_account
@@ -46,6 +47,7 @@ class Services:
     engine: Engine
     tokens: Tokens
     registry: Registry
+    controller: Controller
 
     def now(self) -> datetime:
         return self.tokens.now()

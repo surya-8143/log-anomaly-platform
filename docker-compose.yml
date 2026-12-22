@@ -642,8 +642,8 @@ services:
     memswap_limit: 256m # no swap (see shop-payments)
     restart: "no"
 
-  # The dashboard's API (Phase 6): sign-in (ADR 0049) and the platform's data (ADR
-  # 0051-0053). It logs in as its own role, which can read every schema and write only
+  # The dashboard's API (Phase 6): sign-in (ADR 0049), the platform's data (ADR
+  # 0051-0053) and the Chaos Lab's faults (ADR 0054). It logs in as its own role, which can read every schema and write only
   # api. Its lines are not collected (no `logging: *shop-logs`): the detector watches the
   # shop.
   platform-api:
@@ -661,6 +661,10 @@ services:
       # GET /models asks MLflow (profile ml). Without it, /models answers 503 and every
       # other route works: no depends_on.
       REGISTRY_URL: http://mlflow:5000
+      # /chaos asks chaos-controller (profile chaos), with FAULT_TOKEN from .env. Without
+      # either, /chaos answers 503 and every other route works: no depends_on.
+      CHAOS_URL: http://chaos-controller:8120
+      FAULT_TOKEN: ${FAULT_TOKEN:-}
       HOST: 0.0.0.0
       LOG_LEVEL: ${PIPELINE_LOG_LEVEL:-info}
     ports:

@@ -1,10 +1,13 @@
 """Test helpers for platform-api: the API's role and the URL it logs in with, the other
-services' rows the API reads, and a fake of MLflow's REST API.
+services' rows the API reads, fakes of MLflow's and chaos-controller's HTTP APIs, and a
+clock that tests move.
 
 Imported by name from the tests (the root pyproject adds this folder to pytest's path).
 """
 
+import json
 import secrets
+import time
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Any, ClassVar
@@ -250,3 +253,123 @@ class FakeMlflow:
         if start + size < len(rows):
             body["next_page_token"] = str(start + size)
         return httpx.Response(200, json=body)
+
+
+# ------------------------------------------------------------------ chaos-controller
+
+FAULT_TOKEN = secrets.token_urlsafe(24)  # the fake controller's, a new one each run
+SCENARIOS = [
+    {
+        "name": "db_outage",
+        "target": "orders-db",
+        "description": "shop-orders loses its database (Toxiproxy)",
+        "duration_s": 60,
+        "params": {},
+    },
+    {
+        "name": "slow_payments",
+        "target": "shop-payments",
+        "description": "every payment is slow (fault hook)",
+        "duration_s": 120,
+        "params": {"latency_ms": 2000},
+    },
+]
+
+
+def fault_json(fault_id: int, scenario: str = "db_outage", **fields: Any) -> dict[str, Any]:
+    """A fault as chaos-controller answers it: times in ISO 8601, with milliseconds."""
+    found: dict[str, Any] = {
+        "id": fault_id,
+        "scenario": scenario,
+        "target": "orders-db",
+        "params": {},
+        "duration_s": 60,
+        "requested_at": "2026-12-21T10:00:00.000+00:00",
+        "started_at": "2026-12-21T10:00:00.250+00:00",
+        "planned_end": "2026-12-21T10:01:00.250+00:00",
+        "ended_at": None,
+        "status": "running",
+        "error": None,
+        "campaign_id": None,
+    }
+    return {**found, **fields}
+
+
+def fault_row(
+    fault_id: int, start: datetime, scenario: str = "db_outage", **fields: Any
+) -> dict[str, Any]:
+    """A row of chaos.faults."""
+    return {
+        "id": fault_id,
+        "scenario": scenario,
+        "target": "orders-db",
+        "params": {},
+        "duration_s": 60,
+        "requested_at": start,
+        "started_at": start + timedelta(seconds=0.25),
+        "planned_end": start + timedelta(seconds=60.25),
+        "ended_at": start + timedelta(seconds=60.3),
+        "status": "ended",
+        "error": None,
+        "campaign_id": None,
+        **fields,
+    }
+
+
+class FakeController:
+    """chaos-controller's HTTP API, for the three calls the API makes. It checks the token
+    as the real one does, gives each fault the next of `next_id`, and remembers what it
+    was asked. `down` makes every call fail to connect; `refuse` answers every call with
+    (status, error code); `slow_s` makes starting a fault take that long."""
+
+    def __init__(self) -> None:
+        self.next_id = 1
+        self.down = False
+        self.refuse: tuple[int, str] | None = None
+        self.slow_s = 0.0
+        self.started: list[dict[str, Any]] = []
+        self.stopped: list[int] = []
+
+    def transport(self) -> httpx.MockTransport:
+        return httpx.MockTransport(self._answer)
+
+    def _answer(self, request: httpx.Request) -> httpx.Response:
+        if self.down:
+            raise httpx.ConnectError("connection refused", request=request)
+        if request.headers.get("authorization") != f"Bearer {FAULT_TOKEN}":
+            return httpx.Response(401, json={"error": "unauthorized", "message": "send a token"})
+        if self.refuse is not None:
+            status, code = self.refuse
+            return httpx.Response(status, json={"error": code, "message": f"{code}, as asked"})
+        path = request.url.path
+        if (request.method, path) == ("GET", "/scenarios"):
+            return httpx.Response(200, json=SCENARIOS)
+        if (request.method, path) == ("POST", "/faults"):
+            body = json.loads(request.content)
+            if body["scenario"] not in {scenario["name"] for scenario in SCENARIOS}:
+                return httpx.Response(400, json={"error": "unknown_scenario", "message": "no"})
+            time.sleep(self.slow_s)
+            self.started.append(body)
+            fault_id, self.next_id = self.next_id, self.next_id + 1
+            duration_s = body.get("duration_s", 60)
+            return httpx.Response(
+                201, json=fault_json(fault_id, body["scenario"], duration_s=duration_s)
+            )
+        if request.method == "POST" and path.endswith("/stop"):
+            fault_id = int(path.split("/")[2])
+            self.stopped.append(fault_id)
+            return httpx.Response(200, json=fault_json(fault_id, status="stopped"))
+        return httpx.Response(404, json={"error": "not_found", "message": path})
+
+
+class Clock:
+    """The wall clock, ahead by `ahead`: a test jumps forward in time with `advance`."""
+
+    def __init__(self) -> None:
+        self.ahead = timedelta(0)
+
+    def __call__(self) -> datetime:
+        return datetime.now(UTC) + self.ahead
+
+    def advance(self, by: timedelta) -> None:
+        self.ahead += by

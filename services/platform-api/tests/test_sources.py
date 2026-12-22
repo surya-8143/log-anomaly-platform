@@ -6,6 +6,7 @@ import pytest
 from sqlalchemy import Column, Table
 from sqlalchemy.dialects import postgresql
 
+from chaos_controller import store as chaos_controller
 from correlator import store as correlator
 from detector import store as detector
 from log_ingestor import store as log_ingestor
@@ -15,6 +16,7 @@ THEIRS = {
     **log_ingestor.metadata.tables,
     **detector.metadata.tables,
     **correlator.metadata.tables,
+    **chaos_controller.metadata.tables,
 }
 OURS = [table for metadata in sources.ALL for table in metadata.sorted_tables]
 
@@ -47,4 +49,5 @@ def test_the_api_describes_every_table_it_reads() -> None:
         "incidents.incidents",
         "incidents.incident_anomalies",
         "incidents.incident_events",
+        "chaos.faults",
     }
