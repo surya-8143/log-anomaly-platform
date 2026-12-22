@@ -288,14 +288,14 @@ log-anomaly-platform/
   - Most of these exist already, each in the schema of the service that writes it: logs and templates (log-ingestor), anomalies (the detector), incidents and incident_anomalies (the correlator), chaos runs (chaos-controller). On 2026-12-22 the user chose that the API gets its own `api` schema and reads the others through a read-only role, and that the detector writes the model events.
   - (a) `detector.model_events` ([ADR 0046](adr/0046-model-events.md)): each load at start, swap, refused version and fallback to the cache, written by the detector, the only one that knows what ran (`task detector:model-events`).
   - (b) `services/platform-api` ([ADR 0047](adr/0047-platform-api-schema-and-role.md)): its `api` schema (users) with its own Alembic history, and its Postgres role `platform_api`, which reads every other schema and writes none of them (`task api:migrate`). The services are the ones the detector scores, so they need no table of their own.
-- [ ] 6.2 Auth:
+- [x] 6.2 Auth:
   - JWT access and refresh tokens; argon2 password hashing (pwdlib).
   - Roles: viewer and admin. The admin user is seeded from env.
   - A read-only **demo viewer** account for recruiters.
   - On 2026-12-22 the user chose: the access token (15 min) stays in the dashboard's memory and goes in `Authorization: Bearer`; the refresh token is an httpOnly, SameSite=Strict cookie, replaced at each use and recorded in `api.refresh_tokens`, so logout revokes it and a reused one revokes its whole sign-in. Recruiters get in with a "Try the demo" button (`POST /auth/demo`), with no password to publish.
   - (a) Accounts and passwords ([ADR 0048](adr/0048-accounts-and-passwords.md)): argon2id hashes (pwdlib), sign-in that takes as long for an unknown user, the admin account from `.env` (`API_ADMIN_PASSWORD`, set by the user), the demo account with no password (`task api:users`).
   - (b) Tokens and sign-in over HTTP ([ADR 0049](adr/0049-tokens-and-sign-in.md)): the FastAPI app, JWT access and refresh tokens (HS256, `JWT_SECRET` from the user), the cookie, rotation and reuse detection in `api.refresh_tokens`, `/auth/login`, `/auth/demo`, `/auth/refresh`, `/auth/logout`, `/auth/me`, the `signed_in` and `admin_only` checks for routes, `platform-api serve` (`task api:serve`).
-  - (c) The API's image and Compose service (profile `api`), built in CI.
+  - (c) The API's image and Compose service: profile `api` (`task up PROFILES=pipeline,api`), `api-migrate` then `platform-api` on 127.0.0.1:8150. CI builds the image, starts it, and signs in as the demo viewer.
 - [ ] 6.3 REST endpoints:
   - Health summary
   - Log search: filters, keyset pagination, Postgres full-text search

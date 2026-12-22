@@ -47,7 +47,8 @@ class Settings(BaseSettings):
     # The API's own login (ADR 0047): a role that reads every schema and writes only `api`.
     database_url: Annotated[str, AfterValidator(_database_url)] = DEFAULT_DATABASE_URL
     # platform-db's owner, used by `platform-api migrate` alone: it creates the role above,
-    # with DATABASE_URL's name and password, and the `api` schema.
+    # with DATABASE_URL's name and password, and the `api` schema. The serving container
+    # does not get it.
     admin_database_url: Annotated[str, AfterValidator(_database_url)] = DEFAULT_ADMIN_DATABASE_URL
     # The dashboard's admin account (ADR 0048), which `platform-api migrate` creates or
     # updates. The user puts the password in .env; empty: no admin account is set up.
@@ -96,19 +97,25 @@ class Settings(BaseSettings):
         return value
 
     @model_validator(mode="after")
-    def _its_own_role(self) -> Self:
-        own, admin = make_url(self.database_url), make_url(self.admin_database_url)
+    def _a_plain_role(self) -> Self:
+        own = make_url(self.database_url)
         if not ROLE_NAME.fullmatch(own.username or ""):
             raise ValueError("DATABASE_URL's user must be a plain role name (a-z, 0-9, _)")
         if not own.password:
             raise ValueError("DATABASE_URL needs a password")
+        return self
+
+    def check_owner_url(self) -> None:
+        """For `migrate` only, which uses both URLs: DATABASE_URL is another role than
+        ADMIN_DATABASE_URL's, in the same database. `serve` never gets the owner's URL;
+        it asks Postgres instead (access.check_not_owner)."""
+        own, admin = make_url(self.database_url), make_url(self.admin_database_url)
         if own.username == admin.username:
             raise ValueError(
                 "DATABASE_URL must log in as the API's own role, not as platform-db's owner"
             )
         if (own.host, own.port, own.database) != (admin.host, admin.port, admin.database):
             raise ValueError("DATABASE_URL and ADMIN_DATABASE_URL must name the same database")
-        return self
 
     @property
     def role(self) -> str:

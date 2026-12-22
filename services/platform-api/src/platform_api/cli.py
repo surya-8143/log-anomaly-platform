@@ -19,7 +19,7 @@ from pydantic import ValidationError
 from sqlalchemy import create_engine, make_url
 from sqlalchemy import exc as sa_exc
 
-from platform_api.access import prepare
+from platform_api.access import check_not_owner, prepare
 from platform_api.app import create_app
 from platform_api.config import SERVICE, Settings
 from platform_api.users import Seeded, seed_admin
@@ -53,6 +53,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "serve":
         return serve(settings)
     try:
+        settings.check_owner_url()
+    except ValueError as exc:
+        logger.critical("invalid settings", detail=f"SETTINGS: {exc}")
+        return 2
+    try:
         revision = migrate(settings.admin_database_url, settings.database_url)
         admin = seed(settings)
     except (psycopg.OperationalError, sa_exc.OperationalError) as exc:
@@ -78,6 +83,14 @@ def main(argv: list[str] | None = None) -> int:
 def serve(settings: Settings) -> int:
     if settings.jwt_secret is None:
         logger.critical("invalid settings", detail="JWT_SECRET: not set (put it in .env, ADR 0049)")
+        return 2
+    try:
+        refused = check_not_owner(settings.database_url)
+    except (psycopg.OperationalError, sa_exc.OperationalError) as exc:
+        logger.critical("database not reachable", database=settings.database_for_logs, err=str(exc))
+        return 1
+    if refused is not None:
+        logger.critical("invalid settings", detail=refused)
         return 2
     logger.info("api starting", port=settings.port, database=settings.database_for_logs)
     try:

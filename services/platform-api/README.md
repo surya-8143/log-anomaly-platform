@@ -17,4 +17,5 @@ write to platform-db and keeps its own data, users first, in its own schema, `ap
   httpOnly cookie, replaced at each use (`sessions.py`). `platform-api serve` needs
   `JWT_SECRET`.
 
-Settings: `config.py`. Tests: `uv run pytest services/platform-api` (Docker running).
+In Compose: `task up PROFILES=pipeline,api` (`api-migrate`, then `platform-api`; image:
+`Dockerfile`). Settings: `config.py`. Tests: `uv run pytest services/platform-api` (Docker running).

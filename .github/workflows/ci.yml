@@ -157,6 +157,31 @@ jobs:
           docker compose --profile pipeline --profile ml --profile detector
           build detector-migrate correlator-migrate
 
+      - name: Build the platform API's image
+        # Its services depend on platform-db, in the pipeline's profile.
+        run: docker compose --profile pipeline --profile api build api-migrate
+
+      - name: Start the platform API and sign in as the demo viewer
+        # A signing secret made for this run. CI has no .env, so every other setting is
+        # Compose's default, and no admin account is set up (migrate warns).
+        run: |
+          JWT_SECRET="$(python3 -c 'import secrets; print(secrets.token_urlsafe(48))')"
+          export JWT_SECRET
+          docker compose --profile pipeline --profile api up -d --wait platform-api
+          curl -fsS http://127.0.0.1:8150/healthz
+          curl -fsS -X POST http://127.0.0.1:8150/auth/demo | python3 -c "
+          import json, sys
+          answer = json.load(sys.stdin)
+          assert answer['user'] == {'username': 'demo', 'role': 'viewer'}, answer['user']
+          print('demo signed in, access token for', answer['expires_in'], 's')"
+          docker stats --no-stream --format '{{.Name}}: {{.MemUsage}}' | grep platform-api
+
+      - name: Show the platform API's logs
+        if: always()
+        run: |
+          docker compose --profile pipeline --profile api logs api-migrate platform-api
+          docker compose --profile pipeline --profile api down --volumes
+
   # The platform end to end (ADR 0045): the whole stack in Compose as its own project, a
   # database outage injected, and the incident it must open in platform-db. The test
   # builds the images itself, as on the laptop.
