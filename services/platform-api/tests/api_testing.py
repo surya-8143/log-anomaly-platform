@@ -479,6 +479,19 @@ class Logged:
         configure_logging(SERVICE)
 
 
+class Ticks:
+    """A monotonic clock that stands still until a test moves it (the rate limits')."""
+
+    def __init__(self) -> None:
+        self.now = 1_000_000.0
+
+    def __call__(self) -> float:
+        return self.now
+
+    def advance(self, seconds: float) -> None:
+        self.now += seconds
+
+
 # ------------------------------------------------------------------ errors
 
 # RFC 9110's names for the statuses the tests see (ADR 0057).

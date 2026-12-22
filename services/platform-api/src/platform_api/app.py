@@ -2,15 +2,18 @@
 from platform-db by any signed-in user (ADR 0051): /health and /scores, /logs (ADR 0052),
 /templates, /anomalies, /incidents; the models, from MLflow's registry (/models, ADR
 0053); chaos, through chaos-controller (/chaos, ADR 0054); and the live feed, a
-WebSocket (/ws/live, ADR 0056). Errors are problem details (ADR 0057). The OpenAPI page
-is /docs."""
+WebSocket (/ws/live, ADR 0056). Errors are problem details (ADR 0057); requests are
+rate-limited, and other origins' pages may call it if CORS_ORIGINS names them (ADR
+0058). The OpenAPI page is /docs."""
 
 import asyncio
+import time
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
 
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import Engine, create_engine
 
 from platform_api import (
@@ -19,6 +22,7 @@ from platform_api import (
     errors,
     health,
     incidents,
+    limits,
     live,
     logs,
     models,
@@ -40,11 +44,12 @@ def create_app(
     registry: Registry | None = None,
     controller: Controller | None = None,
     feed: Feed | None = None,
+    ticks: Callable[[], float] = time.monotonic,
 ) -> FastAPI:
-    """The app. Tests pass their own `engine`, `clock`, `registry`, `controller` and
-    `feed`; otherwise it opens its own pool to platform-db, as the API's role, its own
-    clients of MLflow and chaos-controller, and its own Kafka reader for the live feed,
-    and closes them at shutdown."""
+    """The app. Tests pass their own `engine`, `clock`, `registry`, `controller`, `feed`
+    and `ticks` (the rate limits' clock); otherwise it opens its own pool to platform-db,
+    as the API's role, its own clients of MLflow and chaos-controller, and its own Kafka
+    reader for the live feed, and closes them at shutdown."""
     if settings.jwt_secret is None:
         raise ValueError("JWT_SECRET is not set")
     pool = engine or create_engine(settings.database_url, pool_pre_ping=True)
@@ -89,7 +94,23 @@ def create_app(
         "feed over a WebSocket, /ws/live (Phase 6).",
         lifespan=lifespan,
     )
-    errors.install(app)
+    limits.install(
+        app,
+        signing_in=limits.Limiter(settings.sign_in_per_minute, clock=ticks),
+        using=limits.Limiter(settings.requests_per_minute, clock=ticks),
+        tokens=tokens,
+    )
+    errors.install(app)  # after limits.install: the 429s become problems too
+    if settings.cors_origins:  # outside the limits, so that a 429 carries CORS too
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=settings.cors_origins,
+            allow_credentials=True,  # the refresh cookie
+            allow_methods=["GET", "POST"],
+            allow_headers=["Authorization", "Content-Type"],
+            expose_headers=["Retry-After"],
+            max_age=600,
+        )
     app.state.services = Services(settings, pool, tokens, models_from, faults_by)
     app.state.hub = hub
     app.include_router(auth_router)

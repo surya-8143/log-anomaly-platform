@@ -152,3 +152,33 @@ def test_the_server_defaults_are_the_laptops() -> None:
     assert (settings.access_token_minutes, settings.refresh_token_days) == (15, 7)
     assert settings.cookie_secure
     assert settings.demo_enabled
+
+
+def test_the_rate_limits_default_to_10_sign_ins_and_300_requests() -> None:
+    settings = Settings()
+
+    assert (settings.sign_in_per_minute, settings.requests_per_minute) == (10, 300)
+
+
+def test_cors_origins_are_comma_separated_and_none_by_default(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    assert Settings().cors_origins == []
+    monkeypatch.setenv("CORS_ORIGINS", "")
+    assert Settings().cors_origins == []
+
+    monkeypatch.setenv("CORS_ORIGINS", "http://localhost:5173, https://dash.example.org")
+
+    assert Settings().cors_origins == ["http://localhost:5173", "https://dash.example.org"]
+
+
+@pytest.mark.parametrize(
+    "origin", ["*", "http://localhost:5173/", "https://x.example/path", "localhost:5173", "ftp://x"]
+)
+def test_a_cors_origin_must_be_an_origin_and_never_any(
+    monkeypatch: pytest.MonkeyPatch, origin: str
+) -> None:
+    monkeypatch.setenv("CORS_ORIGINS", f"http://localhost:5173,{origin}")
+
+    with pytest.raises(ValidationError, match="is not an origin"):
+        Settings()

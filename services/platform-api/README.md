@@ -37,6 +37,10 @@ write to platform-db and keeps its own data, users first, in its own schema, `ap
 - **Errors** (ADR 0057): every error is an RFC 9457 problem, `application/problem+json`
   with `type`, `title`, `status` and `detail`; a 422 lists each field's problem in
   `errors` (`errors.py`). The OpenAPI document says so for every route.
+- **Rate limits and CORS** (ADR 0058, `limits.py`): `/auth` is counted per client address
+  (`SIGN_IN_PER_MINUTE`, 10), the rest per user (`REQUESTS_PER_MINUTE`, 300); past it, a
+  429 with Retry-After. Pages of other origins may call the API only if `CORS_ORIGINS`
+  names them (comma separated; none by default).
 
 In Compose: `task up PROFILES=pipeline,api` (`api-migrate`, then `platform-api`; image:
 `Dockerfile`). Settings: `config.py`. Tests: `uv run pytest services/platform-api` (Docker running).

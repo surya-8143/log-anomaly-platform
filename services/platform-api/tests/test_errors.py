@@ -158,5 +158,6 @@ def test_the_openapi_document_lists_the_401_of_every_route_needing_a_token(
         "404",
         "409",
         "422",
+        "429",
         "503",
     ]
