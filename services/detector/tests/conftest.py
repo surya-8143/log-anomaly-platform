@@ -43,7 +43,9 @@ def database(database_once: Database) -> Iterator[Database]:
     """The database, empty again after each test."""
     yield database_once
     database_once.reset()
-    database_once.execute("TRUNCATE detector.window_scores, detector.anomalies")
+    database_once.execute(
+        "TRUNCATE detector.window_scores, detector.anomalies, detector.model_events"
+    )
 
 
 @pytest.fixture(scope="session")

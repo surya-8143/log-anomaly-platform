@@ -20,7 +20,8 @@
 - **On any database or Kafka error it stops** (crash-only); Compose starts it again.
 - **The models** are the versions the registry's alias points at (champion.py, ADR
   0038). Every so often it asks again, and swaps in a version the alias has moved to,
-  between two batches.
+  between two batches. What it loaded, swapped in or refused is stored as model events
+  (ADR 0046): at start, and after each check.
 """
 
 from __future__ import annotations
@@ -47,11 +48,12 @@ from prometheus_client import start_http_server
 from pydantic import ValidationError
 
 from detector import metrics
-from detector.champion import TRACES, WINDOWS, Champions, Registry
+from detector.champion import MANIFESTS, TRACES, WINDOWS, Champions, Registry
 from detector.config import SERVICE, Settings
 from detector.detect import Detector, Finding, WindowScore
 from detector.lines import Line, from_event
-from detector.models import Models
+from detector.model_events import ModelEvent
+from detector.models import Models, sha256
 from detector.store import CHUNK, Store
 from detector.verdicts import anomaly_of, kafka_key, to_json
 from detector.windows import window_start
@@ -135,6 +137,12 @@ class Verdicts(Protocol):
     def mark_published(self, anomaly_ids: Sequence[str], published_at: datetime) -> None: ...
 
 
+class History(Protocol):
+    """Where what happened to the models goes (store.py's model_events)."""
+
+    def save_model_events(self, events: Sequence[ModelEvent]) -> None: ...
+
+
 def run(settings: Settings) -> None:
     """Runs until SIGTERM or Ctrl+C. Raises on any error (the caller logs it and exits)."""
     stop = threading.Event()
@@ -171,8 +179,10 @@ def serve(settings: Settings, stop: threading.Event) -> None:
             # Under the lock: a second detector waiting for it leaves the cache alone.
             if champions is None:
                 models = Models.load(settings.traces_dir, settings.windows_dir)
+                store.save_model_events(from_folders(settings, wall_clock()))
             else:
                 models = champions.load()
+                store.save_model_events(champions.take_events())
             consumer = Consumer(_consumer_config(settings))
             producer = Producer(_producer_config(settings))
             try:
@@ -193,7 +203,7 @@ def serve(settings: Settings, stop: threading.Event) -> None:
                 )
                 chores = [Every(LAG_EVERY_S, partial(_update_lag, consumer))]
                 if champions is not None:
-                    check = partial(reload, champions, detector)
+                    check = partial(reload, champions, detector, store)
                     chores.append(Every(settings.model_check_s, check))
                 loop(settings, detector, store, consumer, producer, stop, chores)
             finally:
@@ -207,12 +217,24 @@ def serve(settings: Settings, stop: threading.Event) -> None:
             champions.registry.close()
 
 
-def reload(champions: Champions, detector: Detector) -> None:
-    """Swaps in the versions the alias points at now, if it has moved (champion.py). A
-    window model of another window length raises WindowLengthChangedError: only a
-    restart can take it."""
+def from_folders(settings: Settings, at: datetime) -> list[ModelEvent]:
+    """MODELS_FROM=folders: both models loaded with no version; their manifests' sha256
+    tell which files."""
+    return [
+        ModelEvent(at, name, "loaded", None, sha256(folder / MANIFESTS[name]))
+        for name, folder in ((TRACES, settings.traces_dir), (WINDOWS, settings.windows_dir))
+    ]
+
+
+def reload(champions: Champions, detector: Detector, history: History) -> None:
+    """Swaps in the versions the alias points at now, if it has moved (champion.py), and
+    stores what happened (refused versions too, with or without a swap). A window model
+    of another window length raises WindowLengthChangedError and nothing is stored: only
+    a restart can take it, and that start stores what it loads."""
     models = champions.check(detector.models)
+    events = champions.take_events()
     if models is None:
+        history.save_model_events(events)
         return
     before = detector.models
     detector.swap(models)
@@ -224,6 +246,7 @@ def reload(champions: Champions, detector: Detector) -> None:
         if old != new:
             metrics.MODEL_RELOADS.labels(model=name).inc()
             logger.info("model reloaded", model=name, version=new, previous=old)
+    history.save_model_events(events)
 
 
 def loop(

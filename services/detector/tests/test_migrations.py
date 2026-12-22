@@ -38,10 +38,15 @@ def test_the_migrations_match_the_tables(database: Database) -> None:
 def test_the_schema_lives_beside_the_other_services_tables(database: Database) -> None:
     assert migrate_chaos(database.url) == "0002"
 
-    assert database.scalar("SELECT version_num FROM detector.alembic_version") == "0002"
+    assert database.scalar("SELECT version_num FROM detector.alembic_version") == "0003"
     assert database.scalar("SELECT version_num FROM chaos.alembic_version") == "0002"
     assert database.scalar("SELECT version_num FROM public.alembic_version") == "0001"
-    for table in ("detector.window_scores", "detector.anomalies", "chaos.faults"):
+    for table in (
+        "detector.window_scores",
+        "detector.anomalies",
+        "detector.model_events",
+        "chaos.faults",
+    ):
         assert database.scalar(f"SELECT to_regclass('{table}')::text") == table
     assert database.scalar("SELECT to_regclass('public.log_events')::text") == "log_events"
 
@@ -50,16 +55,17 @@ def test_the_migrations_can_be_undone_and_applied_again(database: Database) -> N
     command.downgrade(alembic_config(database.url), "base")
     assert database.scalar("SELECT to_regclass('detector.anomalies')::text") is None
     assert database.scalar("SELECT to_regclass('detector.window_scores')::text") is None
+    assert database.scalar("SELECT to_regclass('detector.model_events')::text") is None
 
-    assert migrate(database.url) == "0002"
+    assert migrate(database.url) == "0003"
     assert database.scalar("SELECT to_regclass('detector.anomalies')::text") == (
         "detector.anomalies"
     )
 
 
 def test_migrating_again_changes_nothing(database: Database) -> None:
-    assert migrate(database.url) == "0002"
-    assert migrate(database.url) == "0002"
+    assert migrate(database.url) == "0003"
+    assert migrate(database.url) == "0003"
 
 
 def test_anomalies_stored_before_0002_count_as_not_sent_yet(

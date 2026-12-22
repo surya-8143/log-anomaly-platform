@@ -11,6 +11,7 @@ from collections.abc import Iterator
 import pytest
 
 from detector.detect import Finding
+from detector.model_events import ModelEvent
 from detector.store import Store
 from detector.verdicts import anomaly_of, to_json
 from detector_testing import (
@@ -178,3 +179,23 @@ def test_a_second_detector_waits_for_the_first_to_stop(database: Database) -> No
     finally:
         first.close()
         second.close()
+
+
+def test_model_events_are_stored_in_the_order_they_happened(
+    store: Store, database: Database
+) -> None:
+    events = [
+        ModelEvent(T0, "shop_traces", "loaded", None, "a" * 64),  # from a folder
+        ModelEvent(T0, "shop_windows", "loaded", 1, "b" * 64),
+        ModelEvent(T0 + MINUTE, "shop_windows", "refused", 3, "c" * 64, detail="VersionError: x"),
+        ModelEvent(T0 + MINUTE, "shop_windows", "swapped", 2, "d" * 64, previous=1),
+    ]
+
+    store.save_model_events(events[:2])
+    store.save_model_events([])
+    store.save_model_events(events[2:])
+
+    rows = database.rows("SELECT * FROM detector.model_events ORDER BY event_id")
+    assert [ModelEvent(**{k: v for k, v in row.items() if k != "event_id"}) for row in rows] == (
+        events
+    )
