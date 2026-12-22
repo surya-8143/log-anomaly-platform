@@ -4,16 +4,20 @@ from platform-db by any signed-in user (ADR 0051): /health and /scores, /logs (A
 0053); chaos, through chaos-controller (/chaos, ADR 0054); and the live feed, a
 WebSocket (/ws/live, ADR 0056). Errors are problem details (ADR 0057); requests are
 rate-limited, and other origins' pages may call it if CORS_ORIGINS names them (ADR
-0058). The OpenAPI page is /docs."""
+0058). /healthz and /readyz for probes, metrics on a port of their own (ADR 0059). The
+OpenAPI page is /docs."""
 
 import asyncio
 import time
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
+from http import HTTPStatus
+from typing import Literal
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel, Field
 from sqlalchemy import Engine, create_engine
 
 from platform_api import (
@@ -26,6 +30,7 @@ from platform_api import (
     live,
     logs,
     models,
+    ready,
     templates,
 )
 from platform_api.auth import Services
@@ -33,8 +38,11 @@ from platform_api.auth import router as auth_router
 from platform_api.config import Settings
 from platform_api.controller import Controller
 from platform_api.feed import Feed, KafkaFeed
+from platform_api.metrics import RequestMetrics
 from platform_api.registry import Registry
 from platform_api.tokens import Tokens, wall_clock
+
+CONNECT_TIMEOUT_S = 5  # to platform-db
 
 
 def create_app(
@@ -52,7 +60,11 @@ def create_app(
     reader for the live feed, and closes them at shutdown."""
     if settings.jwt_secret is None:
         raise ValueError("JWT_SECRET is not set")
-    pool = engine or create_engine(settings.database_url, pool_pre_ping=True)
+    pool = engine or create_engine(
+        settings.database_url,
+        pool_pre_ping=True,
+        connect_args={"connect_timeout": CONNECT_TIMEOUT_S},  # an unreachable host fails
+    )
     tokens = Tokens(
         settings.jwt_secret.get_secret_value(),
         access_for=timedelta(minutes=settings.access_token_minutes),
@@ -96,11 +108,12 @@ def create_app(
     )
     limits.install(
         app,
-        signing_in=limits.Limiter(settings.sign_in_per_minute, clock=ticks),
-        using=limits.Limiter(settings.requests_per_minute, clock=ticks),
+        signing_in=limits.Limiter(settings.sign_in_per_minute, clock=ticks, name="sign_in"),
+        using=limits.Limiter(settings.requests_per_minute, clock=ticks, name="requests"),
         tokens=tokens,
     )
     errors.install(app)  # after limits.install: the 429s become problems too
+    app.add_middleware(RequestMetrics)  # outside the limits: their 429s counted too
     if settings.cors_origins:  # outside the limits, so that a 429 carries CORS too
         app.add_middleware(
             CORSMiddleware,
@@ -119,7 +132,40 @@ def create_app(
 
     @app.get("/healthz", tags=["health"])
     def healthz() -> dict[str, str]:
-        """The process answers. (Readiness, with the database, comes with task 6.5.)"""
+        """The process answers (liveness). Whether it can serve: /readyz."""
         return {"status": "ok"}
 
+    wanted, names = ready.head(), ready.tables()
+
+    @app.get(
+        "/readyz",
+        tags=["health"],
+        responses={503: {"description": "Not ready: platform-db, or the API's migrations"}},
+    )
+    def readyz() -> Ready:
+        """Whether the API can serve (ADR 0059): platform-db answers and the API's own
+        migrations are all applied. Also: the other services' tables the API reads that
+        are missing (only the routes reading them fail), and whether the live feed reads
+        its topics (the REST routes work without it)."""
+        found = ready.check(pool, wanted, names)
+        if not found.ready:
+            raise HTTPException(HTTPStatus.SERVICE_UNAVAILABLE, f"not ready: {found.reason}")
+        return Ready(
+            status="ready",
+            migrations=found.migrations or "none",
+            missing_tables=found.missing,
+            live_feed="reading" if items.reading() else "waiting",
+        )
+
     return app
+
+
+class Ready(BaseModel):
+    status: Literal["ready"]
+    migrations: str = Field(description="The API's own revision, as the code needs it")
+    missing_tables: list[str] = Field(
+        description="Other services' tables the API reads that are not there yet (schema.name)"
+    )
+    live_feed: Literal["reading", "waiting"] = Field(
+        description="waiting: for Redpanda or its topics (/ws/live sends nothing until then)"
+    )

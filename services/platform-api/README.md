@@ -41,6 +41,11 @@ write to platform-db and keeps its own data, users first, in its own schema, `ap
   (`SIGN_IN_PER_MINUTE`, 10), the rest per user (`REQUESTS_PER_MINUTE`, 300); past it, a
   429 with Retry-After. Pages of other origins may call the API only if `CORS_ORIGINS`
   names them (comma separated; none by default).
+- **Probes and metrics** (ADR 0059): `/healthz` (the process answers) and `/readyz`
+  (platform-db answers and the API's migrations are applied; also the other services'
+  missing tables and the live feed's state). Prometheus metrics on a port of their own,
+  `METRICS_PORT` (8151): ADR 0017's request histogram by route template, the rate limits'
+  refusals and the live feed (`metrics.py`).
 
 In Compose: `task up PROFILES=pipeline,api` (`api-migrate`, then `platform-api`; image:
 `Dockerfile`). Settings: `config.py`. Tests: `uv run pytest services/platform-api` (Docker running).

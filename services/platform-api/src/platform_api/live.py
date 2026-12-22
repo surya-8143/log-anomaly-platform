@@ -47,6 +47,7 @@ from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 
 from platform_api.auth import Services
 from platform_api.feed import Item
+from platform_api.metrics import DASHBOARDS, MISSED_FRAMES
 from platform_api.tokens import InvalidTokenError
 from platform_api.users import User
 from py_common.logs import get_logger
@@ -157,6 +158,7 @@ class Subscriber:
             return
         if self.queue.qsize() >= self.size:
             self.missed += 1
+            MISSED_FRAMES.inc()
             return
         if self.missed:  # where the dropped ones were; it takes the one spare place
             self.queue.put_nowait(Missed(self.missed))
@@ -192,10 +194,13 @@ class Hub:
             return None
         subscriber = Subscriber(user, expires_at, self.queue)
         self.subscribers.add(subscriber)
+        DASHBOARDS.inc()
         return subscriber
 
     def leave(self, subscriber: Subscriber) -> None:
-        self.subscribers.discard(subscriber)
+        if subscriber in self.subscribers:
+            self.subscribers.remove(subscriber)
+            DASHBOARDS.dec()
 
 
 # ---------------------------------------------------------------- the route

@@ -172,10 +172,14 @@ def test_it_waits_for_a_missing_topic(kafka: Kafka) -> None:
     feed.start(lambda _: None)
     try:
         assert not feed.ready.wait(1.5)  # events.live is missing
+        assert not feed.reading()  # /readyz: "waiting"
         kafka.create_topics(topics.incidents, partitions=1)
         assert feed.ready.wait(30)
+        assert feed.reading()
     finally:
         feed.stop()
+
+    assert not feed.reading()
 
 
 def a_closed_port() -> int:
@@ -188,6 +192,7 @@ def test_without_kafka_it_waits_and_stops_when_asked() -> None:
     feed = KafkaFeed(f"127.0.0.1:{a_closed_port()}", {"logs": "logs.parsed"}, retry_s=0.2)
     feed.start(lambda _: None)
     assert not feed.ready.wait(1.0)
+    assert not feed.reading()
 
     started = time.monotonic()
     feed.stop()

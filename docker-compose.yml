@@ -673,6 +673,7 @@ services:
       LOG_LEVEL: ${PIPELINE_LOG_LEVEL:-info}
     ports:
       - "127.0.0.1:8150:8150" # this machine only; OpenAPI page /docs
+      - "127.0.0.1:8151:8151" # Prometheus metrics (ADR 0059), this machine only
     depends_on:
       api-migrate:
         condition: service_completed_successfully
@@ -681,7 +682,8 @@ services:
         - CMD
         - python
         - -c
-        - import urllib.request; urllib.request.urlopen('http://127.0.0.1:8150/healthz', timeout=2)
+        # Ready (ADR 0059): platform-db answers and the API's migrations are applied.
+        - import urllib.request; urllib.request.urlopen('http://127.0.0.1:8150/readyz', timeout=2)
       interval: 10s
       timeout: 3s
       retries: 3
