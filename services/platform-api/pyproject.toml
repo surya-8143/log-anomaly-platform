@@ -1,0 +1,23 @@
+[project]
+name = "platform-api"
+version = "0.1.0"
+description = "The platform's HTTP API for the dashboard: logs, templates, anomalies, incidents, models and chaos, read from platform-db (Phase 6)."
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "alembic>=1.20.1", # database migrations
+    "psycopg[binary]>=3.3.10", # Postgres driver
+    "py-common",
+    "pydantic-settings>=2.16.4",
+    "sqlalchemy>=2.1.10",
+]
+
+[project.scripts]
+platform-api = "platform_api.cli:main"
+
+[tool.uv.sources]
+py-common = { workspace = true }
+
+[build-system]
+requires = ["uv_build>=0.13.14,<0.14"]
+build-backend = "uv_build"

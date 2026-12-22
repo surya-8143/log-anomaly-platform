@@ -1,0 +1,13 @@
+# platform-api
+
+The platform's HTTP API for the dashboard (Phase 6). It reads what the other services
+write to platform-db and keeps its own data, users first, in its own schema, `api`.
+
+- **Its own role** (ADR 0047): it logs in as `platform_api`, which reads every schema
+  (Postgres's `pg_read_all_data`) and owns `api` alone, so it cannot change logs,
+  anomalies, incidents or faults, even by a bug.
+- **`platform-api migrate`** connects as platform-db's owner (`ADMIN_DATABASE_URL`)
+  to create or update that role, with the name and password in `DATABASE_URL`, and the
+  `api` schema; then it runs the migrations as the role itself.
+
+Settings: `config.py`. Tests: `uv run pytest services/platform-api` (Docker running).
