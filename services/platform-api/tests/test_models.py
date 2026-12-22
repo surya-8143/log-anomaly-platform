@@ -1,17 +1,14 @@
 """GET /models (MLflow's registered models, their champion and versions, and what the
 detector runs) and GET /model-events (what the detector ran, and from when)."""
 
-import json
 from datetime import UTC, datetime
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
 
-from api_testing import FakeMlflow, Rows, at, iso, model_version, registered_model
+from api_testing import FakeMlflow, Logged, Rows, at, iso, model_version, registered_model
 from detector import store as detector
-from platform_api.config import SERVICE
-from py_common.logs import configure_logging
 
 WINDOWS_TAGS = {
     "model": "pca",
@@ -82,17 +79,15 @@ def test_running_is_the_version_the_detector_last_took(
 
 
 def test_without_mlflow_the_models_are_unavailable_and_the_log_says_why(
-    viewer: TestClient, rows: Rows, mlflow: FakeMlflow, capsys: pytest.CaptureFixture[str]
+    viewer: TestClient, rows: Rows, mlflow: FakeMlflow, logged: Logged
 ) -> None:
     mlflow.down = True
-    configure_logging(SERVICE)
-    capsys.readouterr()
+    logged.clear()
 
     answer = viewer.get("/models")
 
     assert (answer.status_code, answer.json()) == (503, {"detail": "model registry not reachable"})
-    logged = [json.loads(line) for line in capsys.readouterr().out.splitlines() if "{" in line]
-    warning = next(line for line in logged if line["msg"] == "model registry not reachable")
+    warning = next(line for line in logged.lines() if line["msg"] == "model registry not reachable")
     assert warning["level"] == "warn"
     assert warning["url"] == "http://mlflow.test"
     assert "connection refused" in warning["reason"]

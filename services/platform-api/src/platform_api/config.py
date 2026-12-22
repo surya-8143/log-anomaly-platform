@@ -74,6 +74,18 @@ class Settings(BaseSettings):
     fault_token: SecretStr | None = None
     # Starting a fault can take a while (stopping a container, a crash loop's first kill).
     chaos_timeout_s: float = Field(default=30.0, gt=0, le=120)
+    # The live feed, /ws/live (ADR 0056): one Kafka reader per process, from the newest
+    # message of three topics. Compose: redpanda:9092. Without Redpanda, the feed waits
+    # and every other route works.
+    kafka_brokers: str = Field(default="127.0.0.1:19092", min_length=1)
+    live_logs_topic: str = Field(default="logs.parsed", min_length=1)
+    live_anomalies_topic: str = Field(default="anomalies", min_length=1)
+    live_events_topic: str = Field(default="events.live", min_length=1)
+    live_max_connections: int = Field(default=100, ge=1, le=10_000)
+    # Messages waiting for one dashboard; a dashboard that falls further behind is told
+    # how many it missed.
+    live_queue: int = Field(default=1_000, ge=10, le=100_000)
+    live_sign_in_s: float = Field(default=5.0, gt=0, le=60)  # for the first message
     host: str = "127.0.0.1"  # Compose: 0.0.0.0
     port: int = Field(default=8150, ge=0, le=65_535)
     log_level: LogLevel = "info"

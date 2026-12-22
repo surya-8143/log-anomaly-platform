@@ -27,6 +27,13 @@ write to platform-db and keeps its own data, users first, in its own schema, `ap
   `FAULT_TOKEN`): the admin any, for any length, the demo viewers at a scenario's own
   length and together at most once in 10 minutes (`api.chaos_starts`); only the admin
   stops one, `POST /chaos/faults/{id}/stop`.
+- **The live feed** (ADR 0056): the WebSocket `/ws/live`. One Kafka reader per process
+  (`feed.py`, `KAFKA_BROKERS`) reads `logs.parsed`, `anomalies` and `events.live` from
+  the newest message. A dashboard signs in with its first message,
+  `{"type": "auth", "token"}`, then subscribes to channels with filters (`live.py`) and
+  gets `log`, `anomaly`, `judged` and `incident` frames. The socket closes (4401) when
+  the token expires unless a newer one comes first; a dashboard that falls behind gets
+  `missed`.
 
 In Compose: `task up PROFILES=pipeline,api` (`api-migrate`, then `platform-api`; image:
 `Dockerfile`). Settings: `config.py`. Tests: `uv run pytest services/platform-api` (Docker running).

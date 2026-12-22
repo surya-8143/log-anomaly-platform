@@ -18,14 +18,16 @@ from api_testing import (
     ROLE,
     Clock,
     FakeController,
+    FakeFeed,
     FakeMlflow,
+    Logged,
     Rows,
     as_role,
 )
 from chaos_controller.cli import migrate as migrate_chaos
 from correlator.cli import migrate as migrate_correlator
 from detector.cli import migrate as migrate_detector
-from ingestor_testing import Database, database_container
+from ingestor_testing import Database, Kafka, Redpanda, database_container
 from platform_api.app import create_app
 from platform_api.auth import admin_only
 from platform_api.cli import migrate
@@ -91,6 +93,27 @@ def controller() -> FakeController:
 
 
 @pytest.fixture
+def feed() -> FakeFeed:
+    """The fake live feed the `client` fixture's app reads: quiet until a test pushes."""
+    return FakeFeed()
+
+
+@pytest.fixture(scope="session")
+def kafka(docker: None) -> Iterator[Kafka]:
+    """Redpanda, started once for the whole test run (a few seconds), for the live feed."""
+    with Redpanda() as redpanda:
+        yield Kafka(redpanda.get_bootstrap_server())
+
+
+@pytest.fixture
+def logged() -> Iterator[Logged]:
+    """The log lines the test makes; afterwards the log goes to stdout again."""
+    logs = Logged()
+    yield logs
+    logs.stop()
+
+
+@pytest.fixture
 def clock() -> Clock:
     """The `client` fixture's app's clock: the wall clock, until a test moves it."""
     return Clock()
@@ -102,10 +125,12 @@ def client(
     engine: Engine,
     mlflow: FakeMlflow,
     controller: FakeController,
+    feed: FakeFeed,
     clock: Clock,
 ) -> Iterator[TestClient]:
     """The app, with the admin account and a route only admins may call (/probe/admin),
-    asking `mlflow` for the models and `controller` for faults, on `clock`.
+    asking `mlflow` for the models and `controller` for faults, reading `feed` for
+    /ws/live, on `clock`.
 
     HTTPS, so that the client keeps and sends the Secure refresh cookie, as a browser does.
     """
@@ -114,7 +139,9 @@ def client(
     faults_by = Controller(
         "http://chaos.test", SecretStr(FAULT_TOKEN), transport=controller.transport()
     )
-    app = create_app(settings, engine, clock=clock, registry=registry, controller=faults_by)
+    app = create_app(
+        settings, engine, clock=clock, registry=registry, controller=faults_by, feed=feed
+    )
     probe = APIRouter()
 
     @probe.get("/probe/admin")
