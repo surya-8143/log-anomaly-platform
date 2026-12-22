@@ -304,6 +304,12 @@ log-anomaly-platform/
   - Incidents, including the timeline and sample logs
   - Models: versions, metrics and the current champion, read from MLflow
   - Chaos: listing and running scenarios. Admin only; for demo users, globally rate-limited to 1 run per 10 min.
+  - On 2026-12-22 the user chose: log search uses a full-text index that log-ingestor adds; any signed-in user may list scenarios and faults; the admin may start any fault at any time, and demo viewers may start one too, at most 1 run per 10 minutes for all demo users together.
+  - (a) log-ingestor's full-text index on `log_events.message` ([ADR 0050](adr/0050-log-search-index.md)).
+  - (b) Reading platform-db: health summary, templates, anomalies, incidents with their timeline and sample logs; keyset pagination.
+  - (c) Log search: filters, keyset pagination, full-text search.
+  - (d) Models from MLflow: versions, metrics, the current champion.
+  - (e) Chaos: listing, and starting faults through chaos-controller, with the demo limit.
 - [ ] 6.4 WebSocket `/ws/live`: forwards `events.live` to connected dashboards.
 - [ ] 6.5 OpenAPI exported to `contracts/openapi.json`. Also add rate limiting, CORS, structured errors, `/healthz`, `/readyz` and `/metrics`.
 - [ ] 6.6 Tests: httpx AsyncClient, Testcontainers, a permission-matrix test, a WebSocket test. Coverage ≥ 85%.
