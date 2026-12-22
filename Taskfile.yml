@@ -83,9 +83,10 @@ tasks:
         cmd: cd "{{.ITEM | toSlash}}" && golangci-lint run ./...
 
   lint:contracts:
-    desc: "Contracts: the code generated from contracts/*.schema.json is up to date (ADR 0027)"
+    desc: "Contracts: the code generated from contracts/*.schema.json, and contracts/openapi.json from platform-api's code, are up to date (ADR 0027, 0060)"
     cmds:
       - uv run python contracts/generate.py --check
+      - uv run platform-api openapi --check
 
   contracts:generate:
     desc: "Write the Pydantic models (py_common.contracts) and TypeScript types (contracts/ts) from contracts/*.schema.json"
@@ -336,6 +337,11 @@ tasks:
         DATABASE_URL="postgresql+psycopg://platform_api:${PLATFORM_API_DB_PASSWORD:-platform-api-local}@127.0.0.1:5434/platform"
         && uv run platform-api migrate
         && uv run platform-api serve
+
+  api:openapi:
+    desc: "Write platform-api's OpenAPI document, contracts/openapi.json, from its code (ADR 0060; task lint checks it is up to date)"
+    cmds:
+      - uv run platform-api openapi
 
   api:users:
     desc: "The dashboard's accounts (api.users in platform-db): role, and whether each has a password (never the hash)"

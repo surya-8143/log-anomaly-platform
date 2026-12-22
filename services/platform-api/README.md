@@ -47,5 +47,9 @@ write to platform-db and keeps its own data, users first, in its own schema, `ap
   `METRICS_PORT` (8151): ADR 0017's request histogram by route template, the rate limits'
   refusals and the live feed (`metrics.py`).
 
+- **The OpenAPI document** (ADR 0060): `contracts/openapi.json`, written from the code by
+  `task api:openapi` (`platform-api openapi`, `openapi.py`) and committed with the routes;
+  `task lint` fails when it is out of date. The dashboard's client is generated from it.
+
 In Compose: `task up PROFILES=pipeline,api` (`api-migrate`, then `platform-api`; image:
 `Dockerfile`). Settings: `config.py`. Tests: `uv run pytest services/platform-api` (Docker running).

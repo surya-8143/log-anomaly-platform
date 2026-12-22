@@ -3,12 +3,15 @@
 platform-api migrate    create or update the API's role and its `api` schema in platform-db,
                         then the admin account from API_ADMIN_USERNAME / API_ADMIN_PASSWORD
 platform-api serve      answer HTTP requests on HOST:PORT (needs JWT_SECRET)
+platform-api openapi    write the OpenAPI document to contracts/openapi.json, or with
+                        --check fail if it is not up to date (no settings needed)
 """
 
 import argparse
 import logging
 import socket
 import threading
+from pathlib import Path
 from wsgiref.simple_server import WSGIServer
 
 import psycopg
@@ -22,6 +25,7 @@ from pydantic import ValidationError
 from sqlalchemy import create_engine, make_url
 from sqlalchemy import exc as sa_exc
 
+from platform_api import openapi
 from platform_api.access import check_not_owner, prepare
 from platform_api.app import create_app
 from platform_api.config import SERVICE, Settings
@@ -40,8 +44,16 @@ def main(argv: list[str] | None = None) -> int:
         "migrate", help="create or update the API's role and its schema in platform-db"
     )
     commands.add_parser("serve", help="answer HTTP requests on HOST:PORT")
+    document = commands.add_parser(
+        "openapi", help=f"write the OpenAPI document ({openapi.DOCUMENT}) from the code"
+    )
+    document.add_argument("--check", action="store_true", help="only check it is up to date")
+    document.add_argument("--output", type=Path, default=openapi.DOCUMENT, help="%(default)s")
     args = parser.parse_args(argv)
 
+    if args.command == "openapi":  # from the code alone: the settings do not matter
+        configure_logging(SERVICE)
+        return export(args.output, check=args.check)
     try:
         settings = Settings()
     except ValidationError as exc:
@@ -112,6 +124,18 @@ def serve(settings: Settings) -> int:
     finally:
         metrics.shutdown()  # stops serving ...
         metrics.server_close()  # ... and closes its socket
+    return 0
+
+
+def export(path: Path, *, check: bool) -> int:
+    """The OpenAPI document (ADR 0060): written, or with `check` compared with `path`."""
+    if check:
+        if openapi.is_current(path):
+            return 0
+        logger.error("openapi document out of date: run `task api:openapi`", path=path.as_posix())
+        return 1
+    openapi.write(path)
+    logger.info("openapi document written", path=path.as_posix())
     return 0
 
 
