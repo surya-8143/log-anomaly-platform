@@ -103,11 +103,15 @@ jobs:
       - name: Build the MLflow image
         run: docker compose --profile ml build mlflow
 
-      # Uses the committed fixtures only: no dataset download, no network.
+      # Uses the committed fixtures only: no dataset download, no network. The same run
+      # measures platform-api's coverage and fails below 85 % (ADR 0061; task api:cover).
       - name: Test
         run: task test
         env:
           HYPOTHESIS_PROFILE: ci # same generated examples on every run (conftest.py)
+          PYTEST_ADDOPTS: >-
+            --cov=platform_api --cov-branch --cov-fail-under=85
+            --cov-report=term-missing:skip-covered
 
   # The repo runs Python 3.12, but Kaggle's notebooks run 3.13 (seen in task 2.7). The
   # LogBERT notebook runs logad there, so the ml tests run on 3.13 too, before Kaggle does.
