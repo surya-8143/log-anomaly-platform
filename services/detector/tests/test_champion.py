@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -22,7 +23,8 @@ from detector.champion import (
     RegistryError,
     VersionError,
 )
-from detector.models import WINDOW_MANIFEST, Models, sha256
+from detector.model_events import ModelEvent
+from detector.models import TRACE_MANIFEST, WINDOW_MANIFEST, Models, sha256
 from detector_testing import FakeMlflow, Trained, retuned
 from logad import shop_traces as st
 from logad import shop_windows as sw
@@ -355,3 +357,109 @@ def test_versions_registered_by_logad_in_a_real_mlflow(
     assert new is not None
     assert (new.trace_version, new.window_version) == (1, 2)
     assert thresholds(new) == {s: 3 * t for s, t in thresholds(running).items()}
+
+
+# ---------------------------------------------------------------- what it tells (ADR 0046)
+
+AT = datetime(2026, 12, 22, 9, 0, tzinfo=UTC)
+
+
+def told(loader: Champions) -> list[tuple[str, str, int | None]]:
+    return [(event.model, event.kind, event.version) for event in loader.take_events()]
+
+
+def test_a_start_tells_which_versions_it_loaded(
+    mlflow: FakeMlflow, trained: Trained, cache: Path
+) -> None:
+    loader = Champions(mlflow.registry(), cache, clock=lambda: AT)
+    loader.load()
+
+    assert loader.take_events() == [
+        ModelEvent(AT, TRACES, "loaded", 1, sha256(trained.traces / TRACE_MANIFEST)),
+        ModelEvent(AT, WINDOWS, "loaded", 1, sha256(trained.windows / WINDOW_MANIFEST)),
+    ]
+    assert loader.take_events() == []  # each event is taken once
+
+
+def test_a_start_from_the_cache_tells_why(mlflow: FakeMlflow, cache: Path) -> None:
+    champions(mlflow, cache).load()
+    mlflow.down = True
+    loader = champions(mlflow, cache)
+    loader.load()
+
+    events = loader.take_events()
+
+    assert [(e.model, e.kind, e.version) for e in events] == [
+        (TRACES, "cached", 1),
+        (WINDOWS, "cached", 1),
+    ]
+    for event in events:
+        assert event.detail is not None
+        assert event.detail.startswith("RegistryError: ")
+        assert "connection refused" in event.detail
+
+
+def test_a_champion_refused_at_start_is_told_before_the_cached_version(
+    mlflow: FakeMlflow, trained: Trained, tmp_path: Path, cache: Path
+) -> None:
+    champions(mlflow, cache).load()
+    mlflow.register(WINDOWS, retuned(trained.windows, tmp_path / "v2"), tags=WRONG_SHA)
+    loader = champions(mlflow, cache)
+    loader.load()
+
+    events = loader.take_events()
+
+    assert [(e.model, e.kind, e.version) for e in events] == [
+        (TRACES, "loaded", 1),
+        (WINDOWS, "refused", 2),
+        (WINDOWS, "cached", 1),
+    ]
+    refused, fallback = events[1:]
+    assert refused.detail is not None
+    assert refused.detail.startswith("VersionError: ")
+    assert fallback.detail == refused.detail
+
+
+def test_a_swap_tells_the_version_it_replaced(
+    mlflow: FakeMlflow, trained: Trained, tmp_path: Path, cache: Path
+) -> None:
+    loader = champions(mlflow, cache)
+    running = loader.load()
+    loader.take_events()
+    second = retuned(trained.windows, tmp_path / "v2", factor=2.0)
+    mlflow.register(WINDOWS, second)
+
+    new = loader.check(running)
+
+    assert new is not None
+    (swapped,) = loader.take_events()
+    assert (swapped.model, swapped.kind, swapped.version, swapped.previous) == (WINDOWS,
+            "swapped", 2, 1)  # fmt: skip
+    assert swapped.sha256 == sha256(second / WINDOW_MANIFEST)
+    assert loader.check(new) is None
+    assert loader.take_events() == []
+
+
+def test_a_refused_version_is_told_once(
+    mlflow: FakeMlflow, trained: Trained, tmp_path: Path, cache: Path
+) -> None:
+    loader = champions(mlflow, cache)
+    running = loader.load()
+    loader.take_events()
+    mlflow.register(WINDOWS, retuned(trained.windows, tmp_path / "v2"), tags=WRONG_SHA)
+
+    loader.check(running)
+    loader.check(running)
+
+    assert told(loader) == [(WINDOWS, "refused", 2)]
+
+
+def test_a_registry_down_while_running_is_no_event(mlflow: FakeMlflow, cache: Path) -> None:
+    loader = champions(mlflow, cache)
+    running = loader.load()
+    loader.take_events()
+    mlflow.down = True
+
+    assert loader.check(running) is None
+
+    assert told(loader) == []

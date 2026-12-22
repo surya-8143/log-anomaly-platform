@@ -13,6 +13,8 @@ alias ``champion`` at the version to run (``ml/src/logad/shop_registry.py``). He
 - **Reloading:** asked again every so often, it loads a version the alias has moved to. A
   version whose files fail their checks is refused (never tried again), and the models
   running stay.
+- **Telling:** each of these (loaded, cached, swapped, refused) is also an event
+  (model_events.py, ADR 0046) that the runner takes and stores.
 """
 
 from __future__ import annotations
@@ -22,6 +24,7 @@ import shutil
 import tempfile
 from collections.abc import Callable
 from dataclasses import dataclass, replace
+from datetime import datetime
 from pathlib import Path, PurePosixPath
 from typing import Any
 from urllib.parse import quote
@@ -29,6 +32,7 @@ from urllib.parse import quote
 import httpx
 
 from detector import metrics
+from detector.model_events import Kind, ModelEvent, reason, wall_clock
 from detector.models import (
     TRACE_MANIFEST,
     WINDOW_MANIFEST,
@@ -148,11 +152,25 @@ class Registry:
 class Champions:
     """Both models at the versions `alias` points at, fetched into `cache`."""
 
-    def __init__(self, registry: Registry, cache: Path, alias: str = CHAMPION) -> None:
+    def __init__(
+        self,
+        registry: Registry,
+        cache: Path,
+        alias: str = CHAMPION,
+        clock: Callable[[], datetime] = wall_clock,
+    ) -> None:
         self.registry = registry
         self.alias = alias
         self._cache = cache
+        self._clock = clock
         self._refused: set[tuple[str, int]] = set()
+        self._events: list[ModelEvent] = []
+
+    def take_events(self) -> list[ModelEvent]:
+        """What happened to the models since the last call, oldest first: the runner
+        stores it (model_events.py)."""
+        events, self._events = self._events, []
+        return events
 
     def load(self) -> Models:
         """At start: both models at the versions the alias points at. A model whose
@@ -174,7 +192,7 @@ class Champions:
         version = None
         try:
             version = self.registry.version(name, self.alias)
-            return version, load(self._fetch(version))
+            model = load(self._fetch(version))
         except Exception as exc:  # whatever went wrong, the cache may still have a model
             last = self._remembered(name)
             if (
@@ -187,7 +205,11 @@ class Champions:
                 self._refuse(version, exc)
             logger.warning("model from the cache: the version loaded last", model=name,
                            version=last.number, err=str(exc))  # fmt: skip
-            return last, load(self._folder(last))
+            model = load(self._folder(last))
+            self._event(last, "cached", detail=reason(exc))
+            return last, model
+        self._event(version, "loaded")
+        return version, model
 
     def check(self, running: Models) -> Models | None:
         """The models to run from now on if the alias has moved, else None. A registry
@@ -223,16 +245,35 @@ class Champions:
         metrics.VERSIONS_REFUSED.labels(model=version.name).inc()
         logger.error("model version refused", model=version.name, version=version.number,
                      err=str(exc))  # fmt: skip
+        self._event(version, "refused", detail=reason(exc))
 
     def _swap_in(self, models: Models, version: Version) -> Models:
         folder = self._fetch(version)
         if version.name == TRACES:
+            previous = models.trace_version
             models = replace(models, traces=TraceModel.load(folder), trace_version=version.number)
         else:
+            previous = models.window_version
             models = replace(models, windows=WindowModel.load(folder),
                              window_version=version.number)  # fmt: skip
         self._remember(version)
+        self._event(version, "swapped", previous=previous)
         return models
+
+    def _event(
+        self, version: Version, kind: Kind, previous: int | None = None, detail: str | None = None
+    ) -> None:
+        self._events.append(
+            ModelEvent(
+                at=self._clock(),
+                model=version.name,
+                kind=kind,
+                version=version.number,
+                sha256=version.sha256,
+                previous=previous,
+                detail=detail,
+            )
+        )
 
     def _fetch(self, version: Version) -> Path:
         """The version's folder in the cache: downloaded unless a copy is already there.
