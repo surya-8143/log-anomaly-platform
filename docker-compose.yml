@@ -620,6 +620,66 @@ services:
     # and reads on from the last batch it marked as read.
     restart: unless-stopped
 
+  # Creates or updates platform-api's role, its api schema and tables in platform-db
+  # (ADR 0047), then the dashboard's admin account from .env (ADR 0048). Its own
+  # container: only it gets platform-db's owner password and the admin's.
+  api-migrate:
+    build:
+      context: .
+      dockerfile: services/platform-api/Dockerfile
+    image: log-anomaly-platform/platform-api:local
+    profiles: [api]
+    command: ["platform-api", "migrate"]
+    environment:
+      ADMIN_DATABASE_URL: postgresql+psycopg://platform:${PLATFORM_DB_PASSWORD:-platform-local}@platform-db:5432/platform
+      DATABASE_URL: postgresql+psycopg://platform_api:${PLATFORM_API_DB_PASSWORD:-platform-api-local}@platform-db:5432/platform
+      API_ADMIN_USERNAME: ${API_ADMIN_USERNAME:-admin}
+      API_ADMIN_PASSWORD: ${API_ADMIN_PASSWORD:-}
+    depends_on:
+      platform-db:
+        condition: service_healthy
+    mem_limit: 256m # one argon2 hash at a time: 64 MiB
+    memswap_limit: 256m # no swap (see shop-payments)
+    restart: "no"
+
+  # The dashboard's API (Phase 6): sign-in now (ADR 0049), the platform's data next. It
+  # logs in as its own role, which can read every schema and write only api. Its lines
+  # are not collected (no `logging: *shop-logs`): the detector watches the shop.
+  platform-api:
+    image: log-anomaly-platform/platform-api:local
+    profiles: [api]
+    environment:
+      DATABASE_URL: postgresql+psycopg://platform_api:${PLATFORM_API_DB_PASSWORD:-platform-api-local}@platform-db:5432/platform
+      # Signs the sign-in tokens, from .env, where the user puts it. Empty: the API stops
+      # at start and says so. After changing it (everyone is signed out):
+      # docker compose up -d platform-api
+      JWT_SECRET: ${JWT_SECRET:-}
+      ACCESS_TOKEN_MINUTES: ${ACCESS_TOKEN_MINUTES:-15}
+      REFRESH_TOKEN_DAYS: ${REFRESH_TOKEN_DAYS:-7}
+      DEMO_ENABLED: ${DEMO_ENABLED:-true}
+      HOST: 0.0.0.0
+      LOG_LEVEL: ${PIPELINE_LOG_LEVEL:-info}
+    ports:
+      - "127.0.0.1:8150:8150" # this machine only; OpenAPI page /docs
+    depends_on:
+      api-migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request; urllib.request.urlopen('http://127.0.0.1:8150/healthz', timeout=2)
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 20s
+      start_interval: 1s
+    # About 80 MB of Python, plus at most 2 argon2 checks at once (64 MiB each).
+    mem_limit: 320m
+    memswap_limit: 320m # no swap (see shop-payments)
+    restart: unless-stopped
+
 volumes:
   detector-models:
   mlflow-db:

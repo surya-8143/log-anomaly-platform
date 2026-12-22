@@ -14,11 +14,14 @@ writes nothing but its own schema.
 
 The migrations then run as the role itself (migrations/env.py), so every table in `api`
 is its own, and nothing else is.
+
+`check_not_owner` runs when `platform-api serve` starts: the server refuses to run as a
+superuser or as the database's owner, whatever its settings say.
 """
 
 import psycopg
 from psycopg import sql
-from sqlalchemy import make_url
+from sqlalchemy import create_engine, make_url, text
 
 from platform_api.store import SCHEMA
 
@@ -45,3 +48,24 @@ def prepare(admin_url: str, role: str, password: str) -> None:
             sql.SQL("CREATE SCHEMA IF NOT EXISTS {} AUTHORIZATION {}").format(schema, name)
         )
         connection.execute(sql.SQL("ALTER SCHEMA {} OWNER TO {}").format(schema, name))
+
+
+def check_not_owner(database_url: str) -> str | None:
+    """Why the login in `database_url` must not serve the API, or None: a superuser, or
+    the owner of the database, could change every service's data (ADR 0047)."""
+    engine = create_engine(database_url)
+    try:
+        with engine.connect() as connection:
+            row = connection.execute(
+                text(
+                    "SELECT r.rolsuper, d.datdba = r.oid AS owns FROM pg_roles r, pg_database d"
+                    " WHERE r.rolname = current_user AND d.datname = current_database()"
+                )
+            ).one()
+    finally:
+        engine.dispose()
+    if row.rolsuper:
+        return "DATABASE_URL logs in as a superuser: use the API's own role"
+    if row.owns:
+        return "DATABASE_URL logs in as the database's owner: use the API's own role"
+    return None

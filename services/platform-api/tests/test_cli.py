@@ -13,6 +13,7 @@ from pydantic import SecretStr
 
 from api_testing import JWT_SECRET, PASSWORD, ROLE, as_role
 from ingestor_testing import Database
+from platform_api.access import check_not_owner
 from platform_api.cli import build_server, main
 from platform_api.config import Settings
 
@@ -163,3 +164,38 @@ def test_the_server_answers_on_its_port(api: Database, database: Database) -> No
     finally:
         server.should_exit = True
         thread.join(timeout=10)
+
+
+def test_serve_refuses_to_run_as_the_databases_owner(
+    database: Database, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("DATABASE_URL", database.url)  # the container's superuser and owner
+    monkeypatch.setenv("JWT_SECRET", JWT_SECRET)
+
+    assert main(["serve"]) == 2
+
+    [line] = logged(capsys)
+    assert (line["msg"], line["detail"]) == (
+        "invalid settings",
+        "DATABASE_URL logs in as a superuser: use the API's own role",
+    )
+
+
+def test_the_apis_own_role_is_neither_superuser_nor_owner(api: Database) -> None:
+    assert check_not_owner(api.url) is None
+
+
+def test_serve_without_a_database_stops_with_exit_code_1(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    port = a_closed_port()
+    monkeypatch.setenv(
+        "DATABASE_URL", f"postgresql+psycopg://platform_api:hidden@127.0.0.1:{port}/platform"
+    )
+    monkeypatch.setenv("JWT_SECRET", JWT_SECRET)
+
+    assert main(["serve"]) == 1
+
+    [line] = logged(capsys)
+    assert line["msg"] == "database not reachable"
+    assert "hidden" not in json.dumps(line)
