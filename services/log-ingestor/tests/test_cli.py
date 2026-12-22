@@ -72,7 +72,7 @@ def test_migrate_brings_the_database_up_to_date(
 
     line = logged(capsys)[-1]
     assert line["msg"] == "database migrated"
-    assert line["revision"] == "0001"
+    assert line["revision"] == "0002"
     assert "platform-test" not in line["database"]  # no password in logs
 
 

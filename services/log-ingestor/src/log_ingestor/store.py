@@ -69,6 +69,18 @@ log_events = Table(
     postgresql_partition_by="RANGE (time)",
 )
 
+# Full-text search over the lines' messages, for the platform API's log search (ADR 0050).
+# Postgres' 'simple' words: lower case, no stemming and no stop words, so an order ID or an
+# error code matches as written. A search must use the same expression to use the index:
+# to_tsvector('simple', message) @@ websearch_to_tsquery('simple', <what was typed>).
+# Made on the parent table, it is on every partition, the ones made later too.
+SEARCH_CONFIG = "simple"
+Index(
+    "ix_log_events_message_search",
+    func.to_tsvector(text(f"'{SEARCH_CONFIG}'::regconfig"), log_events.c.message),
+    postgresql_using="gin",
+)
+
 log_templates = Table(
     "log_templates",
     metadata,
