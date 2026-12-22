@@ -1,0 +1,8 @@
+{
+  // The app (src/, run by a browser) and the build's own config (vite.config.ts, run by
+  // Node) are checked apart: `npm run typecheck` (tsc -b with the repo's TypeScript).
+  "files": [],
+  "references": [{ "path": "./tsconfig.app.json" }, { "path": "./tsconfig.node.json" }],
+  // Read by shadcn's CLI, which looks here for where `@/` is.
+  "compilerOptions": { "paths": { "@/*": ["./src/*"] } }
+}

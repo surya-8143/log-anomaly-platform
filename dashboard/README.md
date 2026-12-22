@@ -1,0 +1,30 @@
+# dashboard
+
+The platform's dashboard: a React app that reads platform-api under `/api` ([ADR 0062](../docs/adr/0062-api-under-api-prefix.md), [ADR 0063](../docs/adr/0063-dashboard-scaffold.md)).
+
+## Run it
+
+```sh
+task api:serve        # the API on http://127.0.0.1:8150 (needs `task up PROFILES=pipeline`)
+task dashboard:dev    # the dashboard on http://localhost:5173
+```
+
+Vite's dev server forwards `/api`, the WebSocket too, to the API, so the page and the API share one website: the refresh cookie comes back, and no CORS is needed. Press **Try the demo**, or sign in as the admin.
+
+## How it is put together
+
+| Path                  | What                                                                                             |
+| --------------------- | ------------------------------------------------------------------------------------------------ |
+| `src/api/schema.d.ts` | The API's types, written by openapi-typescript from `contracts/openapi.json`: never edit it      |
+| `src/api/client.ts`   | `createApi()`: openapi-fetch checked against those types; `answer()` gives data or an `ApiError` |
+| `src/api/session.ts`  | Who is signed in; the access token in memory; one refresh on a 401                               |
+| `src/navigation.ts`   | The pages, in the sidebar's order (never under `/api`)                                           |
+| `src/router.tsx`      | The address bar's paths                                                                          |
+| `src/pages/`          | The pages (task 7.2 builds them)                                                                 |
+| `src/components/ui/`  | shadcn/ui components, from its registry                                                          |
+
+## Change it
+
+- The API changed: `task api:openapi` writes `contracts/openapi.json` and these types again; `npm run typecheck` then shows each page the change breaks.
+- Add a shadcn/ui component: `npx shadcn@4.24.1 view <name>` prints its source. Copy it into `src/components/ui/`, with `cn` imported from `@/lib/utils` (ADR 0063).
+- `npm test` (Vitest), `npm run typecheck`, `npm run build` (into `dist/`).
