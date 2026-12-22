@@ -46,3 +46,62 @@ def test_a_database_url_that_is_not_the_apis_own_is_refused(
 
     with pytest.raises(ValidationError, match=re.escape(problem)):
         Settings()
+
+
+def test_no_admin_password_means_none(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert Settings().api_admin_password is None
+    monkeypatch.setenv("API_ADMIN_PASSWORD", "")  # as .env.example leaves it
+
+    settings = Settings()
+
+    assert settings.api_admin_password is None
+    assert settings.api_admin_username == "admin"
+
+
+def test_the_admin_password_is_hidden(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("API_ADMIN_PASSWORD", "a long admin password")
+
+    settings = Settings()
+
+    assert settings.api_admin_password is not None
+    assert settings.api_admin_password.get_secret_value() == "a long admin password"
+    assert "a long admin password" not in repr(settings)
+
+
+@pytest.mark.parametrize(
+    ("name", "value", "problem"),
+    [
+        ("API_ADMIN_PASSWORD", "eleven char", "at least 12 characters"),
+        ("API_ADMIN_USERNAME", "Admin", "3 to 64 of a-z"),
+        ("API_ADMIN_USERNAME", "ad", "3 to 64 of a-z"),
+        ("API_ADMIN_USERNAME", "demo", "the demo account cannot be the admin"),
+    ],
+)
+def test_an_admin_account_the_database_would_refuse_is_refused(
+    name: str, value: str, problem: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(name, value)
+
+    with pytest.raises(ValidationError, match=re.escape(problem)):
+        Settings()
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("API_ADMIN_PASSWORD", "short-secret"[:11]),
+        ("DATABASE_URL", "postgresql://platform_api:hush-hush@127.0.0.1:5434/platform"),
+        ("ADMIN_DATABASE_URL", "not a url, hush-hush"),
+    ],
+)
+def test_an_error_never_shows_the_value(
+    name: str, value: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(name, value)
+
+    with pytest.raises(ValidationError) as refused:
+        Settings()
+
+    secret = "short-secr" if name == "API_ADMIN_PASSWORD" else "hush-hush"
+    assert secret not in str(refused.value)
+    assert secret not in repr(refused.value.errors(include_input=False))  # what cli.py logs

@@ -292,6 +292,9 @@ log-anomaly-platform/
   - JWT access and refresh tokens; argon2 password hashing (pwdlib).
   - Roles: viewer and admin. The admin user is seeded from env.
   - A read-only **demo viewer** account for recruiters.
+  - On 2026-12-22 the user chose: the access token (15 min) stays in the dashboard's memory and goes in `Authorization: Bearer`; the refresh token is an httpOnly, SameSite=Strict cookie, replaced at each use and recorded in `api.refresh_tokens`, so logout revokes it and a reused one revokes its whole sign-in. Recruiters get in with a "Try the demo" button (`POST /auth/demo`), with no password to publish.
+  - (a) Accounts and passwords ([ADR 0048](adr/0048-accounts-and-passwords.md)): argon2id hashes (pwdlib), sign-in that takes as long for an unknown user, the admin account from `.env` (`API_ADMIN_PASSWORD`, set by the user), the demo account with no password (`task api:users`).
+  - (b) Tokens and the HTTP API: the FastAPI app, JWT access and refresh tokens, the cookie, `/auth/*`, roles on routes, and the API's image and Compose service.
 - [ ] 6.3 REST endpoints:
   - Health summary
   - Log search: filters, keyset pagination, Postgres full-text search

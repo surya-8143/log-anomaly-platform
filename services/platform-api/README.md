@@ -8,6 +8,9 @@ write to platform-db and keeps its own data, users first, in its own schema, `ap
   anomalies, incidents or faults, even by a bug.
 - **`platform-api migrate`** connects as platform-db's owner (`ADMIN_DATABASE_URL`)
   to create or update that role, with the name and password in `DATABASE_URL`, and the
-  `api` schema; then it runs the migrations as the role itself.
+  `api` schema; then it runs the migrations as the role itself, and creates or updates
+  the dashboard's admin account from `API_ADMIN_USERNAME` and `API_ADMIN_PASSWORD`.
+- **Accounts** (ADR 0048): passwords are argon2id hashes (`passwords.py`); the demo
+  account, `demo`, is a viewer with no password (`users.py`).
 
 Settings: `config.py`. Tests: `uv run pytest services/platform-api` (Docker running).
