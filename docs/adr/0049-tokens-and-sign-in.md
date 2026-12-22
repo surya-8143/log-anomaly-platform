@@ -60,7 +60,14 @@ Routes after this one ask for a user with `Depends(signed_in)` (401) or `Depends
 
 **Password checks are bounded.** At most 2 argon2 checks run at once (`passwords.AT_ONCE`); the others wait. uvicorn runs up to 40 requests in threads, and 40 checks at 64 MiB each would need 2.5 GB.
 
-**Run it:** `platform-api serve` (`task api:serve` on the laptop: 127.0.0.1:8150, OpenAPI at `/docs`). It refuses to start without `JWT_SECRET` (exit code 2). It needs only `DATABASE_URL`, never the owner's password or the admin's. The API's image and Compose service are task 6.2 (c).
+**Run it:** `platform-api serve` (`task api:serve` on the laptop: 127.0.0.1:8150, OpenAPI at `/docs`). It refuses to start without `JWT_SECRET` (exit code 2). It needs only `DATABASE_URL`, never the owner's password or the admin's.
+
+**In Compose** (task 6.2 (c)), profile `api` with `pipeline` for platform-db: `task up PROFILES=pipeline,api`.
+
+- `api-migrate` runs `platform-api migrate` once, with platform-db's owner password and the admin's (256 MB).
+- `platform-api` then serves on 127.0.0.1:8150, with `JWT_SECRET` from `.env` and the role's `DATABASE_URL` only (320 MB: about 80 MB of Python, plus two argon2 checks).
+- Its lines are not collected for the detector.
+- CI builds the image, starts both containers with a secret made for the run, signs in as the demo viewer, and prints the API's memory use.
 
 ## Consequences
 

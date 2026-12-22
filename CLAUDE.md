@@ -105,11 +105,12 @@ Detector (Phase 5), Compose profile `detector` (ADR 0035-0038): metrics on http:
 
 Platform API (Phase 6, ADR 0047-0049): `services/platform-api`, with its own `api` schema in platform-db, on http://127.0.0.1:8150 (OpenAPI page `/docs`). It logs in as the role `platform_api`, which reads every service's tables and writes only `api`. The dashboard's admin account comes from `API_ADMIN_USERNAME` and `API_ADMIN_PASSWORD` in `.env`, and tokens are signed with `JWT_SECRET` from `.env`; the user sets all three.
 
-| Command            | What it does                                                                                                                                                     |
-| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `task api:migrate` | Create or update the API's role and its `api` schema in platform-db, migrate its tables as that role, then the admin account (needs `task up PROFILES=pipeline`) |
-| `task api:serve`   | Migrate, then run the API on this machine (needs `JWT_SECRET` in `.env`)                                                                                         |
-| `task api:users`   | The dashboard's accounts: role, and whether each has a password (never the hash)                                                                                 |
+| Command                         | What it does                                                                                                                                                     |
+| ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `task up PROFILES=pipeline,api` | platform-db, `api-migrate` (role, schema, tables, admin account), then the API in Docker on http://127.0.0.1:8150                                                |
+| `task api:migrate`              | Create or update the API's role and its `api` schema in platform-db, migrate its tables as that role, then the admin account (needs `task up PROFILES=pipeline`) |
+| `task api:serve`                | Migrate, then run the API on this machine (needs `JWT_SECRET` in `.env`)                                                                                         |
+| `task api:users`                | The dashboard's accounts: role, and whether each has a password (never the hash)                                                                                 |
 
 ML (`logad`, run from the repo root). `task ml:repro` runs the whole pipeline (`ml/dvc.yaml`, settings in `ml/params.yaml`); the single steps below are for debugging. With `task up PROFILES=ml` running, evaluations are logged to MLflow at http://127.0.0.1:5000.
 
