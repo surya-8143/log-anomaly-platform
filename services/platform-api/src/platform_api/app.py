@@ -1,9 +1,10 @@
 """platform-api's HTTP app: signing in (/auth, ADR 0049), and the dashboard's data, read
 from platform-db by any signed-in user (ADR 0051): /health and /scores, /logs (ADR 0052),
 /templates, /anomalies, /incidents; the models, from MLflow's registry (/models, ADR
-0053); and chaos, through chaos-controller (/chaos, ADR 0054). The OpenAPI page is
-/docs."""
+0053); chaos, through chaos-controller (/chaos, ADR 0054); and the live feed, a
+WebSocket (/ws/live, ADR 0056). The OpenAPI page is /docs."""
 
+import asyncio
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
@@ -11,11 +12,12 @@ from datetime import datetime, timedelta
 from fastapi import FastAPI
 from sqlalchemy import Engine, create_engine
 
-from platform_api import anomalies, chaos, health, incidents, logs, models, templates
+from platform_api import anomalies, chaos, health, incidents, live, logs, models, templates
 from platform_api.auth import Services
 from platform_api.auth import router as auth_router
 from platform_api.config import Settings
 from platform_api.controller import Controller
+from platform_api.feed import Feed, KafkaFeed
 from platform_api.registry import Registry
 from platform_api.tokens import Tokens, wall_clock
 
@@ -26,10 +28,12 @@ def create_app(
     clock: Callable[[], datetime] = wall_clock,
     registry: Registry | None = None,
     controller: Controller | None = None,
+    feed: Feed | None = None,
 ) -> FastAPI:
-    """The app. Tests pass their own `engine`, `clock`, `registry` and `controller`;
-    otherwise it opens its own pool to platform-db, as the API's role, and its own
-    clients of MLflow and chaos-controller, and closes them at shutdown."""
+    """The app. Tests pass their own `engine`, `clock`, `registry`, `controller` and
+    `feed`; otherwise it opens its own pool to platform-db, as the API's role, its own
+    clients of MLflow and chaos-controller, and its own Kafka reader for the live feed,
+    and closes them at shutdown."""
     if settings.jwt_secret is None:
         raise ValueError("JWT_SECRET is not set")
     pool = engine or create_engine(settings.database_url, pool_pre_ping=True)
@@ -43,10 +47,22 @@ def create_app(
     faults_by = controller or Controller(
         settings.chaos_url, settings.fault_token, timeout_s=settings.chaos_timeout_s
     )
+    hub = live.Hub(settings.live_max_connections, settings.live_queue)
+    items = feed or KafkaFeed(
+        settings.kafka_brokers,
+        {
+            "logs": settings.live_logs_topic,
+            "anomalies": settings.live_anomalies_topic,
+            "incidents": settings.live_events_topic,
+        },
+    )
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        hub.bind(asyncio.get_running_loop())
+        items.start(hub.deliver)
         yield
+        items.stop()
         if engine is None:
             pool.dispose()
         if registry is None:
@@ -58,13 +74,14 @@ def create_app(
         title="platform-api",
         version="0.1.0",
         description="The dashboard's API over platform-db: sign-in, service health and "
-        "scores, log search, templates, anomalies, incidents, models, and chaos "
-        "(Phase 6).",
+        "scores, log search, templates, anomalies, incidents, models, chaos, and a live "
+        "feed over a WebSocket, /ws/live (Phase 6).",
         lifespan=lifespan,
     )
     app.state.services = Services(settings, pool, tokens, models_from, faults_by)
+    app.state.hub = hub
     app.include_router(auth_router)
-    for reads in (health, logs, templates, anomalies, incidents, models, chaos):
+    for reads in (health, logs, templates, anomalies, incidents, models, chaos, live):
         app.include_router(reads.router)
 
     @app.get("/healthz", tags=["health"])

@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 from pydantic import SecretStr
 from sqlalchemy import Engine
 
-from api_testing import ADMIN, ADMIN_PASSWORD, Clock, FakeMlflow
+from api_testing import ADMIN, ADMIN_PASSWORD, Clock, FakeFeed, FakeMlflow
 from chaos_testing import TOKEN, Recorder, running_controller
 from chaos_testing import Controller as Running
 from chaos_testing import Database as ChaosDatabase
@@ -41,13 +41,20 @@ def chaos(platform_db: Database, recorder: Recorder) -> Iterator[Running]:
 
 @pytest.fixture
 def client(
-    settings: Settings, engine: Engine, mlflow: FakeMlflow, clock: Clock, chaos: Running
+    settings: Settings,
+    engine: Engine,
+    mlflow: FakeMlflow,
+    feed: FakeFeed,
+    clock: Clock,
+    chaos: Running,
 ) -> Iterator[TestClient]:
     """The app, as conftest's, but calling the real controller."""
     seed_admin(engine, ADMIN, ADMIN_PASSWORD)
     registry = Registry("http://mlflow.test", transport=mlflow.transport())
     faults_by = Controller(chaos.url, SecretStr(TOKEN))
-    app = create_app(settings, engine, clock=clock, registry=registry, controller=faults_by)
+    app = create_app(
+        settings, engine, clock=clock, registry=registry, controller=faults_by, feed=feed
+    )
     with TestClient(app, base_url="https://testserver") as client:
         yield client
     registry.close()

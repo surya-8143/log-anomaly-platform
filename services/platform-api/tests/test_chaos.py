@@ -1,7 +1,6 @@
 """/chaos: the scenarios and faults for anyone signed in; starting faults for the admin at
 will and for the demo viewers at most once in 10 minutes together; stopping for admins."""
 
-import json
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from typing import Any
@@ -15,6 +14,7 @@ from api_testing import (
     SCENARIOS,
     Clock,
     FakeController,
+    Logged,
     Rows,
     at,
     fault_row,
@@ -22,8 +22,6 @@ from api_testing import (
 )
 from chaos_controller import store as chaos
 from ingestor_testing import Database
-from platform_api.config import SERVICE
-from py_common.logs import configure_logging
 
 MINUTE = timedelta(minutes=1)
 
@@ -156,11 +154,10 @@ def test_two_demo_clicks_at_once_start_one_fault(
 
 
 def test_without_the_controller_starting_is_a_503_and_the_log_says_why(
-    viewer: TestClient, rows: Rows, controller: FakeController, capsys: pytest.CaptureFixture[str]
+    viewer: TestClient, rows: Rows, controller: FakeController, logged: Logged
 ) -> None:
     controller.down = True
-    configure_logging(SERVICE)
-    capsys.readouterr()
+    logged.clear()
 
     answer = _start(viewer)
 
@@ -168,8 +165,7 @@ def test_without_the_controller_starting_is_a_503_and_the_log_says_why(
         503,
         {"detail": "chaos controller not reachable"},
     )
-    logged = [json.loads(line) for line in capsys.readouterr().out.splitlines() if "{" in line]
-    warning = next(line for line in logged if line["msg"] == "chaos controller unavailable")
+    warning = next(line for line in logged.lines() if line["msg"] == "chaos controller unavailable")
     assert "connection refused" in warning["reason"]
 
 

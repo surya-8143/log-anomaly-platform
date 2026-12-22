@@ -5,13 +5,14 @@ import json
 import socket
 import threading
 import time
+from collections.abc import Iterator
 from typing import Any
 
 import httpx
 import pytest
 from pydantic import SecretStr
 
-from api_testing import JWT_SECRET, PASSWORD, ROLE, as_role
+from api_testing import JWT_SECRET, PASSWORD, ROLE, Logged, as_role
 from ingestor_testing import Database
 from platform_api.access import check_not_owner
 from platform_api.cli import build_server, main
@@ -25,6 +26,13 @@ def clean_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     """No setting from the laptop's environment leaks in."""
     for name in Settings.model_fields:
         monkeypatch.delenv(name.upper(), raising=False)
+
+
+@pytest.fixture(autouse=True)
+def log_to_stdout_afterwards() -> Iterator[None]:
+    """main() points the log at capsys's stream, which is closed after the test."""
+    yield
+    Logged.stop()
 
 
 def logged(capsys: pytest.CaptureFixture[str]) -> list[dict[str, Any]]:
@@ -148,6 +156,8 @@ def test_the_server_answers_on_its_port(api: Database, database: Database) -> No
         admin_database_url=database.url,
         jwt_secret=SecretStr(JWT_SECRET),
         port=a_closed_port(),
+        # The live feed as serve starts it, but never at a Redpanda this machine runs.
+        kafka_brokers=f"127.0.0.1:{a_closed_port()}",
     )
     server = build_server(settings)
     thread = threading.Thread(target=server.run, daemon=True)

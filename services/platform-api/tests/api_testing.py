@@ -1,23 +1,31 @@
 """Test helpers for platform-api: the API's role and the URL it logs in with, the other
-services' rows the API reads, fakes of MLflow's and chaos-controller's HTTP APIs, and a
-clock that tests move.
+services' rows the API reads, fakes of MLflow's and chaos-controller's HTTP APIs, a
+clock that tests move, a fake live feed with a WebSocket reader that cannot hang, and
+the log lines a test makes.
 
 Imported by name from the tests (the root pyproject adds this folder to pytest's path).
 """
 
+import io
 import json
 import secrets
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any, ClassVar
 from uuid import uuid4
 
+import anyio
 import httpx
 from sqlalchemy import Table, create_engine, make_url
+from starlette.testclient import WebSocketTestSession
 
 from log_ingestor.events import LogEvent
 from log_ingestor.store import Store as IngestorStore
+from platform_api.config import SERVICE
+from platform_api.feed import Channel, Headers, Item, read
+from py_common.logs import configure_logging
 
 ROLE = "platform_api"
 PASSWORD = "platform-api-test"
@@ -373,3 +381,99 @@ class Clock:
 
     def advance(self, by: timedelta) -> None:
         self.ahead += by
+
+
+# ------------------------------------------------------------------ the live feed
+
+CONTRACT_EXAMPLES = Path(__file__).resolve().parents[3] / "contracts" / "examples"
+
+
+def example(topic: str, name: str, **changes: Any) -> dict[str, Any]:
+    """A valid example message of a topic (contracts/examples), with changes."""
+    path = CONTRACT_EXAMPLES / topic / "valid" / f"{name}.json"
+    message: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
+    return {**message, **changes}
+
+
+def log_line(service: str = "shop-orders", severity: str | None = "error", **changes: Any) -> bytes:
+    """A line of logs.parsed, as log-ingestor writes it."""
+    line = example("logs.parsed", "payment-failed", service=service, severity=severity, **changes)
+    return json.dumps(line).encode()
+
+
+class FakeFeed:
+    """The live feed's Kafka side, faked: `push` hands the app a message as its topic
+    carries it, read by feed.read as the real feed reads it."""
+
+    def __init__(self) -> None:
+        self._deliver: Callable[[Item], None] | None = None
+        self.stopped = False
+
+    def start(self, deliver: Callable[[Item], None]) -> None:
+        self._deliver = deliver
+
+    def stop(self) -> None:
+        self.stopped = True
+
+    def push(self, channel: Channel, value: bytes, headers: Headers | None = None) -> None:
+        assert self._deliver is not None, "the app has not started"
+        item = read(channel, value, headers)
+        if item is not None:
+            self._deliver(item)
+
+
+def received(socket: WebSocketTestSession, timeout_s: float = 5.0) -> dict[str, Any]:
+    """The next ASGI message the app sent the socket: a frame or the close. Within
+    `timeout_s`, so that a frame that never comes fails the test instead of hanging it
+    (Starlette's own receive waits for ever)."""
+
+    async def within() -> dict[str, Any]:
+        with anyio.fail_after(timeout_s):
+            return dict(await socket._send_rx.receive())
+
+    return socket.portal.call(within)
+
+
+def frame(socket: WebSocketTestSession, timeout_s: float = 5.0) -> dict[str, Any]:
+    """The next frame, as JSON; fails on a close."""
+    message = received(socket, timeout_s)
+    assert message["type"] == "websocket.send", message
+    loaded: dict[str, Any] = json.loads(message["text"])
+    return loaded
+
+
+def closed(socket: WebSocketTestSession, timeout_s: float = 5.0) -> tuple[int, str]:
+    """The close's code and reason; fails on a frame."""
+    message = received(socket, timeout_s)
+    assert message["type"] == "websocket.close", message
+    return message["code"], message.get("reason", "")
+
+
+# ------------------------------------------------------------------ log lines
+
+
+class Logged:
+    """The API's log lines from now on, written to a buffer of their own (the `logged`
+    fixture). Not capsys: configure_logging under capsys leaves the handler writing to
+    capsys's stream, which is closed after the test, so a later line fails, a server
+    thread's too."""
+
+    def __init__(self) -> None:
+        self._stream = io.StringIO()
+        configure_logging(SERVICE, stream=self._stream)
+
+    @property
+    def text(self) -> str:
+        return self._stream.getvalue()
+
+    def lines(self) -> list[dict[str, Any]]:
+        return [json.loads(line) for line in self.text.splitlines()]
+
+    def clear(self) -> None:
+        self._stream.seek(0)
+        self._stream.truncate()
+
+    @staticmethod
+    def stop() -> None:
+        """Back to stdout, as the service writes."""
+        configure_logging(SERVICE)

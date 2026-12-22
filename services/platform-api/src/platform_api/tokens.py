@@ -66,11 +66,17 @@ class Tokens:
         )
 
     def read_access(self, token: str) -> User:
+        user, _ = self.read_access_until(token)
+        return user
+
+    def read_access_until(self, token: str) -> tuple[User, datetime]:
+        """The user of a good access token, and when it expires (the live feed closes
+        then, ADR 0056)."""
         claims = self._read(token, ACCESS, ("name", "role"))
         role, name = claims["role"], claims["name"]
         if role not in get_args(Role) or not isinstance(name, str):
             raise InvalidTokenError("unknown role")
-        return User(_user_id(claims), name, role)
+        return User(_user_id(claims), name, role), datetime.fromtimestamp(claims["exp"], UTC)
 
     def refresh(self, token_id: UUID, user_id: int) -> str:
         return self._sign(REFRESH, str(user_id), self.refresh_for, {"jti": str(token_id)})

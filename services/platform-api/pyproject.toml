@@ -6,6 +6,7 @@ readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
     "alembic>=1.20.1", # database migrations
+    "confluent-kafka>=2.16.2", # Kafka client (librdkafka): the live feed's topics (ADR 0056)
     "fastapi>=0.168.0",
     "httpx>=0.29.0", # MLflow's REST API: the registered models (not the mlflow package)
     "psycopg[binary]>=3.3.10", # Postgres driver
@@ -15,6 +16,7 @@ dependencies = [
     "pydantic-settings>=2.16.4",
     "sqlalchemy>=2.1.10",
     "uvicorn>=0.56.0",
+    "wsproto>=1.3.2", # WebSockets for uvicorn: /ws/live (ADR 0056)
 ]
 
 [project.scripts]

@@ -2,7 +2,6 @@
 httpOnly cookie, the same 401 for every failed sign-in, the demo button, refresh with
 rotation and reuse detection, logout, and the checks other routes use."""
 
-import json
 import logging
 from datetime import UTC, datetime, timedelta
 
@@ -11,14 +10,13 @@ from fastapi.testclient import TestClient
 from httpx import Response
 from sqlalchemy import Engine
 
-from api_testing import ADMIN, ADMIN_PASSWORD, JWT_SECRET
+from api_testing import ADMIN, ADMIN_PASSWORD, JWT_SECRET, FakeFeed, Logged
 from ingestor_testing import Database
 from platform_api.app import create_app
 from platform_api.auth import COOKIE
-from platform_api.config import SERVICE, Settings
+from platform_api.config import Settings
 from platform_api.tokens import Tokens
 from platform_api.users import User, seed_admin
-from py_common.logs import configure_logging
 
 WRONG = {"detail": "wrong username or password"}
 
@@ -88,22 +86,19 @@ def test_every_failed_sign_in_gets_the_same_answer_and_no_cookie(
 
 
 def test_a_failed_sign_in_logs_neither_the_username_nor_the_password(
-    client: TestClient, capsys: pytest.CaptureFixture[str]
+    client: TestClient, logged: Logged
 ) -> None:
-    configure_logging(SERVICE)
     client_logs = logging.getLogger("httpx")  # the test client's own request lines
     level = client_logs.level
     client_logs.setLevel(logging.WARNING)
-    capsys.readouterr()
     try:
         login(client, "admni", "hunter2-typed-in-the-wrong-box")
     finally:
         client_logs.setLevel(level)
 
-    out = capsys.readouterr().out
-    assert [json.loads(line)["msg"] for line in out.splitlines()] == ["sign-in refused"]
-    assert "admni" not in out
-    assert "hunter2" not in out
+    assert [line["msg"] for line in logged.lines()] == ["sign-in refused"]
+    assert "admni" not in logged.text
+    assert "hunter2" not in logged.text
 
 
 @pytest.mark.parametrize(
@@ -137,7 +132,9 @@ def test_without_the_demo_there_is_no_button_and_no_demo_refresh(
     client: TestClient, settings: Settings, engine: Engine
 ) -> None:
     demo_cookie = client.post("/auth/demo").cookies[COOKIE]
-    no_demo = create_app(settings.model_copy(update={"demo_enabled": False}), engine)
+    no_demo = create_app(
+        settings.model_copy(update={"demo_enabled": False}), engine, feed=FakeFeed()
+    )
 
     with TestClient(no_demo, base_url="https://testserver") as without:
         assert without.post("/auth/demo").status_code == 404
