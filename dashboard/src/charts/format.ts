@@ -50,6 +50,31 @@ export function clock(date: Date): string {
   return SECONDS.format(date);
 }
 
+const MILLIS = new Intl.DateTimeFormat(undefined, {
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
+  fractionalSecondDigits: 3,
+  hourCycle: "h23",
+});
+const MS = new Intl.NumberFormat("en-US", { maximumFractionDigits: 1 });
+const S = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 });
+
+/** A log line's time of day, to the millisecond. */
+export function precise(date: Date): string {
+  return MILLIS.format(date);
+}
+
+/** A short time: "0 ms", "12.5 ms", "1.25 s". */
+export function span(ms: number): string {
+  return ms < 1_000 ? `${MS.format(ms)} ms` : `${S.format(ms / 1_000)} s`;
+}
+
+/** How long after a trace's first line: "+0 ms", "+12.5 ms", "+1.25 s". */
+export function offset(ms: number): string {
+  return `+${span(ms)}`;
+}
+
 /** A time axis's tick: the date at midnight, else the time of day, in 24 hours. */
 export function tick(date: Date): string {
   return date.getHours() === 0 && date.getMinutes() === 0 ? DAY.format(date) : CLOCK.format(date);

@@ -1,13 +1,13 @@
 import { keepPreviousData, skipToken, useQuery } from "@tanstack/react-query";
-import { LoaderCircle } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Link } from "react-router";
-import { ApiError, answer } from "@/api/client";
+import { answer } from "@/api/client";
 import { useApi } from "@/api/context";
 import { ChartFigure } from "@/charts/chart-figure";
 import { clock, moment, value as written } from "@/charts/format";
 import { TimeChart } from "@/charts/time-chart";
 import { TimeTable } from "@/charts/time-table";
+import { Refused, Waiting } from "@/components/states";
 import { SEVERITY, Status } from "@/components/status";
 import { Button } from "@/components/ui/button";
 import {
@@ -242,22 +242,5 @@ function Tile({ label, value, detail }: { label: string; value: string; detail: 
       <p className="text-2xl font-semibold">{value}</p>
       <div className="text-sm">{detail}</div>
     </li>
-  );
-}
-
-function Waiting({ children }: { children: ReactNode }) {
-  return (
-    <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
-      <LoaderCircle className="size-4 animate-spin" aria-hidden />
-      {children}
-    </p>
-  );
-}
-
-function Refused({ error }: { error: Error }) {
-  return (
-    <p role="alert" className="text-sm text-destructive">
-      {error instanceof ApiError ? error.message : "The API cannot be reached."}
-    </p>
   );
 }
