@@ -317,7 +317,7 @@ log-anomaly-platform/
 - [ ] 6.5 OpenAPI exported to `contracts/openapi.json`. Also add rate limiting, CORS, structured errors, `/healthz`, `/readyz` and `/metrics`.
   - On 2026-12-22 the user chose: errors as RFC 9457 problem details; rate limiting built into the API (in memory, per IP on `/auth`, per user elsewhere), with no library.
   - (a) Errors as problem details ([ADR 0057](adr/0057-errors-as-problem-details.md)): every error is `application/problem+json` (`type`, `title`, `status`, `detail`), a 422 lists each field's problem in `errors` without the value sent, a failure is a 500 that hides its cause, and the OpenAPI document says so for every route.
-  - (b) Rate limiting and CORS.
+  - (b) Rate limiting and CORS ([ADR 0058](adr/0058-rate-limits-and-cors.md)): a sliding-window count in memory (three numbers per key), `/auth` per client address (10 a minute), the rest per user or per address (300 a minute), answered 429 with Retry-After; probes, CORS preflights and the WebSocket not counted. CORS only for the origins in `CORS_ORIGINS` (none by default, never `*`), with credentials, outside the limits so a 429 carries it.
   - (c) `/readyz` and `/metrics`.
   - (d) The OpenAPI document exported to `contracts/openapi.json`, checked to be up to date.
 - [ ] 6.6 Tests: httpx AsyncClient, Testcontainers, a permission-matrix test, a WebSocket test. Coverage ≥ 85%.

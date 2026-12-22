@@ -4,7 +4,7 @@ import re
 from typing import Annotated, Self
 
 from pydantic import AfterValidator, Field, SecretStr, field_validator, model_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 from sqlalchemy import URL, make_url
 from sqlalchemy.exc import ArgumentError
 
@@ -25,6 +25,8 @@ DEFAULT_DATABASE_URL = (
 DEFAULT_ADMIN_DATABASE_URL = "postgresql+psycopg://platform:platform-local@127.0.0.1:5434/platform"
 # HS256 wants a key at least as long as its hash: 32 bytes.
 JWT_SECRET_MIN_LENGTH = 32
+# An origin, as a browser sends it: scheme, host and maybe a port, no path.
+ORIGIN = re.compile(r"https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?")
 
 
 def _database_url(value: str) -> str:
@@ -86,6 +88,14 @@ class Settings(BaseSettings):
     # how many it missed.
     live_queue: int = Field(default=1_000, ge=10, le=100_000)
     live_sign_in_s: float = Field(default=5.0, gt=0, le=60)  # for the first message
+    # Rate limits (ADR 0058), a minute: /auth per client address (sign-in tries, demo
+    # tokens, refreshes), the rest per user, or per address without a token.
+    sign_in_per_minute: int = Field(default=10, ge=1, le=1_000_000)
+    requests_per_minute: int = Field(default=300, ge=1, le=1_000_000)
+    # Pages of other origins that may call the API from a browser (CORS, ADR 0058), comma
+    # separated, such as the dashboard's dev server: http://localhost:5173. Empty: pages
+    # of the API's own origin only.
+    cors_origins: Annotated[list[str], NoDecode] = []
     host: str = "127.0.0.1"  # Compose: 0.0.0.0
     port: int = Field(default=8150, ge=0, le=65_535)
     log_level: LogLevel = "info"
@@ -103,6 +113,24 @@ class Settings(BaseSettings):
     @classmethod
     def _empty_is_none(cls, value: object) -> object:
         return None if value == "" else value  # .env.example leaves them empty
+
+    @field_validator("cors_origins", mode="before")
+    @classmethod
+    def _comma_separated(cls, value: object) -> object:
+        if isinstance(value, str):
+            return [origin.strip() for origin in value.split(",") if origin.strip()]
+        return value
+
+    @field_validator("cors_origins")
+    @classmethod
+    def _origins(cls, origins: list[str]) -> list[str]:
+        for origin in origins:
+            if not ORIGIN.fullmatch(origin):
+                raise ValueError(
+                    f"{origin!r} is not an origin: scheme://host[:port], no path and no '*'"
+                    " (the API takes credentials, so it names each page's origin)"
+                )
+        return origins
 
     @field_validator("jwt_secret")
     @classmethod

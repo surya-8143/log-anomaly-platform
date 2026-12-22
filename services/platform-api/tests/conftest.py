@@ -22,6 +22,7 @@ from api_testing import (
     FakeMlflow,
     Logged,
     Rows,
+    Ticks,
     as_role,
 )
 from chaos_controller.cli import migrate as migrate_chaos
@@ -73,10 +74,14 @@ def engine(api: Database) -> Iterator[Engine]:
 
 @pytest.fixture
 def settings(database: Database) -> Settings:
+    """The app's settings, with rate limits no other test reaches (test_limits.py lowers
+    them)."""
     return Settings(
         database_url=as_role(database.url),
         admin_database_url=database.url,
         jwt_secret=SecretStr(JWT_SECRET),
+        sign_in_per_minute=1_000_000,
+        requests_per_minute=1_000_000,
     )
 
 
@@ -114,6 +119,12 @@ def logged() -> Iterator[Logged]:
 
 
 @pytest.fixture
+def ticks() -> Ticks:
+    """The `client` fixture's app's clock for rate limits: still, until a test moves it."""
+    return Ticks()
+
+
+@pytest.fixture
 def clock() -> Clock:
     """The `client` fixture's app's clock: the wall clock, until a test moves it."""
     return Clock()
@@ -127,6 +138,7 @@ def client(
     controller: FakeController,
     feed: FakeFeed,
     clock: Clock,
+    ticks: Ticks,
 ) -> Iterator[TestClient]:
     """The app, with the admin account and a route only admins may call (/probe/admin),
     asking `mlflow` for the models and `controller` for faults, reading `feed` for
@@ -140,7 +152,13 @@ def client(
         "http://chaos.test", SecretStr(FAULT_TOKEN), transport=controller.transport()
     )
     app = create_app(
-        settings, engine, clock=clock, registry=registry, controller=faults_by, feed=feed
+        settings,
+        engine,
+        clock=clock,
+        registry=registry,
+        controller=faults_by,
+        feed=feed,
+        ticks=ticks,
     )
     probe = APIRouter()
 
