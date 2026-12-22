@@ -228,6 +228,29 @@ def test_an_event_is_marked_once(store: Store, database: Database) -> None:
     ]
 
 
+def test_the_live_outbox_is_apart_from_discords(store: Store, database: Database) -> None:
+    first = window(ORDERS, minute=1)
+    core = correlator()
+    core.add(first)
+    core.add(window(PAYMENTS, minute=2, lines=0))
+    store.save(core.take())
+    opened, escalated = store.unsent(10)
+
+    store.mark_notified([opened.event_id], "sent", NOW)
+
+    assert store.unpublished(10) == [opened, escalated]  # Discord's sending is not live's
+    store.mark_published([opened.event_id], NOW + MINUTE)
+    store.mark_published([opened.event_id], NOW + 2 * MINUTE)  # a late repeat: kept as is
+    assert store.unpublished(10) == [escalated]
+    assert store.unsent(10) == [escalated]
+    assert database.rows(
+        "SELECT kind, published_at FROM incidents.incident_events ORDER BY event_id"
+    ) == [
+        {"kind": "opened", "published_at": NOW + MINUTE},
+        {"kind": "escalated", "published_at": None},
+    ]
+
+
 def test_known_says_which_anomalies_were_taken_before(store: Store) -> None:
     taken, new = window(ORDERS, minute=1), window(PAYMENTS, minute=1)
     core = correlator()

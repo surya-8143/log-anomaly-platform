@@ -1,0 +1,115 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/surya-8143/log-anomaly-platform/blob/main/contracts/events.live.schema.json",
+  "title": "IncidentEvent",
+  "description": "One message on the topic events.live: something that happened to an incident (opened, escalated, resolved), with the incident as it is when the message is sent. Written by the correlator (ADR 0041, 0055) once it has stored the event, in the order the events happened; the Kafka key is incident_id. Read by the API, which sends it on to the dashboards over its WebSocket. Delivered at least once: readers drop repeats by event_id. Later kinds of message on this topic will have their own schema and a Kafka header kind, as progress markers do (ADR 0040); an incident event has no kind header. Readers ignore fields they do not know (ADR 0027).",
+  "type": "object",
+  "required": ["event_id", "kind", "severity", "at", "incident"],
+  "properties": {
+    "event_id": {
+      "description": "The event's number in the correlator's store: later events have higher numbers. At most 2^53 - 1, so a JavaScript number holds it exactly.",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
+    },
+    "kind": {
+      "description": "opened: its first anomaly. escalated: its severity rose. resolved: the detector judged 3 minutes past its latest anomaly and found nothing new.",
+      "enum": ["opened", "escalated", "resolved"]
+    },
+    "severity": {
+      "description": "The incident's severity when the event happened (it only rises).",
+      "enum": ["minor", "major", "critical"]
+    },
+    "at": {
+      "description": "When the event happened, by the correlator's clock (UTC).",
+      "type": "string",
+      "format": "date-time"
+    },
+    "incident": { "$ref": "#/$defs/IncidentState" }
+  },
+  "$defs": {
+    "IncidentState": {
+      "title": "IncidentState",
+      "description": "The incident as it is when the message is sent: after later events, if they were sent together. The same fields as the API's incidents.",
+      "type": "object",
+      "required": [
+        "incident_id",
+        "status",
+        "severity",
+        "started_at",
+        "last_end_at",
+        "detected_at",
+        "opened_at",
+        "resolved_at",
+        "services",
+        "silent_services",
+        "error_services",
+        "windows",
+        "traces"
+      ],
+      "properties": {
+        "incident_id": {
+          "description": "Its first anomaly's ID.",
+          "type": "string",
+          "pattern": "^[0-9a-f]{32}$"
+        },
+        "status": {
+          "description": "open, or resolved (then resolved_at is set).",
+          "enum": ["open", "resolved"]
+        },
+        "severity": { "enum": ["minor", "major", "critical"] },
+        "started_at": {
+          "description": "Its anomalies' earliest start, in the lines' own time.",
+          "type": "string",
+          "format": "date-time"
+        },
+        "last_end_at": {
+          "description": "Its anomalies' latest end, in the lines' own time.",
+          "type": "string",
+          "format": "date-time"
+        },
+        "detected_at": {
+          "description": "When the detector raised its first anomaly, by the detector's clock.",
+          "type": "string",
+          "format": "date-time"
+        },
+        "opened_at": {
+          "description": "When it opened, by the correlator's clock.",
+          "type": "string",
+          "format": "date-time"
+        },
+        "resolved_at": {
+          "description": "When it resolved, by the correlator's clock; null while open.",
+          "type": ["string", "null"],
+          "format": "date-time"
+        },
+        "services": {
+          "description": "The services its anomalies were about, in the order they first alerted.",
+          "type": "array",
+          "items": { "type": "string" },
+          "minItems": 1
+        },
+        "silent_services": {
+          "description": "Services with a minute of no lines that the model found unusual.",
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "error_services": {
+          "description": "Services with an unusual minute that had error lines.",
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "windows": {
+          "description": "Its anomalous service-minutes.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "traces": {
+          "description": "Its anomalous requests.",
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    }
+  }
+}

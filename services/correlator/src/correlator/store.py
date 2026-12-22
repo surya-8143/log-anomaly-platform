@@ -5,8 +5,10 @@
 - **incident_anomalies:** every anomaly the correlator took, and the incident it opened
   or joined. An anomaly ID found here is a repeat (the topic delivers at least once).
 - **incident_events:** what happened to each incident (opened, escalated, resolved), in
-  order. It is also the notifier's **outbox** (ADR 0042): an event is stored with no
-  `notified_at`, and marked once Discord has taken it (or once it is too old to send).
+  order. It is also two **outboxes**: the notifier's (ADR 0042), where an event is
+  stored with no `notified_at` and marked once Discord has taken it (or once it is too
+  old to send); and the live topic's (ADR 0055), where it has no `published_at` until
+  events.live has confirmed it.
 
 A batch's changes are written in one transaction, before the batch is marked as read:
 after a crash, the open incident is loaded back from here and the batch is read again,
@@ -135,6 +137,8 @@ incident_events = Table(
     Column("notified_at", DateTime(timezone=True)),
     # How: sent, expired (too old to send) or rejected (Discord refused the message).
     Column("notification", String(16)),
+    # When events.live confirmed it; null: not yet (the live outbox, ADR 0055).
+    Column("published_at", DateTime(timezone=True)),
     CheckConstraint("kind IN ('opened', 'escalated', 'resolved')", name="kind"),
     CheckConstraint("notification IN ('sent', 'expired', 'rejected')", name="notification"),
     CheckConstraint("(notified_at IS NULL) = (notification IS NULL)", name="notified"),
@@ -144,6 +148,11 @@ incident_events = Table(
         "ix_incident_events_unsent",
         "event_id",
         postgresql_where=text("notified_at IS NULL"),
+    ),
+    Index(
+        "ix_incident_events_unpublished",
+        "event_id",
+        postgresql_where=text("published_at IS NULL"),
     ),
 )
 
@@ -296,6 +305,25 @@ class Store:
     def unsent(self, limit: int) -> list[Notice]:
         """Events not handled by the notifier yet, oldest first, at most `limit`, each with
         its incident as it is now."""
+        return self._waiting(incident_events.c.notified_at, limit)
+
+    def unpublished(self, limit: int) -> list[Notice]:
+        """Events not confirmed by events.live yet, oldest first, at most `limit`, each
+        with its incident as it is now."""
+        return self._waiting(incident_events.c.published_at, limit)
+
+    def mark_published(self, event_ids: Sequence[int], at: datetime) -> None:
+        """Takes the events out of the live outbox."""
+        with self.engine.begin() as connection:
+            connection.execute(
+                update(incident_events)
+                .where(incident_events.c.event_id.in_(event_ids))
+                .where(incident_events.c.published_at.is_(None))
+                .values(published_at=at)
+            )
+
+    def _waiting(self, handled: Column[datetime], limit: int) -> list[Notice]:
+        """Events whose `handled` column is null: one outbox's."""
         query = (
             select(
                 incident_events.c.event_id,
@@ -305,7 +333,7 @@ class Store:
                 incidents,
             )
             .join_from(incident_events, incidents)
-            .where(incident_events.c.notified_at.is_(None))
+            .where(handled.is_(None))
             .order_by(incident_events.c.event_id)
             .limit(limit)
         )

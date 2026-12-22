@@ -584,8 +584,8 @@ services:
 
   # Reads the anomalies topic and groups the detector's anomalies into incidents in
   # platform-db: one open at a time, resolved once the detector has judged 3 quiet
-  # minutes (ADR 0041); posts their events to Discord (ADR 0042). One copy only: a
-  # second waits for the first's lock.
+  # minutes (ADR 0041); posts their events to Discord (ADR 0042) and to events.live,
+  # for the dashboards (ADR 0055). One copy only: a second waits for the first's lock.
   correlator:
     image: log-anomaly-platform/correlator:local
     profiles: [detector]

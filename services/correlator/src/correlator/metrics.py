@@ -54,6 +54,10 @@ DISCORD_REQUESTS = Counter(
     " rejected (other 4xx), failed (not reached, or 5xx)",
     ["result"],
 )
+LIVE_EVENTS = Counter(
+    "correlator_live_events_total",
+    "Incident events sent to events.live and confirmed by it (a repeat after a crash counts again)",
+)
 NOTIFIER_STOPPED = Gauge(
     "correlator_notifier_stopped",
     "1 once Discord refused the webhook (deleted, or a wrong URL): nothing more is sent",
