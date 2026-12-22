@@ -175,7 +175,7 @@ jobs:
           curl -fsS http://127.0.0.1:8150/healthz
           curl -fsS http://127.0.0.1:8150/readyz && echo
           curl -fsS http://127.0.0.1:8151/metrics | grep '^http_server_request_duration_seconds_count'
-          curl -fsS -X POST http://127.0.0.1:8150/auth/demo | python3 -c "
+          curl -fsS -X POST http://127.0.0.1:8150/api/auth/demo | python3 -c "
           import json, sys
           answer = json.load(sys.stdin)
           assert answer['user'] == {'username': 'demo', 'role': 'viewer'}, answer['user']

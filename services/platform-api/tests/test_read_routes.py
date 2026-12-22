@@ -7,18 +7,18 @@ from fastapi.testclient import TestClient
 from api_testing import ADMIN, ADMIN_PASSWORD, Rows
 
 READS = [
-    "/health",
-    "/scores",
-    "/logs",
-    "/templates",
-    "/anomalies",
-    "/incidents",
-    "/models",
-    "/model-events",
+    "/api/health",
+    "/api/scores",
+    "/api/logs",
+    "/api/templates",
+    "/api/anomalies",
+    "/api/incidents",
+    "/api/models",
+    "/api/model-events",
 ]
 
 
-@pytest.mark.parametrize("path", [*READS, "/incidents/i1"])
+@pytest.mark.parametrize("path", [*READS, "/api/incidents/i1"])
 @pytest.mark.parametrize("authorization", [None, "Bearer not-a-token"])
 def test_every_read_needs_a_sign_in(
     client: TestClient, path: str, authorization: str | None
@@ -36,6 +36,6 @@ def test_the_demo_viewer_reads_everything(viewer: TestClient, rows: Rows, path: 
 
 @pytest.mark.parametrize("path", READS)
 def test_the_admin_reads_everything(client: TestClient, rows: Rows, path: str) -> None:
-    signed_in = client.post("/auth/login", json={"username": ADMIN, "password": ADMIN_PASSWORD})
+    signed_in = client.post("/api/auth/login", json={"username": ADMIN, "password": ADMIN_PASSWORD})
     token = signed_in.json()["access_token"]
     assert client.get(path, headers={"Authorization": f"Bearer {token}"}).status_code == 200

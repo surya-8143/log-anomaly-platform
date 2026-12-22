@@ -2,17 +2,17 @@
   "openapi": "3.1.0",
   "info": {
     "title": "platform-api",
-    "description": "The dashboard's API over platform-db: sign-in, service health and scores, log search, templates, anomalies, incidents, models, chaos, and a live feed over a WebSocket, /ws/live (Phase 6).",
+    "description": "The dashboard's API over platform-db: sign-in, service health and scores, log search, templates, anomalies, incidents, models, chaos, and a live feed over a WebSocket, /api/ws/live (Phase 6). Every route but the probes is under /api (ADR 0062).",
     "version": "0.1.0"
   },
   "paths": {
-    "/auth/login": {
+    "/api/auth/login": {
       "post": {
         "tags": [
           "auth"
         ],
         "summary": "Login",
-        "operationId": "login_auth_login_post",
+        "operationId": "login_api_auth_login_post",
         "requestBody": {
           "content": {
             "application/json": {
@@ -67,14 +67,14 @@
         }
       }
     },
-    "/auth/demo": {
+    "/api/auth/demo": {
       "post": {
         "tags": [
           "auth"
         ],
         "summary": "Demo",
         "description": "The \"Try the demo\" button: signs in as the demo viewer, with no password.",
-        "operationId": "demo_auth_demo_post",
+        "operationId": "demo_api_auth_demo_post",
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -119,13 +119,13 @@
         }
       }
     },
-    "/auth/refresh": {
+    "/api/auth/refresh": {
       "post": {
         "tags": [
           "auth"
         ],
         "summary": "Refresh",
-        "operationId": "refresh_auth_refresh_post",
+        "operationId": "refresh_api_auth_refresh_post",
         "parameters": [
           {
             "name": "refresh_token",
@@ -188,14 +188,14 @@
         }
       }
     },
-    "/auth/logout": {
+    "/api/auth/logout": {
       "post": {
         "tags": [
           "auth"
         ],
         "summary": "Logout",
         "description": "Ends this sign-in. Its access token stays good until it expires.",
-        "operationId": "logout_auth_logout_post",
+        "operationId": "logout_api_auth_logout_post",
         "parameters": [
           {
             "name": "refresh_token",
@@ -241,13 +241,13 @@
         }
       }
     },
-    "/auth/me": {
+    "/api/auth/me": {
       "get": {
         "tags": [
           "auth"
         ],
         "summary": "Me",
-        "operationId": "me_auth_me_get",
+        "operationId": "me_api_auth_me_get",
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -287,13 +287,13 @@
         ]
       }
     },
-    "/health": {
+    "/api/health": {
       "get": {
         "tags": [
           "overview"
         ],
         "summary": "Health",
-        "operationId": "health_health_get",
+        "operationId": "health_api_health_get",
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -333,13 +333,13 @@
         ]
       }
     },
-    "/scores": {
+    "/api/scores": {
       "get": {
         "tags": [
           "overview"
         ],
         "summary": "Scores",
-        "operationId": "scores_scores_get",
+        "operationId": "scores_api_scores_get",
         "security": [
           {
             "HTTPBearer": []
@@ -446,13 +446,13 @@
         }
       }
     },
-    "/logs": {
+    "/api/logs": {
       "get": {
         "tags": [
           "logs"
         ],
         "summary": "Search Logs",
-        "operationId": "search_logs_logs_get",
+        "operationId": "search_logs_api_logs_get",
         "security": [
           {
             "HTTPBearer": []
@@ -688,13 +688,13 @@
         }
       }
     },
-    "/templates": {
+    "/api/templates": {
       "get": {
         "tags": [
           "templates"
         ],
         "summary": "List Templates",
-        "operationId": "list_templates_templates_get",
+        "operationId": "list_templates_api_templates_get",
         "security": [
           {
             "HTTPBearer": []
@@ -817,14 +817,14 @@
         }
       }
     },
-    "/anomalies": {
+    "/api/anomalies": {
       "get": {
         "tags": [
           "anomalies"
         ],
         "summary": "List Anomalies",
         "description": "The newest first: by start, then by ID. `since` and `until` filter on the start.",
-        "operationId": "list_anomalies_anomalies_get",
+        "operationId": "list_anomalies_api_anomalies_get",
         "security": [
           {
             "HTTPBearer": []
@@ -984,14 +984,14 @@
         }
       }
     },
-    "/incidents": {
+    "/api/incidents": {
       "get": {
         "tags": [
           "incidents"
         ],
         "summary": "List Incidents",
         "description": "The newest first: by start, then by ID. `since` and `until` filter on the start.",
-        "operationId": "list_incidents_incidents_get",
+        "operationId": "list_incidents_api_incidents_get",
         "security": [
           {
             "HTTPBearer": []
@@ -1172,13 +1172,13 @@
         }
       }
     },
-    "/incidents/{incident_id}": {
+    "/api/incidents/{incident_id}": {
       "get": {
         "tags": [
           "incidents"
         ],
         "summary": "Incident",
-        "operationId": "incident_incidents__incident_id__get",
+        "operationId": "incident_api_incidents__incident_id__get",
         "security": [
           {
             "HTTPBearer": []
@@ -1250,13 +1250,13 @@
         }
       }
     },
-    "/models": {
+    "/api/models": {
       "get": {
         "tags": [
           "models"
         ],
         "summary": "List Models",
-        "operationId": "list_models_models_get",
+        "operationId": "list_models_api_models_get",
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -1306,14 +1306,14 @@
         ]
       }
     },
-    "/model-events": {
+    "/api/model-events": {
       "get": {
         "tags": [
           "models"
         ],
         "summary": "List Model Events",
         "description": "The newest first.",
-        "operationId": "list_model_events_model_events_get",
+        "operationId": "list_model_events_api_model_events_get",
         "security": [
           {
             "HTTPBearer": []
@@ -1437,13 +1437,13 @@
         }
       }
     },
-    "/chaos/scenarios": {
+    "/api/chaos/scenarios": {
       "get": {
         "tags": [
           "chaos"
         ],
         "summary": "List Scenarios",
-        "operationId": "list_scenarios_chaos_scenarios_get",
+        "operationId": "list_scenarios_api_chaos_scenarios_get",
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -1493,14 +1493,14 @@
         ]
       }
     },
-    "/chaos/faults": {
+    "/api/chaos/faults": {
       "get": {
         "tags": [
           "chaos"
         ],
         "summary": "List Faults",
         "description": "The newest first.",
-        "operationId": "list_faults_chaos_faults_get",
+        "operationId": "list_faults_api_chaos_faults_get",
         "security": [
           {
             "HTTPBearer": []
@@ -1630,7 +1630,7 @@
           "chaos"
         ],
         "summary": "Start Fault",
-        "operationId": "start_fault_chaos_faults_post",
+        "operationId": "start_fault_api_chaos_faults_post",
         "security": [
           {
             "HTTPBearer": []
@@ -1720,13 +1720,13 @@
         }
       }
     },
-    "/chaos/faults/{fault_id}/stop": {
+    "/api/chaos/faults/{fault_id}/stop": {
       "post": {
         "tags": [
           "chaos"
         ],
         "summary": "Stop Fault",
-        "operationId": "stop_fault_chaos_faults__fault_id__stop_post",
+        "operationId": "stop_fault_api_chaos_faults__fault_id__stop_post",
         "security": [
           {
             "HTTPBearer": []
@@ -3120,7 +3120,7 @@
               "waiting"
             ],
             "title": "Live Feed",
-            "description": "waiting: for Redpanda or its topics (/ws/live sends nothing until then)"
+            "description": "waiting: for Redpanda or its topics (/api/ws/live sends nothing until then)"
           }
         },
         "type": "object",
@@ -3731,7 +3731,7 @@
     "securitySchemes": {
       "HTTPBearer": {
         "type": "http",
-        "description": "The access token from /auth/login",
+        "description": "The access token from /api/auth/login",
         "scheme": "bearer"
       }
     }

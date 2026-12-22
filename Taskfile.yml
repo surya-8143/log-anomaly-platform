@@ -330,7 +330,7 @@ tasks:
         && uv run platform-api migrate
 
   api:serve:
-    desc: "Migrate, then run platform-api on http://127.0.0.1:8150, OpenAPI page /docs (ADR 0049; needs `task up PROFILES=pipeline` and JWT_SECRET in .env)"
+    desc: "Migrate, then run platform-api on http://127.0.0.1:8150, OpenAPI page /api/docs (ADR 0049, 0062; needs `task up PROFILES=pipeline` and JWT_SECRET in .env)"
     cmds:
       - >-
         export ADMIN_DATABASE_URL="postgresql+psycopg://platform:${PLATFORM_DB_PASSWORD:-platform-local}@127.0.0.1:5434/platform"

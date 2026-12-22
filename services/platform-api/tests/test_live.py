@@ -1,4 +1,4 @@
-"""/ws/live (live.py, ADR 0056): a signed-in dashboard gets the frames of the channels it
+"""/api/ws/live (live.py, ADR 0056): a signed-in dashboard gets the frames of the channels it
 subscribed to, as its filters say; it signs in with its first message, and the socket
 closes when the token expires; one that falls behind is told how many frames it missed,
 and where."""
@@ -52,19 +52,19 @@ def settings(settings: Settings) -> Settings:
 
 
 def demo_token(client: TestClient) -> str:
-    token: str = client.post("/auth/demo").json()["access_token"]
+    token: str = client.post("/api/auth/demo").json()["access_token"]
     return token
 
 
 def admin_token(client: TestClient) -> str:
-    answer = client.post("/auth/login", json={"username": ADMIN, "password": ADMIN_PASSWORD})
+    answer = client.post("/api/auth/login", json={"username": ADMIN, "password": ADMIN_PASSWORD})
     token: str = answer.json()["access_token"]
     return token
 
 
 @contextmanager
 def signed_in(client: TestClient, token: str | None = None) -> Iterator[WebSocketTestSession]:
-    with client.websocket_connect("/ws/live") as socket:
+    with client.websocket_connect("/api/ws/live") as socket:
         socket.send_json({"type": "auth", "token": token or demo_token(client)})
         ready = frame(socket)
         assert ready["type"] == "ready", ready
@@ -186,7 +186,7 @@ def test_messages_that_break_their_contract_or_are_not_for_people_are_skipped(
     ids=["not-auth", "bad-token"],
 )
 def test_it_needs_a_good_token_first(client: TestClient, first: dict[str, Any]) -> None:
-    with client.websocket_connect("/ws/live") as socket:
+    with client.websocket_connect("/api/ws/live") as socket:
         socket.send_json(first)
         code, reason = closed(socket)
 
@@ -195,13 +195,13 @@ def test_it_needs_a_good_token_first(client: TestClient, first: dict[str, Any]) 
 
 
 def test_a_dashboard_that_says_nothing_is_closed(client: TestClient) -> None:
-    with client.websocket_connect("/ws/live") as socket:
+    with client.websocket_connect("/api/ws/live") as socket:
         assert closed(socket, timeout_s=3)[0] == 4401  # after LIVE_SIGN_IN_S
 
 
 def test_a_refresh_token_is_not_an_access_token(client: TestClient) -> None:
-    refresh = client.post("/auth/demo").cookies["refresh_token"]
-    with client.websocket_connect("/ws/live") as socket:
+    refresh = client.post("/api/auth/demo").cookies["refresh_token"]
+    with client.websocket_connect("/api/ws/live") as socket:
         socket.send_json({"type": "auth", "token": refresh})
         assert closed(socket) == (4401, "access token not valid or expired")
 
@@ -267,7 +267,7 @@ def test_a_message_it_cannot_read_is_answered_and_the_socket_stays(
 
 def test_too_many_dashboards_are_told_to_come_back(client: TestClient) -> None:
     with signed_in(client):
-        with signed_in(client), client.websocket_connect("/ws/live") as third:
+        with signed_in(client), client.websocket_connect("/api/ws/live") as third:
             third.send_json({"type": "auth", "token": demo_token(client)})
             assert closed(third) == (1013, "too many dashboards: try again later")
 

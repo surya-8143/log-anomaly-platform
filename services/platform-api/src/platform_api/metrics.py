@@ -3,7 +3,7 @@ of their own: the API's own port will be public (Phase 11), the metrics are not.
 
 The requests: ADR 0017's histogram, the same as every service's, so one RED query reads
 them all. `route` is the route template, never the path itself
-(`/incidents/{incident_id}`, not each ID), and empty when no route answered (a 404, a
+(`/api/incidents/{incident_id}`, not each ID), and empty when no route answered (a 404, a
 rate limit's 429). CORS preflights and the WebSocket are not counted. Then the API's
 own: what the rate limits refused, and the live feed (ADR 0056): dashboards connected,
 messages read, frames dropped for dashboards behind.
@@ -30,10 +30,10 @@ STANDARD_METHODS = frozenset(
 )
 RATE_LIMITED = Counter(
     "platform_api_rate_limited_total",
-    "Requests refused by a rate limit (ADR 0058): sign_in (/auth, per address) or requests",
+    "Requests refused by a rate limit (ADR 0058): sign_in (/api/auth, per address) or requests",
     ["limit"],
 )
-DASHBOARDS = Gauge("platform_api_live_dashboards", "Dashboards connected to /ws/live now")
+DASHBOARDS = Gauge("platform_api_live_dashboards", "Dashboards connected to /api/ws/live now")
 LIVE_MESSAGES = Counter(
     "platform_api_live_messages_total",
     "Messages the live feed read, by channel and outcome: framed (sent to the dashboards that"

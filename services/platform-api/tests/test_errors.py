@@ -14,7 +14,7 @@ PROBLEM_JSON = "application/problem+json"
 
 
 def test_a_routes_own_error_is_a_problem(viewer: TestClient) -> None:
-    answer = viewer.get("/incidents/" + "0" * 32)
+    answer = viewer.get("/api/incidents/" + "0" * 32)
 
     assert answer.status_code == 404
     assert answer.headers["content-type"] == PROBLEM_JSON
@@ -27,7 +27,7 @@ def test_a_routes_own_error_is_a_problem(viewer: TestClient) -> None:
 
 
 def test_a_401_keeps_its_www_authenticate(client: TestClient) -> None:
-    answer = client.get("/anomalies")
+    answer = client.get("/api/anomalies")
 
     assert (answer.status_code, answer.json()) == (401, problem(401, "not signed in"))
     assert answer.headers["content-type"] == PROBLEM_JSON
@@ -35,14 +35,14 @@ def test_a_401_keeps_its_www_authenticate(client: TestClient) -> None:
 
 
 def test_signed_out_keeps_the_cleared_cookie(client: TestClient) -> None:
-    answer = client.post("/auth/refresh", headers={"Cookie": "refresh_token=not-a-token"})
+    answer = client.post("/api/auth/refresh", headers={"Cookie": "refresh_token=not-a-token"})
 
     assert (answer.status_code, answer.json()) == (401, problem(401, "signed out"))
     assert "max-age=0" in answer.headers["set-cookie"].lower()
 
 
 def test_a_request_not_valid_lists_each_problem(viewer: TestClient) -> None:
-    answer = viewer.get("/anomalies", params={"limit": 0, "kind": "nope"})
+    answer = viewer.get("/api/anomalies", params={"limit": 0, "kind": "nope"})
 
     assert answer.status_code == 422
     assert answer.headers["content-type"] == PROBLEM_JSON
@@ -60,7 +60,7 @@ def test_a_request_not_valid_lists_each_problem(viewer: TestClient) -> None:
 def test_a_problem_never_holds_the_value_sent(client: TestClient) -> None:
     password = "a-password-far-too-long-" * passwords.MAX_LENGTH
 
-    answer = client.post("/auth/login", json={"username": "admin", "password": password})
+    answer = client.post("/api/auth/login", json={"username": "admin", "password": password})
 
     assert answer.status_code == 422
     assert [error["location"] for error in answer.json()["errors"]] == ["body.password"]
@@ -69,7 +69,7 @@ def test_a_problem_never_holds_the_value_sent(client: TestClient) -> None:
 
 def test_a_body_that_is_not_json_is_a_problem(client: TestClient) -> None:
     answer = client.post(
-        "/auth/login", content=b'{"username": ', headers={"content-type": "application/json"}
+        "/api/auth/login", content=b'{"username": ', headers={"content-type": "application/json"}
     )
 
     assert answer.status_code == 422
@@ -121,7 +121,7 @@ def _operations(document: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
 
 
 def test_the_openapi_document_says_every_error_is_a_problem(client: TestClient) -> None:
-    document = client.get("/openapi.json").json()
+    document = client.get("/api/openapi.json").json()
 
     schemas = document["components"]["schemas"]
     assert {"Problem", "FieldProblem"} <= set(schemas)
@@ -142,16 +142,21 @@ def test_the_openapi_document_says_every_error_is_a_problem(client: TestClient) 
 def test_the_openapi_document_lists_the_401_of_every_route_needing_a_token(
     client: TestClient,
 ) -> None:
-    document = client.get("/openapi.json").json()
+    document = client.get("/api/openapi.json").json()
 
     operations = dict(_operations(document))
     needing = {name for name, operation in operations.items() if operation.get("security")}
-    assert {"GET /anomalies", "GET /chaos/faults", "POST /chaos/faults", "GET /auth/me"} <= needing
+    assert {
+        "GET /api/anomalies",
+        "GET /api/chaos/faults",
+        "POST /api/chaos/faults",
+        "GET /api/auth/me",
+    } <= needing
     for name in needing:
         assert "401" in operations[name]["responses"], name
-    for name in ("GET /healthz", "POST /auth/demo"):
+    for name in ("GET /healthz", "POST /api/auth/demo"):
         assert "401" not in operations[name]["responses"], name
-    assert list(operations["POST /chaos/faults/{fault_id}/stop"]["responses"]) == [
+    assert list(operations["POST /api/chaos/faults/{fault_id}/stop"]["responses"]) == [
         "200",
         "401",
         "403",

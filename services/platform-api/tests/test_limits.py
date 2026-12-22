@@ -128,9 +128,9 @@ def bearer(answer: Any) -> dict[str, str]:
 
 
 def test_sign_ins_are_limited_per_address(client: TestClient, ticks: Ticks) -> None:
-    assert [client.post("/auth/demo").status_code for _ in range(SIGN_INS)] == [200] * 3
+    assert [client.post("/api/auth/demo").status_code for _ in range(SIGN_INS)] == [200] * 3
 
-    refused = client.post("/auth/demo")
+    refused = client.post("/api/auth/demo")
 
     assert refused.status_code == 429
     assert refused.headers["content-type"] == "application/problem+json"
@@ -138,24 +138,26 @@ def test_sign_ins_are_limited_per_address(client: TestClient, ticks: Ticks) -> N
     assert 1 <= seconds <= 2 * WINDOW
     assert refused.json() == problem(429, f"too many requests: try again in {seconds} s")
     ticks.advance(seconds)
-    assert client.post("/auth/demo").status_code == 200
+    assert client.post("/api/auth/demo").status_code == 200
 
 
 def test_each_user_is_counted_apart(client: TestClient) -> None:
-    viewer = bearer(client.post("/auth/demo"))
-    admin = bearer(client.post("/auth/login", json={"username": ADMIN, "password": ADMIN_PASSWORD}))
+    viewer = bearer(client.post("/api/auth/demo"))
+    admin = bearer(
+        client.post("/api/auth/login", json={"username": ADMIN, "password": ADMIN_PASSWORD})
+    )
 
-    answers = [client.get("/anomalies", headers=viewer).status_code for _ in range(REQUESTS)]
+    answers = [client.get("/api/anomalies", headers=viewer).status_code for _ in range(REQUESTS)]
     assert answers == [200] * REQUESTS
-    assert client.get("/anomalies", headers=viewer).status_code == 429
-    assert client.get("/anomalies", headers=admin).status_code == 200
+    assert client.get("/api/anomalies", headers=viewer).status_code == 429
+    assert client.get("/api/anomalies", headers=admin).status_code == 200
 
 
 def test_without_a_token_the_address_is_counted(client: TestClient) -> None:
-    answers = [client.get("/anomalies").status_code for _ in range(REQUESTS)]
+    answers = [client.get("/api/anomalies").status_code for _ in range(REQUESTS)]
 
     assert answers == [401] * REQUESTS
-    assert client.get("/anomalies", headers={"Authorization": "Bearer nope"}).status_code == 429
+    assert client.get("/api/anomalies", headers={"Authorization": "Bearer nope"}).status_code == 429
 
 
 def test_probes_are_not_counted(client: TestClient) -> None:
@@ -163,9 +165,9 @@ def test_probes_are_not_counted(client: TestClient) -> None:
 
 
 def test_the_websocket_is_not_counted(client: TestClient) -> None:
-    token = client.post("/auth/demo").json()["access_token"]
+    token = client.post("/api/auth/demo").json()["access_token"]
     for _ in range(2 * REQUESTS):
-        with client.websocket_connect("/ws/live") as socket:
+        with client.websocket_connect("/api/ws/live") as socket:
             socket.send_json({"type": "auth", "token": token})
             assert socket.receive_json()["type"] == "ready"
 
@@ -173,12 +175,12 @@ def test_the_websocket_is_not_counted(client: TestClient) -> None:
 def test_a_run_of_refusals_is_logged_once_and_never_the_token(
     client: TestClient, logged: Logged
 ) -> None:
-    answer = client.post("/auth/demo")
+    answer = client.post("/api/auth/demo")
     viewer, token = bearer(answer), answer.json()["access_token"]
-    user_id = client.get("/auth/me", headers=viewer)  # under /auth: an address's count
+    user_id = client.get("/api/auth/me", headers=viewer)  # under /api/auth: an address's count
     assert user_id.status_code == 200
     for _ in range(REQUESTS + 3):
-        client.get("/anomalies", headers=viewer)
+        client.get("/api/anomalies", headers=viewer)
 
     limited = [line for line in logged.lines() if line["msg"] == "rate limited"]
     assert len(limited) == 1
@@ -188,11 +190,11 @@ def test_a_run_of_refusals_is_logged_once_and_never_the_token(
 
 
 def test_the_openapi_document_lists_the_429_of_every_counted_route(client: TestClient) -> None:
-    paths = client.get("/openapi.json").json()["paths"]
+    paths = client.get("/api/openapi.json").json()["paths"]
 
-    assert "429" in paths["/anomalies"]["get"]["responses"]
-    assert "429" in paths["/auth/login"]["post"]["responses"]
-    assert paths["/auth/login"]["post"]["responses"]["429"]["content"] == {
+    assert "429" in paths["/api/anomalies"]["get"]["responses"]
+    assert "429" in paths["/api/auth/login"]["post"]["responses"]
+    assert paths["/api/auth/login"]["post"]["responses"]["429"]["content"] == {
         "application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}
     }
     assert "429" not in paths["/healthz"]["get"]["responses"]

@@ -1,13 +1,13 @@
-"""Signing in to the dashboard (ADR 0049): the /auth routes, and the checks other routes
+"""Signing in to the dashboard (ADR 0049): the /api/auth routes, and the checks other routes
 use (`signed_in`, `admin_only`).
 
-- **POST /auth/login** (username and password) and **POST /auth/demo** (the "Try the
-  demo" button) start a sign-in. **POST /auth/refresh** gives a new access token for the
-  refresh cookie, and replaces the cookie. **POST /auth/logout** ends the sign-in.
-  **GET /auth/me** says who the access token is for.
+- **POST /api/auth/login** (username and password) and **POST /api/auth/demo** (the "Try the
+  demo" button) start a sign-in. **POST /api/auth/refresh** gives a new access token for the
+  refresh cookie, and replaces the cookie. **POST /api/auth/logout** ends the sign-in.
+  **GET /api/auth/me** says who the access token is for.
 - The answer to the first three is the access token, in the body. The dashboard keeps it
   in memory, never in localStorage. The refresh token goes in an httpOnly cookie that
-  page scripts cannot read: Secure, SameSite=Strict, and sent to /auth only.
+  page scripts cannot read: Secure, SameSite=Strict, and sent to /api/auth only.
 - Every failure to sign in is the same 401 "wrong username or password", for an unknown
   user too (users.authenticate takes as long).
 """
@@ -23,7 +23,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import Engine
 
 from platform_api import passwords, sessions
-from platform_api.config import Settings
+from platform_api.config import PREFIX, Settings
 from platform_api.controller import Controller
 from platform_api.registry import Registry
 from platform_api.tokens import InvalidTokenError, Tokens
@@ -33,10 +33,10 @@ from py_common.logs import get_logger
 logger = get_logger()
 
 COOKIE = "refresh_token"
-COOKIE_PATH = "/auth"
+COOKIE_PATH = f"{PREFIX}/auth"  # the refresh cookie goes to the sign-in routes only
 
-router = APIRouter(prefix="/auth", tags=["auth"])
-_bearer = HTTPBearer(auto_error=False, description="The access token from /auth/login")
+router = APIRouter(prefix=COOKIE_PATH, tags=["auth"])
+_bearer = HTTPBearer(auto_error=False, description="The access token from /api/auth/login")
 
 
 @dataclass(frozen=True)

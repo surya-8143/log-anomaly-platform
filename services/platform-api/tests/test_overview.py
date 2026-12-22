@@ -1,5 +1,5 @@
-"""The Overview page's data: GET /health (every service's newest scored minute, the newest
-log line, the open incident) and GET /scores (scores over time, in bins)."""
+"""The Overview page's data: GET /api/health (every service's newest scored minute, the newest
+log line, the open incident) and GET /api/scores (scores over time, in bins)."""
 
 from datetime import timedelta
 from typing import Any
@@ -15,7 +15,7 @@ SERVICES = ("shop-orders", "shop-payments")
 
 
 def test_with_nothing_stored_the_health_is_empty(viewer: TestClient, rows: Rows) -> None:
-    answer = viewer.get("/health")
+    answer = viewer.get("/api/health")
     assert answer.status_code == 200
     assert answer.json() == {
         "minute": None,
@@ -41,7 +41,7 @@ def test_health_is_the_newest_minute_the_newest_line_and_the_open_incident(
         incident("i-now", at(0), at(1), status="open", severity="critical"),
     )
 
-    health = viewer.get("/health").json()
+    health = viewer.get("/api/health").json()
 
     assert health["minute"] == {
         "start_at": iso(at(1)),
@@ -76,7 +76,7 @@ def test_health_is_the_newest_minute_the_newest_line_and_the_open_incident(
 
 def test_with_no_incident_open_the_health_says_so(viewer: TestClient, rows: Rows) -> None:
     rows.add(correlator.incidents, incident("i-before", at(-30), at(-20)))
-    assert viewer.get("/health").json()["open_incident"] is None
+    assert viewer.get("/api/health").json()["open_incident"] is None
 
 
 def _minutes(first: int, last: int, **fields: Any) -> list[dict[str, Any]]:
@@ -88,7 +88,7 @@ def test_scores_are_the_hour_up_to_the_newest_minute_unless_asked(
 ) -> None:
     rows.add(detector.window_scores, *_minutes(-90, 0))
 
-    scores = viewer.get("/scores").json()
+    scores = viewer.get("/api/scores").json()
 
     assert (scores["since"], scores["until"], scores["step_s"]) == (iso(at(-59)), iso(at(1)), 60)
     starts = [(item["start_at"], item["service"]) for item in scores["items"]]
@@ -97,7 +97,7 @@ def test_scores_are_the_hour_up_to_the_newest_minute_unless_asked(
 
 def test_scores_of_one_service(viewer: TestClient, rows: Rows) -> None:
     rows.add(detector.window_scores, *_minutes(-5, 0))
-    items = viewer.get("/scores", params={"service": "shop-payments"}).json()["items"]
+    items = viewer.get("/api/scores", params={"service": "shop-payments"}).json()["items"]
     assert {item["service"] for item in items} == {"shop-payments"}
     assert len(items) == 6
 
@@ -113,7 +113,7 @@ def test_a_long_span_comes_in_bins_of_its_minutes_highest_score_and_sums(
     )
     two_days = {"since": iso(at(0)), "until": iso(at(0) + timedelta(days=2))}
 
-    scores = viewer.get("/scores", params=two_days).json()
+    scores = viewer.get("/api/scores", params=two_days).json()
 
     assert scores["step_s"] == 8 * 60  # 2,880 minutes in at most 360 bins
     assert scores["items"] == [
@@ -141,7 +141,7 @@ def test_a_long_span_comes_in_bins_of_its_minutes_highest_score_and_sums(
 def test_bins_start_at_the_minute_of_since(viewer: TestClient, rows: Rows) -> None:
     rows.add(detector.window_scores, *_minutes(0, 20))
     half_past = {"since": iso(at(1.5)), "until": iso(at(1.5) + timedelta(days=2))}
-    items = viewer.get("/scores", params=half_past).json()["items"]
+    items = viewer.get("/api/scores", params=half_past).json()["items"]
     # Bins start at since's minute. Minute 1 begins before since: the first holds 2 to 8.
     assert [item["start_at"] for item in items[::2]] == [iso(at(1)), iso(at(9)), iso(at(17))]
     assert items[0]["lines"] == 7 * 10
@@ -160,9 +160,9 @@ def test_bins_start_at_the_minute_of_since(viewer: TestClient, rows: Rows) -> No
 def test_a_span_backwards_or_too_long_is_refused(
     viewer: TestClient, rows: Rows, span: dict[str, str], detail: str
 ) -> None:
-    answer = viewer.get("/scores", params=span)
+    answer = viewer.get("/api/scores", params=span)
     assert (answer.status_code, answer.json()) == (422, problem(422, detail))
 
 
 def test_a_time_with_no_zone_is_refused(viewer: TestClient, rows: Rows) -> None:
-    assert viewer.get("/scores", params={"since": "2026-12-21T10:00:00"}).status_code == 422
+    assert viewer.get("/api/scores", params={"since": "2026-12-21T10:00:00"}).status_code == 422

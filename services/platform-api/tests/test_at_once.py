@@ -78,14 +78,14 @@ async def test_refreshes_at_once_with_one_cookie_let_one_through(
 ) -> None:
     """Tabs sharing a cookie refresh together: one gets the new token, the others are told
     to try again, and nothing is revoked (ADR 0049)."""
-    cookie = (await asgi.post("/auth/demo")).cookies[COOKIE]
+    cookie = (await asgi.post("/api/auth/demo")).cookies[COOKIE]
     asgi.cookies.clear()
     headers = {"Cookie": f"{COOKIE}={cookie}"}
 
     with engine.connect() as held:
         held.execute(text("SELECT 1 FROM api.refresh_tokens FOR UPDATE"))  # every token's row
         answers = await together(
-            [lambda: asgi.post("/auth/refresh", headers=headers)] * AT_ONCE, held
+            [lambda: asgi.post("/api/auth/refresh", headers=headers)] * AT_ONCE, held
         )
 
     assert sorted(answer.status_code for answer in answers) == [200] + [401] * (AT_ONCE - 1)
@@ -94,7 +94,9 @@ async def test_refreshes_at_once_with_one_cookie_let_one_through(
             assert answer.json()["detail"] == "refreshed by another tab: try again"
     [won] = [answer for answer in answers if answer.status_code == 200]
     asgi.cookies.clear()
-    again = await asgi.post("/auth/refresh", headers={"Cookie": f"{COOKIE}={won.cookies[COOKIE]}"})
+    again = await asgi.post(
+        "/api/auth/refresh", headers={"Cookie": f"{COOKIE}={won.cookies[COOKIE]}"}
+    )
     assert again.status_code == 200, again.text
 
 
@@ -103,10 +105,10 @@ async def test_demo_starts_at_once_start_one_fault(
 ) -> None:
     """Viewers press "start" together: one fault starts, the others wait their 10 minutes
     (ADR 0054)."""
-    tokens = [(await asgi.post("/auth/demo")).json()["access_token"] for _ in range(AT_ONCE)]
+    tokens = [(await asgi.post("/api/auth/demo")).json()["access_token"] for _ in range(AT_ONCE)]
     calls = [
         lambda token=token: asgi.post(
-            "/chaos/faults",
+            "/api/chaos/faults",
             json={"scenario": "db_outage"},
             headers={"Authorization": f"Bearer {token}"},
         )
@@ -128,10 +130,12 @@ async def test_demo_starts_at_once_start_one_fault(
 
 
 async def test_requests_at_once_count_exactly_up_to_the_limit(asgi: httpx.AsyncClient) -> None:
-    token = (await asgi.post("/auth/demo")).json()["access_token"]
+    token = (await asgi.post("/api/auth/demo")).json()["access_token"]
     headers = {"Authorization": f"Bearer {token}"}
 
-    answers = await together([lambda: asgi.get("/chaos/scenarios", headers=headers)] * (LIMIT + 3))
+    answers = await together(
+        [lambda: asgi.get("/api/chaos/scenarios", headers=headers)] * (LIMIT + 3)
+    )
 
     assert sorted(answer.status_code for answer in answers) == [200] * LIMIT + [429] * 3
 
@@ -157,7 +161,7 @@ async def test_sign_ins_at_once_hash_two_at_a_time(
 
     monkeypatch.setattr(passwords._hasher, "verify_and_update", counted)
 
-    answers = await together([lambda: asgi.post("/auth/login", json=LOGIN)] * 6)
+    answers = await together([lambda: asgi.post("/api/auth/login", json=LOGIN)] * 6)
 
     assert [answer.status_code for answer in answers] == [200] * 6
     assert most == passwords.AT_ONCE == 2

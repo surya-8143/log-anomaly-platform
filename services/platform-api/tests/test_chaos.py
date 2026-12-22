@@ -1,4 +1,4 @@
-"""/chaos: the scenarios and faults for anyone signed in; starting faults for the admin at
+"""/api/chaos: the scenarios and faults for anyone signed in; starting faults for the admin at
 will and for the demo viewers at most once in 10 minutes together; stopping for admins."""
 
 from concurrent.futures import ThreadPoolExecutor
@@ -28,16 +28,16 @@ MINUTE = timedelta(minutes=1)
 
 
 def _as_admin(client: TestClient) -> dict[str, str]:
-    answer = client.post("/auth/login", json={"username": ADMIN, "password": ADMIN_PASSWORD})
+    answer = client.post("/api/auth/login", json={"username": ADMIN, "password": ADMIN_PASSWORD})
     return {"Authorization": f"Bearer {answer.json()['access_token']}"}
 
 
 def _start(client: TestClient, headers: dict[str, str] | None = None, **body: Any) -> Any:
-    return client.post("/chaos/faults", json={"scenario": "db_outage", **body}, headers=headers)
+    return client.post("/api/chaos/faults", json={"scenario": "db_outage", **body}, headers=headers)
 
 
 def test_anyone_signed_in_sees_the_scenarios(viewer: TestClient, rows: Rows) -> None:
-    answer = viewer.get("/chaos/scenarios")
+    answer = viewer.get("/api/chaos/scenarios")
     assert answer.status_code == 200
     assert answer.json() == {"items": SCENARIOS, "next_start_at": None, "demo_every_s": 600}
 
@@ -78,7 +78,7 @@ def test_the_demo_starts_one_fault_in_10_minutes_for_every_viewer_together(
     assert again.json() == problem(
         429, "the demo starts one fault every 10 minutes: try again in 360 s"
     )
-    scenarios = viewer.get("/chaos/scenarios").json()
+    scenarios = viewer.get("/api/chaos/scenarios").json()
     assert scenarios["next_start_at"] is not None
 
     clock.advance(5 * MINUTE)  # 9 minutes on: still too soon
@@ -145,7 +145,7 @@ def test_two_demo_clicks_at_once_start_one_fault(
         answers = list(
             pool.map(
                 lambda _: viewer.post(
-                    "/chaos/faults", json={"scenario": "db_outage"}, headers=headers
+                    "/api/chaos/faults", json={"scenario": "db_outage"}, headers=headers
                 ),
                 range(2),
             )
@@ -182,8 +182,8 @@ def test_faults_come_newest_first_with_who_started_them(
     controller.next_id = 3
     assert _start(viewer).status_code == 201  # the API started fault 3
 
-    first = viewer.get("/chaos/faults", params={"limit": 2}).json()
-    last = viewer.get("/chaos/faults", params={"limit": 2, "cursor": first["next"]}).json()
+    first = viewer.get("/api/chaos/faults", params={"limit": 2}).json()
+    last = viewer.get("/api/chaos/faults", params={"limit": 2, "cursor": first["next"]}).json()
 
     assert [(item["id"], item["started_by"]) for item in first["items"]] == [
         (3, "viewer"),
@@ -199,7 +199,7 @@ def test_a_faults_times_are_to_the_millisecond_as_the_controller_gives_them(
 ) -> None:
     rows.add(chaos.faults, fault_row(1, at(0), started_at=at(0) + timedelta(microseconds=935782)))
 
-    [fault] = viewer.get("/chaos/faults").json()["items"]
+    [fault] = viewer.get("/api/chaos/faults").json()["items"]
 
     assert fault["started_at"] == "2026-12-21T10:00:00.935000Z"  # cut, as isoformat cuts
 
@@ -217,15 +217,15 @@ def test_faults_filtered(
         fault_row(3, at(20), status="failed", error="Toxiproxy: refused"),
     )
     assert [
-        item["id"] for item in viewer.get("/chaos/faults", params=params).json()["items"]
+        item["id"] for item in viewer.get("/api/chaos/faults", params=params).json()["items"]
     ] == ids
 
 
 def test_only_an_admin_stops_a_fault(
     viewer: TestClient, rows: Rows, controller: FakeController
 ) -> None:
-    assert viewer.post("/chaos/faults/1/stop").status_code == 403
-    stopped = viewer.post("/chaos/faults/1/stop", headers=_as_admin(viewer))
+    assert viewer.post("/api/chaos/faults/1/stop").status_code == 403
+    stopped = viewer.post("/api/chaos/faults/1/stop", headers=_as_admin(viewer))
     assert (stopped.status_code, stopped.json()["status"]) == (200, "stopped")
     assert controller.stopped == [1]
 
@@ -233,10 +233,10 @@ def test_only_an_admin_stops_a_fault(
 @pytest.mark.parametrize(
     ("method", "path"),
     [
-        ("GET", "/chaos/scenarios"),
-        ("GET", "/chaos/faults"),
-        ("POST", "/chaos/faults"),
-        ("POST", "/chaos/faults/1/stop"),
+        ("GET", "/api/chaos/scenarios"),
+        ("GET", "/api/chaos/faults"),
+        ("POST", "/api/chaos/faults"),
+        ("POST", "/api/chaos/faults/1/stop"),
     ],
 )
 def test_chaos_needs_a_sign_in(client: TestClient, method: str, path: str) -> None:
@@ -257,5 +257,5 @@ def test_chaos_needs_a_sign_in(client: TestClient, method: str, path: str) -> No
 def test_a_bad_start_is_refused_before_the_controller_is_asked(
     client: TestClient, rows: Rows, controller: FakeController, body: dict[str, Any]
 ) -> None:
-    assert client.post("/chaos/faults", json=body, headers=_as_admin(client)).status_code == 422
+    assert client.post("/api/chaos/faults", json=body, headers=_as_admin(client)).status_code == 422
     assert controller.started == []

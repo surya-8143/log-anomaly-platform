@@ -1,4 +1,4 @@
-"""/chaos against the real chaos-controller: its app served by uvicorn, as chaos-controller's
+"""/api/chaos against the real chaos-controller: its app served by uvicorn, as chaos-controller's
 own tests serve it, on platform-db, with targets whose network is a recorder. The fake
 controller of the other tests answers as the API expects; this checks that the real one
 does too."""
@@ -62,16 +62,16 @@ def client(
 
 
 def _as_admin(client: TestClient) -> dict[str, str]:
-    answer = client.post("/auth/login", json={"username": ADMIN, "password": ADMIN_PASSWORD})
+    answer = client.post("/api/auth/login", json={"username": ADMIN, "password": ADMIN_PASSWORD})
     return {"Authorization": f"Bearer {answer.json()['access_token']}"}
 
 
 def _start(client: TestClient, headers: dict[str, str] | None = None, **body: Any) -> Any:
-    return client.post("/chaos/faults", json=body, headers=headers)
+    return client.post("/api/chaos/faults", json=body, headers=headers)
 
 
 def test_the_scenarios_are_the_controllers(viewer: TestClient) -> None:
-    answer = viewer.get("/chaos/scenarios")
+    answer = viewer.get("/api/chaos/scenarios")
 
     assert answer.status_code == 200
     items = answer.json()["items"]
@@ -102,23 +102,23 @@ def test_a_fault_started_through_the_api_runs_there_and_reads_back(
     assert fault["started_at"].endswith("Z")  # the controller's +00:00, in the API's UTC
     assert "shop-orders" in {target for target, _, _ in recorder.made()}  # it is in place
 
-    listed = client.get("/chaos/faults", headers=admin).json()["items"]
+    listed = client.get("/api/chaos/faults", headers=admin).json()["items"]
     assert listed == [fault]  # read from chaos.faults: the same as the controller answered
 
     busy = _start(client, admin, scenario="db_outage")
     assert busy.status_code == 409
     assert busy.json()["detail"].startswith(f"fault {fault['id']} (error_spike) runs until ")
 
-    stopped = client.post(f"/chaos/faults/{fault['id']}/stop", headers=admin)
+    stopped = client.post(f"/api/chaos/faults/{fault['id']}/stop", headers=admin)
     assert stopped.status_code == 200, stopped.text
     assert stopped.json()["status"] == "stopped"
 
-    again = client.post(f"/chaos/faults/{fault['id']}/stop", headers=admin)
+    again = client.post(f"/api/chaos/faults/{fault['id']}/stop", headers=admin)
     assert (again.status_code, again.json()) == (
         409,
         problem(409, f"fault {fault['id']} is not running"),
     )
-    assert client.post("/chaos/faults/42/stop", headers=admin).status_code == 404
+    assert client.post("/api/chaos/faults/42/stop", headers=admin).status_code == 404
 
 
 def test_the_demo_starts_a_scenario_at_its_own_length(viewer: TestClient) -> None:

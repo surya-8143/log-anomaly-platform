@@ -14,6 +14,9 @@ from platform_api.users import DEMO
 from py_common.logs import LogLevel
 
 SERVICE = "platform-api"
+# Every route but the probes lives under it, so the dashboard and the API share one
+# website: its pages have paths of their own (ADR 0062).
+PREFIX = "/api"
 # A role name that needs no quoting in SQL: what `platform-api migrate` creates.
 ROLE_NAME = re.compile(r"[a-z_][a-z0-9_]{0,62}")
 
@@ -64,19 +67,19 @@ class Settings(BaseSettings):
     # The refresh cookie is sent over HTTPS only. Browsers count http://127.0.0.1 and
     # http://localhost as secure, so it works on the laptop too.
     cookie_secure: bool = True
-    # The "Try the demo" button: POST /auth/demo signs in as the demo viewer.
+    # The "Try the demo" button: POST /api/auth/demo signs in as the demo viewer.
     demo_enabled: bool = True
-    # MLflow's tracking server, for GET /models (ADR 0053). Compose: http://mlflow:5000.
+    # MLflow's tracking server, for GET /api/models (ADR 0053). Compose: http://mlflow:5000.
     registry_url: str = Field(default="http://127.0.0.1:5000", min_length=1)
     registry_timeout_s: float = Field(default=5.0, gt=0, le=60)
-    # chaos-controller, for /chaos (ADR 0054). Compose: http://chaos-controller:8120. Its
+    # chaos-controller, for /api/chaos (ADR 0054). Compose: http://chaos-controller:8120. Its
     # token is the user's FAULT_TOKEN from .env, the one the controller itself checks;
     # empty: the API lists faults but cannot ask for the scenarios or start one.
     chaos_url: str = Field(default="http://127.0.0.1:8120", min_length=1)
     fault_token: SecretStr | None = None
     # Starting a fault can take a while (stopping a container, a crash loop's first kill).
     chaos_timeout_s: float = Field(default=30.0, gt=0, le=120)
-    # The live feed, /ws/live (ADR 0056): one Kafka reader per process, from the newest
+    # The live feed, /api/ws/live (ADR 0056): one Kafka reader per process, from the newest
     # message of three topics. Compose: redpanda:9092. Without Redpanda, the feed waits
     # and every other route works.
     kafka_brokers: str = Field(default="127.0.0.1:19092", min_length=1)
@@ -88,7 +91,7 @@ class Settings(BaseSettings):
     # how many it missed.
     live_queue: int = Field(default=1_000, ge=10, le=100_000)
     live_sign_in_s: float = Field(default=5.0, gt=0, le=60)  # for the first message
-    # Rate limits (ADR 0058), a minute: /auth per client address (sign-in tries, demo
+    # Rate limits (ADR 0058), a minute: /api/auth per client address (sign-in tries, demo
     # tokens, refreshes), the rest per user, or per address without a token.
     sign_in_per_minute: int = Field(default=10, ge=1, le=1_000_000)
     requests_per_minute: int = Field(default=300, ge=1, le=1_000_000)

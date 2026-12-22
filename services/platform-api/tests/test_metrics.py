@@ -40,16 +40,16 @@ def settings(settings: Settings) -> Settings:
 
 
 def test_requests_are_timed_by_route_template_never_the_path(viewer: TestClient) -> None:
-    labels = {"method": "GET", "route": "/incidents/{incident_id}", "status_code": "404"}
+    labels = {"method": "GET", "route": "/api/incidents/{incident_id}", "status_code": "404"}
     answered = counted(ANSWERED, **labels)
     took = counted("http_server_request_duration_seconds_sum", **labels)
 
-    viewer.get("/incidents/" + "1" * 32)
-    viewer.get("/incidents/" + "2" * 32)
+    viewer.get("/api/incidents/" + "1" * 32)
+    viewer.get("/api/incidents/" + "2" * 32)
 
     assert answered() == 2
     assert took() > 0
-    path = {**labels, "route": "/incidents/" + "1" * 32}
+    path = {**labels, "route": "/api/incidents/" + "1" * 32}
     assert sample(ANSWERED, **path) == 0
 
 
@@ -100,22 +100,22 @@ def test_a_rate_limits_refusal_is_counted_both_ways(viewer: TestClient) -> None:
     limited = counted("platform_api_rate_limited_total", limit="requests")
 
     for _ in range(REQUESTS + 2):
-        viewer.get("/anomalies")
+        viewer.get("/api/anomalies")
 
     assert (refused(), limited()) == (2, 2)
 
 
 def test_the_websocket_is_not_a_request(client: TestClient) -> None:
     dashboards = sample("platform_api_live_dashboards")
-    token = client.post("/auth/demo").json()["access_token"]
+    token = client.post("/api/auth/demo").json()["access_token"]
 
-    with client.websocket_connect("/ws/live") as socket_:
+    with client.websocket_connect("/api/ws/live") as socket_:
         socket_.send_json({"type": "auth", "token": token})
         assert socket_.receive_json()["type"] == "ready"
         assert sample("platform_api_live_dashboards") == dashboards + 1
 
     assert sample("platform_api_live_dashboards") == dashboards
-    assert sample(ANSWERED, method="GET", route="/ws/live", status_code="200") == 0
+    assert sample(ANSWERED, method="GET", route="/api/ws/live", status_code="200") == 0
 
 
 def test_the_live_feeds_messages_are_counted_by_outcome(feed: FakeFeed) -> None:

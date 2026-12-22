@@ -1,4 +1,4 @@
-"""The catalog of log templates (ADR 0051): GET /templates, every pattern log-ingestor's
+"""The catalog of log templates (ADR 0051): GET /api/templates, every pattern log-ingestor's
 parser learned, in the order it learned them (by ID), with when each first appeared and
 how many lines it had in a span: the 24 hours up to the newest log line unless asked,
 at most 7 days.
@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field, TypeAdapter
 from sqlalchemy import func, select
 
 from platform_api.auth import Needs, signed_in
+from platform_api.config import PREFIX
 from platform_api.reading import (
     DEFAULT_LIMIT,
     Cursor,
@@ -27,7 +28,7 @@ from platform_api.reading import (
 )
 from platform_api.sources import log_events, log_templates
 
-router = APIRouter(tags=["templates"], dependencies=[Depends(signed_in)])
+router = APIRouter(prefix=PREFIX, tags=["templates"], dependencies=[Depends(signed_in)])
 
 DEFAULT_SPAN = timedelta(days=1)
 LONGEST_SPAN = timedelta(days=7)

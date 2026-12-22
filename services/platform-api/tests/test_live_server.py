@@ -1,4 +1,4 @@
-"""/ws/live as `platform-api serve` serves it: uvicorn with wsproto (ADR 0056), over a real
+"""/api/ws/live as `platform-api serve` serves it: uvicorn with wsproto (ADR 0056), over a real
 socket, with a WebSocket client written with wsproto too. Starlette's test client, which
 the other live tests use, runs the app in the same process and never touches either."""
 
@@ -45,7 +45,9 @@ class Client:
         self._socket = socket.create_connection(("127.0.0.1", port), timeout=10)
         self._ws = WSConnection(ConnectionType.CLIENT)
         self._pending: list[Event] = []
-        self._socket.sendall(self._ws.send(Request(host=f"127.0.0.1:{port}", target="/ws/live")))
+        self._socket.sendall(
+            self._ws.send(Request(host=f"127.0.0.1:{port}", target="/api/ws/live"))
+        )
         assert isinstance(self._next(), AcceptConnection)
 
     def send(self, text: str) -> None:
@@ -123,7 +125,7 @@ def test_a_dashboard_signs_in_and_gets_frames_over_a_real_socket(
     served: int, feed: FakeFeed
 ) -> None:
     with httpx.Client(base_url=f"http://127.0.0.1:{served}", trust_env=False) as http:
-        token = http.post("/auth/demo").json()["access_token"]
+        token = http.post("/api/auth/demo").json()["access_token"]
     client = Client(served)
     try:
         client.send(json.dumps({"type": "auth", "token": token}))
@@ -154,7 +156,7 @@ def test_what_redpanda_carries_reaches_a_dashboard(
     """The whole live path (task 6.6's done-when): produced to Redpanda, read by the API's
     Kafka reader, framed, and sent over a real socket."""
     with httpx.Client(base_url=f"http://127.0.0.1:{served_from_kafka}", trust_env=False) as http:
-        token = http.post("/auth/demo").json()["access_token"]
+        token = http.post("/api/auth/demo").json()["access_token"]
         wait_until(lambda: http.get("/readyz").json()["live_feed"] == "reading", timeout_s=30)
     client = Client(served_from_kafka)
     try:

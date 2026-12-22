@@ -23,7 +23,7 @@ def settings(settings: Settings) -> Settings:
 
 def test_the_dashboards_pages_may_call_with_credentials(client: TestClient) -> None:
     answer = client.options(
-        "/anomalies",
+        "/api/anomalies",
         headers={
             "Origin": DASHBOARD,
             "Access-Control-Request-Method": "GET",
@@ -40,7 +40,7 @@ def test_the_dashboards_pages_may_call_with_credentials(client: TestClient) -> N
 
 def test_pages_of_another_origin_may_not(client: TestClient) -> None:
     asked = client.options(
-        "/anomalies",
+        "/api/anomalies",
         headers={"Origin": ELSEWHERE, "Access-Control-Request-Method": "GET"},
     )
     answer = client.get("/healthz", headers={"Origin": ELSEWHERE})
@@ -52,7 +52,7 @@ def test_pages_of_another_origin_may_not(client: TestClient) -> None:
 
 def test_a_method_the_api_has_no_use_for_is_not_offered(client: TestClient) -> None:
     asked = client.options(
-        "/anomalies",
+        "/api/anomalies",
         headers={"Origin": DASHBOARD, "Access-Control-Request-Method": "DELETE"},
     )
 
@@ -61,9 +61,9 @@ def test_a_method_the_api_has_no_use_for_is_not_offered(client: TestClient) -> N
 
 def test_answers_and_their_429_carry_cors(viewer: TestClient) -> None:
     for _ in range(REQUESTS):
-        assert viewer.get("/anomalies", headers={"Origin": DASHBOARD}).status_code == 200
+        assert viewer.get("/api/anomalies", headers={"Origin": DASHBOARD}).status_code == 200
 
-    refused = viewer.get("/anomalies", headers={"Origin": DASHBOARD})
+    refused = viewer.get("/api/anomalies", headers={"Origin": DASHBOARD})
 
     assert refused.status_code == 429
     assert refused.headers["access-control-allow-origin"] == DASHBOARD
@@ -73,7 +73,7 @@ def test_answers_and_their_429_carry_cors(viewer: TestClient) -> None:
 def test_preflights_are_not_counted(client: TestClient) -> None:
     headers = {"Origin": DASHBOARD, "Access-Control-Request-Method": "GET"}
 
-    answers = {client.options("/anomalies", headers=headers).status_code for _ in range(5)}
+    answers = {client.options("/api/anomalies", headers=headers).status_code for _ in range(5)}
 
     assert answers == {200}
 
@@ -86,7 +86,7 @@ def test_without_cors_origins_no_page_of_another_origin_may_call(
         create_app(plain, engine, feed=FakeFeed()), base_url="https://testserver"
     ) as client:
         asked = client.options(
-            "/anomalies",
+            "/api/anomalies",
             headers={"Origin": DASHBOARD, "Access-Control-Request-Method": "GET"},
         )
         answer = client.get("/healthz", headers={"Origin": DASHBOARD})

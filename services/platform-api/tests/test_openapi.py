@@ -35,7 +35,7 @@ def test_it_is_written_as_it_is_kept(tmp_path: Path, capsys: pytest.CaptureFixtu
     assert b"\r\n" not in raw
     document = json.loads(raw)
     assert document["openapi"].startswith("3.")
-    assert "/incidents/{incident_id}" in document["paths"]
+    assert "/api/incidents/{incident_id}" in document["paths"]
     [line] = lines(capsys)
     assert line["msg"] == "openapi document written"
     assert line["path"] == path.as_posix()

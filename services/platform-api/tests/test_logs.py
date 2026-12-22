@@ -1,4 +1,4 @@
-"""GET /logs: full-text search and filters over the log lines, the newest or the oldest
+"""GET /api/logs: full-text search and filters over the log lines, the newest or the oldest
 first, a page at a time, served by log-ingestor's indexes."""
 
 from datetime import timedelta
@@ -39,13 +39,13 @@ def lines(rows: Rows) -> Rows:
 
 
 def _messages(viewer: TestClient, **params: Any) -> list[str]:
-    answer = viewer.get("/logs", params=params)
+    answer = viewer.get("/api/logs", params=params)
     assert answer.status_code == 200, answer.text
     return [item["message"] for item in answer.json()["items"]]
 
 
 def test_lines_come_newest_first_with_every_field(viewer: TestClient, lines: Rows) -> None:
-    body = viewer.get("/logs").json()
+    body = viewer.get("/api/logs").json()
     assert [item["time"] for item in body["items"]] == [iso(at(n)) for n in range(5, -1, -1)]
     assert body["next"] is None
     payment = body["items"][4]
@@ -116,7 +116,7 @@ def test_pages_cover_every_line_once_across_days_and_ties(
         params: dict[str, Any] = {"limit": 3, "order": order}
         if cursor is not None:
             params["cursor"] = cursor
-        body = viewer.get("/logs", params=params).json()
+        body = viewer.get("/api/logs", params=params).json()
         seen += [(item["time"], item["event_id"]) for item in body["items"]]
         cursor = body["next"]
         if cursor is None:
@@ -139,7 +139,7 @@ def test_pages_cover_every_line_once_across_days_and_ties(
     ],
 )
 def test_a_bad_search_is_refused(viewer: TestClient, rows: Rows, params: dict[str, Any]) -> None:
-    assert viewer.get("/logs", params=params).status_code == 422
+    assert viewer.get("/api/logs", params=params).status_code == 422
 
 
 def test_a_search_uses_log_ingestors_full_text_index(engine: Engine, lines: Rows) -> None:

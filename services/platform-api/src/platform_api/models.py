@@ -1,6 +1,6 @@
 """The models (ADR 0053): what MLflow's registry holds, and what the detector ran.
 
-- **GET /models:** every registered model, by name, with its aliases and `champion`,
+- **GET /api/models:** every registered model, by name, with its aliases and `champion`,
   the version the alias says should run. Its versions come newest first, each with:
   - the aliases on it;
   - `metrics`, the tags of its evaluation (`val_*`, `test_*`, `dev_*`) as logad wrote
@@ -11,7 +11,7 @@
   0046): the version it last loaded, took from its cache or swapped in. It is null for
   a model the detector never ran: the HDFS models are the benchmark's, not the shop's.
   503 if MLflow cannot be asked.
-- **GET /model-events:** the detector's events (loaded, cached, swapped, refused), the
+- **GET /api/model-events:** the detector's events (loaded, cached, swapped, refused), the
   newest first, in keyset pages, by model and kind.
 """
 
@@ -24,6 +24,7 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import distinct_on
 
 from platform_api.auth import Needs, signed_in
+from platform_api.config import PREFIX
 from platform_api.reading import DEFAULT_LIMIT, Cursor, Limit, Utc, decode, page
 from platform_api.registry import RegistryError, Version
 from platform_api.sources import model_events
@@ -31,7 +32,7 @@ from py_common.logs import get_logger
 
 logger = get_logger()
 
-router = APIRouter(tags=["models"], dependencies=[Depends(signed_in)])
+router = APIRouter(prefix=PREFIX, tags=["models"], dependencies=[Depends(signed_in)])
 
 EventKind = Literal["loaded", "cached", "swapped", "refused"]
 Took = Literal["loaded", "cached", "swapped"]

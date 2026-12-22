@@ -1,11 +1,12 @@
-"""platform-api's HTTP app: signing in (/auth, ADR 0049), and the dashboard's data, read
-from platform-db by any signed-in user (ADR 0051): /health and /scores, /logs (ADR 0052),
-/templates, /anomalies, /incidents; the models, from MLflow's registry (/models, ADR
-0053); chaos, through chaos-controller (/chaos, ADR 0054); and the live feed, a
-WebSocket (/ws/live, ADR 0056). Errors are problem details (ADR 0057); requests are
-rate-limited, and other origins' pages may call it if CORS_ORIGINS names them (ADR
-0058). /healthz and /readyz for probes, metrics on a port of their own (ADR 0059). The
-OpenAPI page is /docs."""
+"""platform-api's HTTP app: signing in (/api/auth, ADR 0049), and the dashboard's data, read
+from platform-db by any signed-in user (ADR 0051): /api/health and /api/scores, /api/logs
+(ADR 0052), /api/templates, /api/anomalies, /api/incidents; the models, from MLflow's
+registry (/api/models, ADR 0053); chaos, through chaos-controller (/api/chaos, ADR 0054);
+and the live feed, a WebSocket (/api/ws/live, ADR 0056). Every route but the probes is
+under /api (ADR 0062). Errors are problem details (ADR 0057); requests are rate-limited,
+and other origins' pages may call it if CORS_ORIGINS names them (ADR 0058). /healthz and
+/readyz for probes, metrics on a port of their own (ADR 0059). The OpenAPI page is
+/api/docs."""
 
 import asyncio
 import time
@@ -35,7 +36,7 @@ from platform_api import (
 )
 from platform_api.auth import Services
 from platform_api.auth import router as auth_router
-from platform_api.config import Settings
+from platform_api.config import PREFIX, Settings
 from platform_api.controller import Controller
 from platform_api.feed import Feed, KafkaFeed
 from platform_api.metrics import RequestMetrics
@@ -103,7 +104,11 @@ def create_app(
         version="0.1.0",
         description="The dashboard's API over platform-db: sign-in, service health and "
         "scores, log search, templates, anomalies, incidents, models, chaos, and a live "
-        "feed over a WebSocket, /ws/live (Phase 6).",
+        f"feed over a WebSocket, {PREFIX}/ws/live (Phase 6). Every route but the probes"
+        f" is under {PREFIX} (ADR 0062).",
+        docs_url=f"{PREFIX}/docs",
+        redoc_url=f"{PREFIX}/redoc",
+        openapi_url=f"{PREFIX}/openapi.json",
         lifespan=lifespan,
     )
     limits.install(
@@ -126,6 +131,8 @@ def create_app(
         )
     app.state.services = Services(settings, pool, tokens, models_from, faults_by)
     app.state.hub = hub
+    # Each router's own prefix starts with PREFIX, so the route a request matched knows
+    # its whole path, the label the metrics time it under (ADR 0059, 0062).
     app.include_router(auth_router)
     for reads in (health, logs, templates, anomalies, incidents, models, chaos, live):
         app.include_router(reads.router)
@@ -167,5 +174,5 @@ class Ready(BaseModel):
         description="Other services' tables the API reads that are not there yet (schema.name)"
     )
     live_feed: Literal["reading", "waiting"] = Field(
-        description="waiting: for Redpanda or its topics (/ws/live sends nothing until then)"
+        description="waiting: for Redpanda or its topics (/api/ws/live sends nothing until then)"
     )
