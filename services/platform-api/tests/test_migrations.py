@@ -13,7 +13,7 @@ from ingestor_testing import Database
 from platform_api.cli import alembic_config, migrate
 from platform_api.store import SCHEMA, metadata
 
-HEAD = "0002"
+HEAD = "0003"
 
 
 def test_the_migrations_match_the_tables(api: Database) -> None:
@@ -45,6 +45,7 @@ def test_the_version_table_lives_in_the_api_schema(api: Database, database: Data
 def test_the_migrations_can_be_undone_and_applied_again(api: Database, database: Database) -> None:
     command.downgrade(alembic_config(api.url), "base")
     assert database.scalar("SELECT to_regclass('api.users')::text") is None
+    assert database.scalar("SELECT to_regclass('api.refresh_tokens')::text") is None
 
     assert migrate(database.url, api.url) == HEAD
     assert database.scalar("SELECT to_regclass('api.users')::text") == "api.users"
@@ -81,3 +82,15 @@ def test_a_user_already_named_demo_becomes_the_demo_account(api: Database) -> No
     assert api.rows("SELECT password_hash, role FROM api.users WHERE username = 'demo'") == [
         {"password_hash": None, "role": "viewer"}
     ]
+
+
+def test_deleting_a_user_deletes_their_refresh_tokens(api: Database) -> None:
+    api.execute(
+        "INSERT INTO api.refresh_tokens (token_id, family_id, user_id, issued_at, expires_at)"
+        " SELECT gen_random_uuid(), gen_random_uuid(), user_id, now(), now() + interval '1 day'"
+        " FROM api.users WHERE username = 'demo'"
+    )
+
+    api.execute("DELETE FROM api.users WHERE username = 'demo'")
+
+    assert api.scalar("SELECT count(*) FROM api.refresh_tokens") == 0

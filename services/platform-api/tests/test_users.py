@@ -1,26 +1,18 @@
 """The dashboard's accounts in api.users, against real Postgres as the API's role: signing
 in, the demo account that never signs in with a password, and the admin from .env."""
 
-from collections.abc import Iterator
 from unittest.mock import patch
 
 import pytest
 from pwdlib import PasswordHash
 from pwdlib.hashers.argon2 import Argon2Hasher
-from sqlalchemy import Engine, create_engine
+from sqlalchemy import Engine
 
 from ingestor_testing import Database
 from platform_api import passwords
 from platform_api.users import DEMO, User, authenticate, seed_admin
 
 PASSWORD = "correct horse battery"
-
-
-@pytest.fixture
-def engine(api: Database) -> Iterator[Engine]:
-    engine = create_engine(api.url)
-    yield engine
-    engine.dispose()
 
 
 def add_user(api: Database, username: str, password_hash: str | None, role: str) -> None:

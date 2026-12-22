@@ -2,15 +2,24 @@
 tables, and the API's role and schema made by `platform-api migrate`."""
 
 from collections.abc import Iterator
+from typing import Annotated
 
 import pytest
+from fastapi import APIRouter, Depends
+from fastapi.testclient import TestClient
+from pydantic import SecretStr
+from sqlalchemy import Engine, create_engine
 
-from api_testing import ROLE, as_role
+from api_testing import ADMIN, ADMIN_PASSWORD, JWT_SECRET, ROLE, as_role
 from chaos_controller.cli import migrate as migrate_chaos
 from correlator.cli import migrate as migrate_correlator
 from detector.cli import migrate as migrate_detector
 from ingestor_testing import Database, database_container
+from platform_api.app import create_app
+from platform_api.auth import admin_only
 from platform_api.cli import migrate
+from platform_api.config import Settings
+from platform_api.users import User, seed_admin
 
 
 @pytest.fixture(scope="session")
@@ -37,3 +46,39 @@ def api(database: Database) -> Database:
     """Migrated: platform-db as the API's role sees it."""
     migrate(database.url, as_role(database.url))
     return Database(as_role(database.url))
+
+
+@pytest.fixture
+def engine(api: Database) -> Iterator[Engine]:
+    """A pool to the migrated database, as the API's role."""
+    engine = create_engine(api.url)
+    yield engine
+    engine.dispose()
+
+
+@pytest.fixture
+def settings(database: Database) -> Settings:
+    return Settings(
+        database_url=as_role(database.url),
+        admin_database_url=database.url,
+        jwt_secret=SecretStr(JWT_SECRET),
+    )
+
+
+@pytest.fixture
+def client(settings: Settings, engine: Engine) -> Iterator[TestClient]:
+    """The app, with the admin account and a route only admins may call (/probe/admin).
+
+    HTTPS, so that the client keeps and sends the Secure refresh cookie, as a browser does.
+    """
+    seed_admin(engine, ADMIN, ADMIN_PASSWORD)
+    app = create_app(settings, engine)
+    probe = APIRouter()
+
+    @probe.get("/probe/admin")
+    def admin_probe(user: Annotated[User, Depends(admin_only)]) -> dict[str, str]:
+        return {"user": user.username}
+
+    app.include_router(probe)
+    with TestClient(app, base_url="https://testserver") as client:
+        yield client

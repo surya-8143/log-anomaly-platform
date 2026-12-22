@@ -12,5 +12,9 @@ write to platform-db and keeps its own data, users first, in its own schema, `ap
   the dashboard's admin account from `API_ADMIN_USERNAME` and `API_ADMIN_PASSWORD`.
 - **Accounts** (ADR 0048): passwords are argon2id hashes (`passwords.py`); the demo
   account, `demo`, is a viewer with no password (`users.py`).
+- **Sign-in** (ADR 0049): `/auth/login`, `/auth/demo`, `/auth/refresh`, `/auth/logout`,
+  `/auth/me` (`auth.py`). A 15-minute access JWT in the body, a 7-day refresh JWT in an
+  httpOnly cookie, replaced at each use (`sessions.py`). `platform-api serve` needs
+  `JWT_SECRET`.
 
 Settings: `config.py`. Tests: `uv run pytest services/platform-api` (Docker running).

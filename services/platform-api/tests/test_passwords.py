@@ -1,8 +1,11 @@
 """Passwords are stored as argon2id hashes with RFC 9106's settings, and a check takes as
 long when there is no hash to check against."""
 
+import threading
+import time
 from unittest.mock import patch
 
+import pytest
 from pwdlib import PasswordHash
 from pwdlib.hashers.argon2 import Argon2Hasher
 
@@ -45,3 +48,29 @@ def test_no_hash_or_an_unknown_one_matches_nothing_and_still_costs_a_check() -> 
         assert passwords.check(PASSWORD, "not a hash") == (False, None)
 
     assert verify.call_count == 2
+
+
+def test_at_most_two_checks_run_at_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    running, most = 0, 0
+    lock = threading.Lock()
+
+    def slow_check(password: str, password_hash: str) -> tuple[bool, None]:
+        nonlocal running, most
+        with lock:
+            running += 1
+            most = max(most, running)
+        time.sleep(0.05)
+        with lock:
+            running -= 1
+        return False, None
+
+    monkeypatch.setattr(passwords._hasher, "verify_and_update", slow_check)
+    threads = [
+        threading.Thread(target=passwords.check, args=(PASSWORD, "$argon2id$...")) for _ in range(8)
+    ]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+    assert most == passwords.AT_ONCE == 2

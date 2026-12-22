@@ -6,11 +6,14 @@ readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
     "alembic>=1.20.1", # database migrations
+    "fastapi>=0.168.0",
     "psycopg[binary]>=3.3.10", # Postgres driver
     "pwdlib[argon2]>=0.4.2", # password hashing: argon2id (ADR 0048)
+    "pyjwt>=2.15.1", # access and refresh tokens (ADR 0049)
     "py-common",
     "pydantic-settings>=2.16.4",
     "sqlalchemy>=2.1.10",
+    "uvicorn>=0.56.0",
 ]
 
 [project.scripts]

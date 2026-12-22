@@ -3,7 +3,7 @@
 import re
 from typing import Annotated, Self
 
-from pydantic import AfterValidator, SecretStr, field_validator, model_validator
+from pydantic import AfterValidator, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import URL, make_url
 from sqlalchemy.exc import ArgumentError
@@ -23,6 +23,8 @@ DEFAULT_DATABASE_URL = (
     "postgresql+psycopg://platform_api:platform-api-local@127.0.0.1:5434/platform"
 )
 DEFAULT_ADMIN_DATABASE_URL = "postgresql+psycopg://platform:platform-local@127.0.0.1:5434/platform"
+# HS256 wants a key at least as long as its hash: 32 bytes.
+JWT_SECRET_MIN_LENGTH = 32
 
 
 def _database_url(value: str) -> str:
@@ -51,6 +53,18 @@ class Settings(BaseSettings):
     # updates. The user puts the password in .env; empty: no admin account is set up.
     api_admin_username: str = "admin"
     api_admin_password: SecretStr | None = None
+    # Signs the access and refresh tokens (ADR 0049); the user puts it in .env. Needed by
+    # `platform-api serve` only. Whoever has it can sign in as anyone.
+    jwt_secret: SecretStr | None = None
+    access_token_minutes: int = Field(default=15, ge=1, le=60)
+    refresh_token_days: int = Field(default=7, ge=1, le=30)
+    # The refresh cookie is sent over HTTPS only. Browsers count http://127.0.0.1 and
+    # http://localhost as secure, so it works on the laptop too.
+    cookie_secure: bool = True
+    # The "Try the demo" button: POST /auth/demo signs in as the demo viewer.
+    demo_enabled: bool = True
+    host: str = "127.0.0.1"  # Compose: 0.0.0.0
+    port: int = Field(default=8150, ge=0, le=65_535)
     log_level: LogLevel = "info"
 
     @field_validator("api_admin_username")
@@ -62,10 +76,17 @@ class Settings(BaseSettings):
             raise ValueError("the demo account cannot be the admin")
         return value
 
-    @field_validator("api_admin_password", mode="before")
+    @field_validator("api_admin_password", "jwt_secret", mode="before")
     @classmethod
     def _empty_is_none(cls, value: object) -> object:
-        return None if value == "" else value  # .env.example leaves it empty
+        return None if value == "" else value  # .env.example leaves them empty
+
+    @field_validator("jwt_secret")
+    @classmethod
+    def _long_secret(cls, value: SecretStr | None) -> SecretStr | None:
+        if value is not None and len(value.get_secret_value()) < JWT_SECRET_MIN_LENGTH:
+            raise ValueError(f"must be at least {JWT_SECRET_MIN_LENGTH} characters")
+        return value
 
     @field_validator("api_admin_password")
     @classmethod
