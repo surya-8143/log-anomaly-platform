@@ -10,6 +10,8 @@ The shapes of the platform's messages, one JSON Schema per Kafka topic: the sour
 | `anomalies`   | [anomalies.progress.schema.json](anomalies.progress.schema.json)     | `DetectorProgress`             | `DetectorProgress`          |
 | `events.live` | [events.live.schema.json](events.live.schema.json)                   | `IncidentEvent`                | `IncidentEvent`             |
 
+The HTTP API's contract is [openapi.json](openapi.json), platform-api's OpenAPI document (ADR 0060). It goes the other way: generated from the API's code (`task api:openapi`), never edited by hand. The dashboard's typed client is generated from it (Phase 7).
+
 ## Read a message
 
 Python:
@@ -46,8 +48,9 @@ Readers ignore fields they do not know: a writer may add one before every reader
 
 ## Commands
 
-| Command                   | What it does                                                      |
-| ------------------------- | ----------------------------------------------------------------- |
-| `task contracts:generate` | Write the Python models and TypeScript types from the schemas     |
-| `task lint:contracts`     | Fail if the generated code is older than the schemas (CI runs it) |
-| `npm test -w contracts`   | The TypeScript reader tests (also part of `task test`)            |
+| Command                   | What it does                                                                                             |
+| ------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `task contracts:generate` | Write the Python models and TypeScript types from the schemas                                            |
+| `task lint:contracts`     | Fail if the generated code is older than the schemas, or `openapi.json` than the API's code (CI runs it) |
+| `task api:openapi`        | Write `openapi.json` from platform-api's code                                                            |
+| `npm test -w contracts`   | The TypeScript reader tests (also part of `task test`)                                                   |
