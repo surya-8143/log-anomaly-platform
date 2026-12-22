@@ -642,9 +642,10 @@ services:
     memswap_limit: 256m # no swap (see shop-payments)
     restart: "no"
 
-  # The dashboard's API (Phase 6): sign-in now (ADR 0049), the platform's data next. It
-  # logs in as its own role, which can read every schema and write only api. Its lines
-  # are not collected (no `logging: *shop-logs`): the detector watches the shop.
+  # The dashboard's API (Phase 6): sign-in (ADR 0049) and the platform's data (ADR
+  # 0051-0053). It logs in as its own role, which can read every schema and write only
+  # api. Its lines are not collected (no `logging: *shop-logs`): the detector watches the
+  # shop.
   platform-api:
     image: log-anomaly-platform/platform-api:local
     profiles: [api]
@@ -657,6 +658,9 @@ services:
       ACCESS_TOKEN_MINUTES: ${ACCESS_TOKEN_MINUTES:-15}
       REFRESH_TOKEN_DAYS: ${REFRESH_TOKEN_DAYS:-7}
       DEMO_ENABLED: ${DEMO_ENABLED:-true}
+      # GET /models asks MLflow (profile ml). Without it, /models answers 503 and every
+      # other route works: no depends_on.
+      REGISTRY_URL: http://mlflow:5000
       HOST: 0.0.0.0
       LOG_LEVEL: ${PIPELINE_LOG_LEVEL:-info}
     ports:

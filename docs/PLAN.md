@@ -308,7 +308,7 @@ log-anomaly-platform/
   - (a) log-ingestor's full-text index on `log_events.message` ([ADR 0050](adr/0050-log-search-index.md)).
   - (b) Reading platform-db ([ADR 0051](adr/0051-reading-platform-db.md)), for any signed-in user: `GET /health` (each service's newest scored minute, the newest log line, the open incident), `GET /scores` (scores over time, at most 360 bins per service), `GET /templates` (each with its lines in a span), `GET /anomalies`, `GET /incidents` and `GET /incidents/{id}` (timeline, anomalies, top templates, sample and error lines). Keyset pagination; the API describes the tables it reads itself (`sources.py`), checked against their services' own.
   - (c) Log search ([ADR 0052](adr/0052-log-search.md)): `GET /logs`, full text in the message (`q`, read by `websearch_to_tsquery` with the index's own expression), filters by service, severities, trace, template and span, the newest or the oldest first, keyset pages that skip the days they cannot reach.
-  - (d) Models from MLflow: versions, metrics, the current champion.
+  - (d) Models from MLflow ([ADR 0053](adr/0053-models-from-mlflow.md)): `GET /models`, every registered model with its aliases, champion and versions (their evaluation tags as `metrics`), and `running`, what the detector last put to work by its own events; `GET /model-events`. MLflow is asked through its REST API (httpx); without it `/models` is a 503 and every other route works.
   - (e) Chaos: listing, and starting faults through chaos-controller, with the demo limit.
 - [ ] 6.4 WebSocket `/ws/live`: forwards `events.live` to connected dashboards.
 - [ ] 6.5 OpenAPI exported to `contracts/openapi.json`. Also add rate limiting, CORS, structured errors, `/healthz`, `/readyz` and `/metrics`.

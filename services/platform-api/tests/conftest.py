@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from pydantic import SecretStr
 from sqlalchemy import Engine, create_engine
 
-from api_testing import ADMIN, ADMIN_PASSWORD, JWT_SECRET, ROLE, Rows, as_role
+from api_testing import ADMIN, ADMIN_PASSWORD, JWT_SECRET, ROLE, FakeMlflow, Rows, as_role
 from chaos_controller.cli import migrate as migrate_chaos
 from correlator.cli import migrate as migrate_correlator
 from detector.cli import migrate as migrate_detector
@@ -19,6 +19,7 @@ from platform_api.app import create_app
 from platform_api.auth import admin_only
 from platform_api.cli import migrate
 from platform_api.config import Settings
+from platform_api.registry import Registry
 from platform_api.users import User, seed_admin
 
 
@@ -66,13 +67,21 @@ def settings(database: Database) -> Settings:
 
 
 @pytest.fixture
-def client(settings: Settings, engine: Engine) -> Iterator[TestClient]:
-    """The app, with the admin account and a route only admins may call (/probe/admin).
+def mlflow() -> FakeMlflow:
+    """The fake MLflow the `client` fixture's app asks: empty until a test fills it."""
+    return FakeMlflow()
+
+
+@pytest.fixture
+def client(settings: Settings, engine: Engine, mlflow: FakeMlflow) -> Iterator[TestClient]:
+    """The app, with the admin account and a route only admins may call (/probe/admin),
+    asking `mlflow` for the models.
 
     HTTPS, so that the client keeps and sends the Secure refresh cookie, as a browser does.
     """
     seed_admin(engine, ADMIN, ADMIN_PASSWORD)
-    app = create_app(settings, engine)
+    registry = Registry("http://mlflow.test", transport=mlflow.transport())
+    app = create_app(settings, engine, registry=registry)
     probe = APIRouter()
 
     @probe.get("/probe/admin")
@@ -82,6 +91,7 @@ def client(settings: Settings, engine: Engine) -> Iterator[TestClient]:
     app.include_router(probe)
     with TestClient(app, base_url="https://testserver") as client:
         yield client
+    registry.close()
 
 
 @pytest.fixture
@@ -101,5 +111,6 @@ def rows(platform_db: Database) -> Iterator[Rows]:
     writer.close()
     platform_db.reset()
     platform_db.execute(
-        "TRUNCATE detector.window_scores, detector.anomalies, incidents.incidents CASCADE"
+        "TRUNCATE detector.window_scores, detector.anomalies, detector.model_events,"
+        " incidents.incidents CASCADE"
     )

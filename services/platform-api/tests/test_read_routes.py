@@ -6,7 +6,16 @@ from fastapi.testclient import TestClient
 
 from api_testing import ADMIN, ADMIN_PASSWORD, Rows
 
-READS = ["/health", "/scores", "/templates", "/anomalies", "/incidents"]
+READS = [
+    "/health",
+    "/scores",
+    "/logs",
+    "/templates",
+    "/anomalies",
+    "/incidents",
+    "/models",
+    "/model-events",
+]
 
 
 @pytest.mark.parametrize("path", [*READS, "/incidents/i1"])

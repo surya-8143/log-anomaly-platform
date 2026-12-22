@@ -43,6 +43,7 @@ def test_the_api_describes_every_table_it_reads() -> None:
         "log_templates",
         "detector.window_scores",
         "detector.anomalies",
+        "detector.model_events",
         "incidents.incidents",
         "incidents.incident_anomalies",
         "incidents.incident_events",

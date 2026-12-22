@@ -9,8 +9,8 @@ there fails a test here before it can fail a query.
 
 - log-ingestor, schema `public`: **log_events** (one row per log line, partitioned by
   day) and **log_templates** (the patterns its parser learned).
-- the detector, schema `detector`: **window_scores** (every service's score each minute)
-  and **anomalies**.
+- the detector, schema `detector`: **window_scores** (every service's score each minute),
+  **anomalies**, and **model_events** (which model versions it ran, and from when).
 - the correlator, schema `incidents`: **incidents**, the anomalies each one took
   (**incident_anomalies**), and what happened to it (**incident_events**).
 """
@@ -87,6 +87,18 @@ anomalies = Table(
     Column("unseen", JSONB, nullable=False),
     Column("model", String(32), nullable=False),
     Column("model_version", Integer),
+)
+model_events = Table(
+    "model_events",
+    detector,
+    Column("event_id", BigInteger, primary_key=True),
+    Column("at", DateTime(timezone=True), nullable=False),
+    Column("model", String(32), nullable=False),
+    Column("kind", String(8), nullable=False),
+    Column("version", Integer),
+    Column("sha256", String(64)),
+    Column("previous", Integer),
+    Column("detail", Text),
 )
 
 incidents = Table(
