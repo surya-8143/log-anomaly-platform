@@ -32,20 +32,44 @@ def test_the_defaults_are_the_laptops_platform_db() -> None:
 @pytest.mark.parametrize(
     ("url", "problem"),
     [
-        (OWNER, "must log in as the API's own role, not as platform-db's owner"),
         ("postgresql+psycopg://Platform-API:x@127.0.0.1:5434/platform", "a plain role name"),
         ("postgresql+psycopg://platform_api@127.0.0.1:5434/platform", "needs a password"),
-        ("postgresql+psycopg://platform_api:x@127.0.0.1:5434/other", "the same database"),
         ("postgresql://platform_api:x@127.0.0.1:5434/platform", "postgresql+psycopg://"),
     ],
 )
-def test_a_database_url_that_is_not_the_apis_own_is_refused(
+def test_a_database_url_that_is_not_a_plain_role_is_refused(
     url: str, problem: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("DATABASE_URL", url)
 
     with pytest.raises(ValidationError, match=re.escape(problem)):
         Settings()
+
+
+@pytest.mark.parametrize(
+    ("url", "problem"),
+    [
+        (OWNER, "must log in as the API's own role, not as platform-db's owner"),
+        ("postgresql+psycopg://platform_api:x@127.0.0.1:5434/other", "the same database"),
+    ],
+)
+def test_migrate_refuses_urls_that_are_not_the_owners_and_the_roles_pair(
+    url: str, problem: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("DATABASE_URL", url)
+    settings = Settings()
+
+    with pytest.raises(ValueError, match=re.escape(problem)):
+        settings.check_owner_url()
+
+
+def test_serving_needs_no_owner_url(monkeypatch: pytest.MonkeyPatch) -> None:
+    """As in Compose: the serving container gets DATABASE_URL only, in platform-db."""
+    monkeypatch.setenv(
+        "DATABASE_URL", "postgresql+psycopg://platform_api:x@platform-db:5432/platform"
+    )
+
+    assert Settings().role == "platform_api"
 
 
 def test_no_admin_password_means_none(monkeypatch: pytest.MonkeyPatch) -> None:
