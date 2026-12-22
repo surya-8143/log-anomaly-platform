@@ -1,4 +1,4 @@
-"""The anomalies the detector found (ADR 0051): GET /anomalies, the newest first (by their
+"""The anomalies the detector found (ADR 0051): GET /api/anomalies, the newest first (by their
 lines' time), filtered by service, kind and span."""
 
 from typing import Annotated, Literal
@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field, TypeAdapter
 from sqlalchemy import select, tuple_
 
 from platform_api.auth import Needs, signed_in
+from platform_api.config import PREFIX
 from platform_api.reading import (
     DEFAULT_LIMIT,
     Cursor,
@@ -21,7 +22,7 @@ from platform_api.reading import (
 )
 from platform_api.sources import anomalies
 
-router = APIRouter(tags=["anomalies"], dependencies=[Depends(signed_in)])
+router = APIRouter(prefix=PREFIX, tags=["anomalies"], dependencies=[Depends(signed_in)])
 
 Kind = Literal["window", "trace"]
 _AFTER = TypeAdapter(tuple[Utc, str])

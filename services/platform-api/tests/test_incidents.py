@@ -1,5 +1,5 @@
-"""GET /incidents (the newest first, filtered, a page at a time) and GET
-/incidents/{incident_id} (its timeline, anomalies, templates and sample logs)."""
+"""GET /api/incidents (the newest first, filtered, a page at a time) and GET
+/api/incidents/{incident_id} (its timeline, anomalies, templates and sample logs)."""
 
 from datetime import datetime, timedelta
 from typing import Any
@@ -15,7 +15,7 @@ OTHER = "00f067aa0ba902b7a3ce929d0e0e4736"
 
 
 def _ids(viewer: TestClient, **params: Any) -> list[str]:
-    answer = viewer.get("/incidents", params=params)
+    answer = viewer.get("/api/incidents", params=params)
     assert answer.status_code == 200, answer.text
     return [item["incident_id"] for item in answer.json()["items"]]
 
@@ -52,14 +52,14 @@ def test_incidents_come_newest_first_filtered(
 
 
 def test_incidents_come_a_page_at_a_time(viewer: TestClient, three: Rows) -> None:
-    first = viewer.get("/incidents", params={"limit": 2}).json()
-    last = viewer.get("/incidents", params={"limit": 2, "cursor": first["next"]}).json()
+    first = viewer.get("/api/incidents", params={"limit": 2}).json()
+    last = viewer.get("/api/incidents", params={"limit": 2, "cursor": first["next"]}).json()
     assert [item["incident_id"] for item in first["items"]] == ["i3", "i2"]
     assert ([item["incident_id"] for item in last["items"]], last["next"]) == (["i1"], None)
 
 
 def test_an_incident_in_the_list_has_its_summary(viewer: TestClient, three: Rows) -> None:
-    (item,) = viewer.get("/incidents", params={"severity": "critical"}).json()["items"]
+    (item,) = viewer.get("/api/incidents", params={"severity": "critical"}).json()["items"]
     assert item == {
         "incident_id": "i2",
         "status": "resolved",
@@ -81,7 +81,7 @@ def test_an_incident_in_the_list_has_its_summary(viewer: TestClient, three: Rows
 def test_an_unknown_status_or_severity_is_refused(
     viewer: TestClient, three: Rows, params: dict[str, str]
 ) -> None:
-    assert viewer.get("/incidents", params=params).status_code == 422
+    assert viewer.get("/api/incidents", params=params).status_code == 422
 
 
 def _took(anomaly_id: str, start: datetime, kind: str = "window") -> dict[str, Any]:
@@ -153,7 +153,7 @@ def detailed(rows: Rows) -> Rows:
 def test_an_incidents_detail_has_its_timeline_and_anomalies_in_order(
     viewer: TestClient, detailed: Rows
 ) -> None:
-    detail = viewer.get("/incidents/i1").json()
+    detail = viewer.get("/api/incidents/i1").json()
 
     assert detail["incident_id"] == "i1"
     assert detail["unseen"] == [{"key": "k2", "lines": 4}]
@@ -172,7 +172,7 @@ def test_an_incidents_detail_has_its_timeline_and_anomalies_in_order(
 def test_an_incidents_detail_has_its_services_logs_in_its_span(
     viewer: TestClient, detailed: Rows
 ) -> None:
-    detail = viewer.get("/incidents/i1").json()
+    detail = viewer.get("/api/incidents/i1").json()
 
     assert [
         (item["template_id"], item["template"], item["lines"]) for item in detail["templates"]
@@ -210,11 +210,11 @@ def test_an_incident_with_no_sample_traces_has_no_sample_logs(
 ) -> None:
     rows.add(correlator.incidents, incident("i1", at(0), at(5)))
     rows.logs(line(at(1), trace_id=SAMPLE), templates={1: "order placed"})
-    detail = viewer.get("/incidents/i1").json()
+    detail = viewer.get("/api/incidents/i1").json()
     assert (detail["sample_logs"], detail["timeline"], detail["anomalies"]) == ([], [], [])
     assert [item["lines"] for item in detail["templates"]] == [1]
 
 
 def test_an_unknown_incident_is_not_found(viewer: TestClient, rows: Rows) -> None:
-    answer = viewer.get("/incidents/nope")
+    answer = viewer.get("/api/incidents/nope")
     assert (answer.status_code, answer.json()) == (404, problem(404, "no such incident"))

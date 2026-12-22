@@ -14,6 +14,7 @@ import httpx
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from prometheus_client import REGISTRY
 
 from api_testing import ADMIN, ADMIN_PASSWORD, JWT_SECRET, closed, frame
 from platform_api.auth import COOKIE
@@ -22,7 +23,7 @@ from platform_api.tokens import Tokens
 from platform_api.users import User
 
 ANYONE = "anyone"
-REFRESH_COOKIE = "the refresh cookie"  # /auth/refresh: the cookie, never a bearer token
+REFRESH_COOKIE = "the refresh cookie"  # /api/auth/refresh: the cookie, never a bearer token
 SIGNED_IN = "anyone signed in"
 ADMINS = "admins only"
 LOGIN = {"username": ADMIN, "password": ADMIN_PASSWORD}
@@ -41,26 +42,28 @@ class Route:
 ROUTES = [
     Route("GET", "/healthz", ANYONE, 200),
     Route("GET", "/readyz", ANYONE, 200),
-    Route("POST", "/auth/login", ANYONE, 200, body=LOGIN),
-    Route("POST", "/auth/demo", ANYONE, 200),
-    Route("POST", "/auth/refresh", REFRESH_COOKIE, 200),
-    Route("GET", "/auth/me", SIGNED_IN, 200),
-    Route("GET", "/health", SIGNED_IN, 200),
-    Route("GET", "/scores", SIGNED_IN, 200),
-    Route("GET", "/logs", SIGNED_IN, 200),
-    Route("GET", "/templates", SIGNED_IN, 200),
-    Route("GET", "/anomalies", SIGNED_IN, 200),
-    Route("GET", "/incidents", SIGNED_IN, 200),
-    Route("GET", "/incidents/{incident_id}", SIGNED_IN, 404, url="/incidents/" + "0" * 32),
-    Route("GET", "/models", SIGNED_IN, 200),
-    Route("GET", "/model-events", SIGNED_IN, 200),
-    Route("GET", "/chaos/scenarios", SIGNED_IN, 200),
-    Route("GET", "/chaos/faults", SIGNED_IN, 200),
-    Route("POST", "/chaos/faults", SIGNED_IN, 201, body={"scenario": "db_outage"}),
+    Route("POST", "/api/auth/login", ANYONE, 200, body=LOGIN),
+    Route("POST", "/api/auth/demo", ANYONE, 200),
+    Route("POST", "/api/auth/refresh", REFRESH_COOKIE, 200),
+    Route("GET", "/api/auth/me", SIGNED_IN, 200),
+    Route("GET", "/api/health", SIGNED_IN, 200),
+    Route("GET", "/api/scores", SIGNED_IN, 200),
+    Route("GET", "/api/logs", SIGNED_IN, 200),
+    Route("GET", "/api/templates", SIGNED_IN, 200),
+    Route("GET", "/api/anomalies", SIGNED_IN, 200),
+    Route("GET", "/api/incidents", SIGNED_IN, 200),
+    Route("GET", "/api/incidents/{incident_id}", SIGNED_IN, 404, url="/api/incidents/" + "0" * 32),
+    Route("GET", "/api/models", SIGNED_IN, 200),
+    Route("GET", "/api/model-events", SIGNED_IN, 200),
+    Route("GET", "/api/chaos/scenarios", SIGNED_IN, 200),
+    Route("GET", "/api/chaos/faults", SIGNED_IN, 200),
+    Route("POST", "/api/chaos/faults", SIGNED_IN, 201, body={"scenario": "db_outage"}),
     # The fake chaos-controller stops any fault it is asked to.
-    Route("POST", "/chaos/faults/{fault_id}/stop", ADMINS, 200, url="/chaos/faults/999/stop"),
+    Route(
+        "POST", "/api/chaos/faults/{fault_id}/stop", ADMINS, 200, url="/api/chaos/faults/999/stop"
+    ),
     Route("GET", "/probe/admin", ADMINS, 200),  # conftest's, standing for later admin routes
-    Route("POST", "/auth/logout", ANYONE, 204),  # last: it ends the caller's sign-in
+    Route("POST", "/api/auth/logout", ANYONE, 204),  # last: it ends the caller's sign-in
 ]
 
 
@@ -142,6 +145,38 @@ def test_the_table_names_every_route_of_the_app(app: FastAPI) -> None:
     assert routes == {(route.method, route.path) for route in ROUTES}
 
 
+def timed(method: str, path: str) -> float:
+    """How many requests the histogram (ADR 0059) counted for the route, whatever it answered."""
+    return sum(
+        sample.value
+        for metric in REGISTRY.collect()
+        if metric.name == "http_server_request_duration_seconds"
+        for sample in metric.samples
+        if sample.name.endswith("_count")
+        and sample.labels["method"] == method
+        and sample.labels["route"] == path
+    )
+
+
+@pytest.mark.anyio
+async def test_each_route_is_timed_under_the_path_the_document_names(
+    asgi: httpx.AsyncClient,
+) -> None:
+    """Included without a prefix of its own, a router's routes would be timed under
+    paths that leave out /api (ADR 0062)."""
+    admin = signed_in("admin", await asgi.post("/api/auth/login", json=LOGIN))
+    before = [timed(route.method, route.path) for route in ROUTES]
+    for route in ROUTES:
+        headers = {"Authorization": f"Bearer {admin.token}"}
+        await asgi.request(route.method, route.url or route.path, json=route.body, headers=headers)
+    after = [timed(route.method, route.path) for route in ROUTES]
+
+    missed = [
+        route.path for route, was, now in zip(ROUTES, before, after, strict=True) if now != was + 1
+    ]
+    assert missed == []
+
+
 @pytest.fixture
 def settings(settings: Settings) -> Settings:
     """A dashboard that sends nothing is closed after half a second, not five."""
@@ -153,8 +188,8 @@ def settings(settings: Settings) -> Settings:
 async def test_every_route_answers_each_caller_as_the_table_says(
     name: str, asgi: httpx.AsyncClient
 ) -> None:
-    viewer = signed_in("viewer", await asgi.post("/auth/demo"))
-    admin = signed_in("admin", await asgi.post("/auth/login", json=LOGIN))
+    viewer = signed_in("viewer", await asgi.post("/api/auth/demo"))
+    admin = signed_in("admin", await asgi.post("/api/auth/login", json=LOGIN))
     who = caller(name, viewer, admin)
     wrong = []
     for route in ROUTES:
@@ -179,11 +214,11 @@ async def test_every_route_answers_each_caller_as_the_table_says(
 
 @pytest.mark.parametrize("name", CALLERS)
 def test_the_live_feed_lets_in_whoever_is_signed_in(name: str, client: TestClient) -> None:
-    viewer = signed_in("viewer", client.post("/auth/demo"))
-    admin = signed_in("admin", client.post("/auth/login", json=LOGIN))
+    viewer = signed_in("viewer", client.post("/api/auth/demo"))
+    admin = signed_in("admin", client.post("/api/auth/login", json=LOGIN))
     who = caller(name, viewer, admin)
 
-    with client.websocket_connect("/ws/live") as socket:
+    with client.websocket_connect("/api/ws/live") as socket:
         if who.token is not None:  # nobody sends nothing: LIVE_SIGN_IN_S runs out
             socket.send_json({"type": "auth", "token": who.token})
         if who.role is None:

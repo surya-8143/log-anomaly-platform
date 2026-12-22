@@ -1,5 +1,5 @@
-"""GET /models (MLflow's registered models, their champion and versions, and what the
-detector runs) and GET /model-events (what the detector ran, and from when)."""
+"""GET /api/models (MLflow's registered models, their champion and versions, and what the
+detector runs) and GET /api/model-events (what the detector ran, and from when)."""
 
 from datetime import UTC, datetime
 from typing import Any
@@ -51,7 +51,7 @@ def _event(kind: str, version: int | None, minutes: float, **fields: Any) -> dic
 def test_models_have_their_champion_versions_and_metrics(
     viewer: TestClient, rows: Rows, registry: FakeMlflow
 ) -> None:
-    answer = viewer.get("/models")
+    answer = viewer.get("/api/models")
 
     assert answer.status_code == 200
     hdfs, windows = answer.json()["items"]
@@ -81,7 +81,7 @@ def test_running_is_the_version_the_detector_last_took(
         {"at": at(30), "model": "shop_traces", "kind": "cached", "version": 1},
     )
 
-    windows = viewer.get("/models").json()["items"][1]
+    windows = viewer.get("/api/models").json()["items"][1]
 
     # The refused version never judged: the swapped one still does.
     assert windows["running"] == {"version": 2, "since": iso(at(10)), "took": "swapped"}
@@ -93,7 +93,7 @@ def test_without_mlflow_the_models_are_unavailable_and_the_log_says_why(
     mlflow.down = True
     logged.clear()
 
-    answer = viewer.get("/models")
+    answer = viewer.get("/api/models")
 
     assert (answer.status_code, answer.json()) == (
         503,
@@ -112,8 +112,8 @@ def test_model_events_come_newest_first_a_page_at_a_time(viewer: TestClient, row
         _event("swapped", 2, 10, previous=1),
         _event("refused", 3, 20, detail="VersionError: windows.json does not match"),
     )
-    first = viewer.get("/model-events", params={"limit": 2}).json()
-    last = viewer.get("/model-events", params={"limit": 2, "cursor": first["next"]}).json()
+    first = viewer.get("/api/model-events", params={"limit": 2}).json()
+    last = viewer.get("/api/model-events", params={"limit": 2, "cursor": first["next"]}).json()
 
     assert [item["kind"] for item in first["items"]] == ["refused", "swapped"]
     assert ([item["kind"] for item in last["items"]], last["next"]) == (["loaded"], None)
@@ -145,7 +145,7 @@ def test_model_events_filtered(
         _event("loaded", 1, 0),
         {"at": at(5), "model": "shop_traces", "kind": "cached", "version": 1},
     )
-    answer = viewer.get("/model-events", params=params)
+    answer = viewer.get("/api/model-events", params=params)
     assert [item["kind"] for item in answer.json()["items"]] == kinds
 
 
@@ -153,4 +153,4 @@ def test_model_events_filtered(
 def test_a_bad_model_events_query_is_refused(
     viewer: TestClient, rows: Rows, params: dict[str, str]
 ) -> None:
-    assert viewer.get("/model-events", params=params).status_code == 422
+    assert viewer.get("/api/model-events", params=params).status_code == 422

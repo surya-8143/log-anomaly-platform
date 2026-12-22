@@ -1,5 +1,5 @@
-"""The incidents the correlator opened (ADR 0051): GET /incidents, the newest first, and
-GET /incidents/{incident_id}, with what the incident's page shows.
+"""The incidents the correlator opened (ADR 0051): GET /api/incidents, the newest first, and
+GET /api/incidents/{incident_id}, with what the incident's page shows.
 
 Its span is from its start to its last anomaly's end, both included, in the lines'
 time. Its detail adds:
@@ -24,6 +24,7 @@ from sqlalchemy import Connection, Executable, and_, func, select, tuple_
 from platform_api import logs
 from platform_api.anomalies import Kind, Unseen
 from platform_api.auth import Needs, signed_in
+from platform_api.config import PREFIX
 from platform_api.logs import LogLine
 from platform_api.reading import (
     DEFAULT_LIMIT,
@@ -44,7 +45,7 @@ from platform_api.sources import (
     log_templates,
 )
 
-router = APIRouter(tags=["incidents"], dependencies=[Depends(signed_in)])
+router = APIRouter(prefix=PREFIX, tags=["incidents"], dependencies=[Depends(signed_in)])
 
 Status = Literal["open", "resolved"]
 Severity = Literal["minor", "major", "critical"]

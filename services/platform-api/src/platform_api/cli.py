@@ -162,7 +162,7 @@ def build_server(settings: Settings, app: FastAPI | None = None) -> uvicorn.Serv
             log_config=None,  # keep the logging set up by configure_logging
             access_log=False,
             server_header=False,
-            # /ws/live (ADR 0056): dashboards send a few small messages only. Pings every
+            # /api/ws/live (ADR 0056): dashboards send a few small messages only. Pings every
             # 20 s (uvicorn's default) close the sockets of dashboards that went away.
             ws="wsproto",
             ws_max_size=65_536,

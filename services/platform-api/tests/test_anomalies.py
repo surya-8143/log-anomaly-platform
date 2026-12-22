@@ -1,4 +1,4 @@
-"""GET /anomalies: the newest first, a page at a time, filtered by service, kind and span."""
+"""GET /api/anomalies: the newest first, a page at a time, filtered by service, kind and span."""
 
 from typing import Any
 
@@ -12,7 +12,7 @@ TRACE = "4bf92f3577b34da6a3ce929d0e0e4736"
 
 
 def _ids(viewer: TestClient, **params: Any) -> list[str]:
-    answer = viewer.get("/anomalies", params=params)
+    answer = viewer.get("/api/anomalies", params=params)
     assert answer.status_code == 200, answer.text
     return [item["anomaly_id"] for item in answer.json()["items"]]
 
@@ -27,7 +27,7 @@ def test_anomalies_come_newest_first_with_every_field(viewer: TestClient, rows: 
         ),
     )
 
-    body = viewer.get("/anomalies").json()
+    body = viewer.get("/api/anomalies").json()
 
     assert [item["anomaly_id"] for item in body["items"]] == ["a3", "a2", "a1"]
     assert body["next"] is None
@@ -59,14 +59,14 @@ def test_pages_neither_repeat_nor_skip_an_anomaly_when_newer_ones_arrive(
     viewer: TestClient, rows: Rows
 ) -> None:
     rows.add(detector.anomalies, *[anomaly(f"a{n}", at(n)) for n in range(5)])
-    first = viewer.get("/anomalies", params={"limit": 2}).json()
+    first = viewer.get("/api/anomalies", params={"limit": 2}).json()
     assert [item["anomaly_id"] for item in first["items"]] == ["a4", "a3"]
 
     rows.add(detector.anomalies, anomaly("a5", at(5)), anomaly("a6", at(6)))  # meanwhile
 
-    second = viewer.get("/anomalies", params={"limit": 2, "cursor": first["next"]}).json()
+    second = viewer.get("/api/anomalies", params={"limit": 2, "cursor": first["next"]}).json()
     assert [item["anomaly_id"] for item in second["items"]] == ["a2", "a1"]
-    last = viewer.get("/anomalies", params={"limit": 2, "cursor": second["next"]}).json()
+    last = viewer.get("/api/anomalies", params={"limit": 2, "cursor": second["next"]}).json()
     assert ([item["anomaly_id"] for item in last["items"]], last["next"]) == (["a0"], None)
 
 
@@ -108,8 +108,8 @@ def test_anomalies_filtered(
     ],
 )
 def test_a_bad_query_is_refused(viewer: TestClient, rows: Rows, params: dict[str, str]) -> None:
-    assert viewer.get("/anomalies", params=params).status_code == 422
+    assert viewer.get("/api/anomalies", params=params).status_code == 422
 
 
 def test_a_limit_of_200_is_fine(viewer: TestClient, rows: Rows) -> None:
-    assert viewer.get("/anomalies", params={"limit": "200"}).status_code == 200
+    assert viewer.get("/api/anomalies", params={"limit": "200"}).status_code == 200

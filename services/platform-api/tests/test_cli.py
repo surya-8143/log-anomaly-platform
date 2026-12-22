@@ -169,7 +169,7 @@ def test_the_server_answers_on_its_port(api: Database, database: Database) -> No
             time.sleep(0.05)
         with httpx.Client(base_url=url, trust_env=False, timeout=10) as client:
             assert client.get("/healthz").json() == {"status": "ok"}
-            assert client.post("/auth/demo").json()["user"]["role"] == "viewer"
+            assert client.post("/api/auth/demo").json()["user"]["role"] == "viewer"
             assert "server" not in client.get("/healthz").headers
     finally:
         server.should_exit = True

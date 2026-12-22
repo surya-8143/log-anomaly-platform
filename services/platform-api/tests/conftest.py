@@ -156,7 +156,7 @@ def app(
 ) -> Iterator[FastAPI]:
     """The app, with the admin account and a route only admins may call (/probe/admin),
     asking `mlflow` for the models and `controller` for faults, reading `feed` for
-    /ws/live, on `clock`. Tests call it through `client` or `asgi`, never both."""
+    /api/ws/live, on `clock`. Tests call it through `client` or `asgi`, never both."""
     seed_admin(engine, ADMIN, ADMIN_PASSWORD)
     registry = Registry("http://mlflow.test", transport=mlflow.transport())
     faults_by = Controller(
@@ -214,7 +214,7 @@ async def asgi(app: FastAPI) -> AsyncIterator[httpx.AsyncClient]:
 @pytest.fixture
 def viewer(client: TestClient) -> TestClient:
     """The client, signed in as the demo viewer: its requests carry the access token."""
-    answer = client.post("/auth/demo")
+    answer = client.post("/api/auth/demo")
     assert answer.status_code == 200, answer.text
     client.headers["Authorization"] = f"Bearer {answer.json()['access_token']}"
     return client

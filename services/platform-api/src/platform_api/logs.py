@@ -1,4 +1,4 @@
-"""Log lines (ADR 0052): GET /logs, the search of the Live Logs page and of a trace's
+"""Log lines (ADR 0052): GET /api/logs, the search of the Live Logs page and of a trace's
 lines, and the LogLine every route shows.
 
 - **Full text** (`q`): what a person types, read by Postgres's `websearch_to_tsquery`:
@@ -20,6 +20,7 @@ from pydantic import BaseModel, Field, TypeAdapter
 from sqlalchemy import ColumnElement, Select, func, literal_column, select, tuple_
 
 from platform_api.auth import Needs, signed_in
+from platform_api.config import PREFIX
 from platform_api.reading import (
     DEFAULT_LIMIT,
     Cursor,
@@ -33,7 +34,7 @@ from platform_api.reading import (
 )
 from platform_api.sources import log_events
 
-router = APIRouter(tags=["logs"], dependencies=[Depends(signed_in)])
+router = APIRouter(prefix=PREFIX, tags=["logs"], dependencies=[Depends(signed_in)])
 
 Severity = Literal["debug", "info", "warn", "error", "fatal"]
 Order = Literal["newest", "oldest"]

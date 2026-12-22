@@ -1,4 +1,4 @@
-"""GET /templates: every template the parser learned, by ID, with its lines in a span."""
+"""GET /api/templates: every template the parser learned, by ID, with its lines in a span."""
 
 from datetime import UTC, datetime, timedelta
 
@@ -28,7 +28,7 @@ def test_templates_count_their_lines_in_the_day_up_to_the_newest_line(
         templates={1: "order placed", 2: "payment <*>", 3: "never written"},
     )
 
-    body = viewer.get("/templates").json()
+    body = viewer.get("/api/templates").json()
 
     assert (body["since"], body["until"]) == (iso(at(1) - DAY), iso(at(1)))
     assert _counts(body) == [(1, "order placed", 3), (2, "payment <*>", 1), (3, "never written", 0)]
@@ -39,7 +39,7 @@ def test_templates_count_their_lines_in_the_day_up_to_the_newest_line(
 
 def test_templates_in_a_span_asked_for(viewer: TestClient, rows: Rows) -> None:
     rows.logs(line(at(0)), line(at(10)), line(at(20)), templates={1: "order placed"})
-    body = viewer.get("/templates", params={"since": iso(at(5)), "until": iso(at(20))}).json()
+    body = viewer.get("/api/templates", params={"since": iso(at(5)), "until": iso(at(20))}).json()
     assert _counts(body) == [(1, "order placed", 1)]  # until is not included
 
 
@@ -52,7 +52,7 @@ def test_templates_come_a_page_at_a_time_in_the_order_they_were_learned(
     pages = 0
     while True:
         params = {"limit": "2"} if cursor is None else {"limit": "2", "cursor": cursor}
-        body = viewer.get("/templates", params=params).json()
+        body = viewer.get("/api/templates", params=params).json()
         shown += [template_id for template_id, _, _ in _counts(body)]
         pages += 1
         cursor = body["next"]
@@ -64,12 +64,12 @@ def test_templates_come_a_page_at_a_time_in_the_order_they_were_learned(
 def test_with_no_lines_stored_the_span_ends_now(viewer: TestClient, rows: Rows) -> None:
     rows.logs(templates={1: "order placed"})
     before = datetime.now(UTC)
-    body = viewer.get("/templates").json()
+    body = viewer.get("/api/templates").json()
     until = datetime.fromisoformat(body["until"])
     assert before <= until <= datetime.now(UTC)
     assert _counts(body) == [(1, "order placed", 0)]
 
 
 def test_a_cursor_from_another_list_is_refused(viewer: TestClient, rows: Rows) -> None:
-    answer = viewer.get("/templates", params={"cursor": encode((at(0), "a1"))})
+    answer = viewer.get("/api/templates", params={"cursor": encode((at(0), "a1"))})
     assert (answer.status_code, answer.json()) == (422, problem(422, "cursor not valid"))

@@ -1,10 +1,10 @@
 """The Overview page's data (ADR 0051): how each service is doing, now and over time.
 
-- **GET /health:** the newest minute the detector scored, with every service's score,
+- **GET /api/health:** the newest minute the detector scored, with every service's score,
   threshold and verdict in it (each minute in which anything was written, the detector
   scores every service it knows, a silent one too); the newest log line's time; and the
   open incident, if there is one.
-- **GET /scores:** each service's scores over a span, for the chart with its threshold
+- **GET /api/scores:** each service's scores over a span, for the chart with its threshold
   line: the hour up to the newest scored minute unless asked, at most 7 days. A long
   span comes in bins of several minutes, so that a chart gets at most 360 points per
   service. A bin has its minutes' highest score and threshold, whether any of them
@@ -23,11 +23,12 @@ from pydantic import BaseModel, Field
 from sqlalchemy import DateTime, func, literal, select
 
 from platform_api.auth import Needs, signed_in
+from platform_api.config import PREFIX
 from platform_api.incidents import Incident
 from platform_api.reading import Since, Until, Utc, span
 from platform_api.sources import incidents, log_events, window_scores
 
-router = APIRouter(tags=["overview"], dependencies=[Depends(signed_in)])
+router = APIRouter(prefix=PREFIX, tags=["overview"], dependencies=[Depends(signed_in)])
 
 DEFAULT_SPAN = timedelta(hours=1)
 LONGEST_SPAN = timedelta(days=7)

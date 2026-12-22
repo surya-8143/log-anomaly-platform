@@ -3,7 +3,7 @@ Requests, a problem (ADR 0057) with Retry-After.
 
 | Requests                                 | Counted per          | At most, a minute   |
 | ---------------------------------------- | -------------------- | ------------------- |
-| `/auth/...`: sign-in, demo, refresh      | the client's address | SIGN_IN_PER_MINUTE  |
+| `/api/auth/...`: sign-in, demo, refresh  | the client's address | SIGN_IN_PER_MINUTE  |
 | any other, with a good access token      | the user             | REQUESTS_PER_MINUTE |
 | any other, without one                   | the client's address | REQUESTS_PER_MINUTE |
 
@@ -35,6 +35,7 @@ from fastapi import FastAPI
 from starlette.datastructures import Headers
 from starlette.types import ASGIApp, Receive, Scope, Send
 
+from platform_api.config import PREFIX
 from platform_api.errors import problem
 from platform_api.metrics import RATE_LIMITED
 from platform_api.tokens import InvalidTokenError, Tokens
@@ -43,6 +44,7 @@ from py_common.logs import get_logger
 logger = get_logger()
 
 NOT_COUNTED = frozenset({"/healthz", "/readyz", "/metrics"})
+AUTH = f"{PREFIX}/auth"  # counted per address: the sign-in routes
 MAX_KEYS = 50_000
 TOO_MANY = "Too many requests: wait as long as Retry-After says"
 
@@ -141,7 +143,7 @@ class RateLimits:
         client = scope.get("client")
         address = f"address {client[0] if client else 'unknown'}"
         path: str = scope["path"]
-        if path == "/auth" or path.startswith("/auth/"):
+        if path == AUTH or path.startswith(f"{AUTH}/"):
             return self.signing_in, address
         user_id = self._user_id(scope)
         return self.using, address if user_id is None else f"user {user_id}"

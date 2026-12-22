@@ -1,4 +1,4 @@
-"""/ws/live (ADR 0056): the dashboards' live feed, over a WebSocket.
+"""/api/ws/live (ADR 0056): the dashboards' live feed, over a WebSocket.
 
 **The conversation.** Every message is a JSON object with a `type`.
 
@@ -46,6 +46,7 @@ from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 
 from platform_api.auth import Services
+from platform_api.config import PREFIX
 from platform_api.feed import Item
 from platform_api.metrics import DASHBOARDS, MISSED_FRAMES
 from platform_api.tokens import InvalidTokenError
@@ -54,7 +55,7 @@ from py_common.logs import get_logger
 
 logger = get_logger()
 
-router = APIRouter(tags=["live"])
+router = APIRouter(prefix=PREFIX, tags=["live"])
 
 NOT_SIGNED_IN = 4401
 TRY_LATER = 1013

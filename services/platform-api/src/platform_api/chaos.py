@@ -1,19 +1,19 @@
 """Chaos (ADR 0054): the Chaos Lab's faults, listed for anyone signed in, started by the
 admin at will and by the demo viewer now and then.
 
-- **GET /chaos/scenarios:** chaos-controller's named faults, with their target and own
+- **GET /api/chaos/scenarios:** chaos-controller's named faults, with their target and own
   length, and `next_start_at`: when this user may start one (null: now).
-- **GET /chaos/faults:** every fault, the newest first, in keyset pages, from
+- **GET /api/chaos/faults:** every fault, the newest first, in keyset pages, from
   `chaos.faults`. Each has its ground truth: from `started_at` (in place) to `ended_at`
   (healed), the window the detector should have noticed. `started_by` is the role of
   whoever started it through the API; null: a campaign, or the controller's own API.
-- **POST /chaos/faults:** start one. chaos-controller runs one fault at a time (409).
+- **POST /api/chaos/faults:** start one. chaos-controller runs one fault at a time (409).
   - **An admin** starts any scenario, for any length up to an hour.
   - **A viewer**, the demo, starts a scenario at its own length (60 to 120 s; a length
     asked for is refused, 403), and all viewers together at most once in 10 minutes
     (429, with Retry-After). Recruiters trying the demo share one fault at a time, and
     the shop is never kept broken.
-- **POST /chaos/faults/{fault_id}/stop:** heal it now; admins only.
+- **POST /api/chaos/faults/{fault_id}/stop:** heal it now; admins only.
 
 Every start is recorded in `api.chaos_starts`, with who started it. The viewers' latest
 row is what the limit counts: under a lock, so that two demo clicks at once cannot both
@@ -33,6 +33,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field, TypeAdapter
 from sqlalchemy import Connection, func, insert, select
 
 from platform_api.auth import Needs, admin_only, signed_in
+from platform_api.config import PREFIX
 from platform_api.controller import ControllerError
 from platform_api.reading import DEFAULT_LIMIT, Cursor, Limit, Utc, decode, page
 from platform_api.sources import faults
@@ -42,7 +43,7 @@ from py_common.logs import get_logger
 
 logger = get_logger()
 
-router = APIRouter(prefix="/chaos", tags=["chaos"])
+router = APIRouter(prefix=f"{PREFIX}/chaos", tags=["chaos"])
 
 DEMO_EVERY = timedelta(minutes=10)  # all viewers together
 MAX_DURATION_S = 3_600  # chaos-controller's own limit
