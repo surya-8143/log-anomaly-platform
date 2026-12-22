@@ -1,5 +1,6 @@
-"""platform-api's HTTP app: signing in (/auth, ADR 0049) for now; the dashboard's data
-comes with task 6.3. The OpenAPI page is /docs."""
+"""platform-api's HTTP app: signing in (/auth, ADR 0049), and the dashboard's data, read
+from platform-db by any signed-in user (ADR 0051): /health and /scores, /templates,
+/anomalies, /incidents. The OpenAPI page is /docs."""
 
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
@@ -8,6 +9,7 @@ from datetime import datetime, timedelta
 from fastapi import FastAPI
 from sqlalchemy import Engine, create_engine
 
+from platform_api import anomalies, health, incidents, templates
 from platform_api.auth import Services
 from platform_api.auth import router as auth_router
 from platform_api.config import Settings
@@ -40,12 +42,15 @@ def create_app(
     app = FastAPI(
         title="platform-api",
         version="0.1.0",
-        description="The dashboard's API over platform-db: sign-in now; logs, anomalies, "
-        "incidents, models and chaos next (Phase 6).",
+        description="The dashboard's API over platform-db: sign-in, service health and "
+        "scores, templates, anomalies and incidents; log search, models and chaos next "
+        "(Phase 6).",
         lifespan=lifespan,
     )
     app.state.services = Services(settings, pool, tokens)
     app.include_router(auth_router)
+    for reads in (health, templates, anomalies, incidents):
+        app.include_router(reads.router)
 
     @app.get("/healthz", tags=["health"])
     def healthz() -> dict[str, str]:

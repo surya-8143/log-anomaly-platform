@@ -306,7 +306,7 @@ log-anomaly-platform/
   - Chaos: listing and running scenarios. Admin only; for demo users, globally rate-limited to 1 run per 10 min.
   - On 2026-12-22 the user chose: log search uses a full-text index that log-ingestor adds; any signed-in user may list scenarios and faults; the admin may start any fault at any time, and demo viewers may start one too, at most 1 run per 10 minutes for all demo users together.
   - (a) log-ingestor's full-text index on `log_events.message` ([ADR 0050](adr/0050-log-search-index.md)).
-  - (b) Reading platform-db: health summary, templates, anomalies, incidents with their timeline and sample logs; keyset pagination.
+  - (b) Reading platform-db ([ADR 0051](adr/0051-reading-platform-db.md)), for any signed-in user: `GET /health` (each service's newest scored minute, the newest log line, the open incident), `GET /scores` (scores over time, at most 360 bins per service), `GET /templates` (each with its lines in a span), `GET /anomalies`, `GET /incidents` and `GET /incidents/{id}` (timeline, anomalies, top templates, sample and error lines). Keyset pagination; the API describes the tables it reads itself (`sources.py`), checked against their services' own.
   - (c) Log search: filters, keyset pagination, full-text search.
   - (d) Models from MLflow: versions, metrics, the current champion.
   - (e) Chaos: listing, and starting faults through chaos-controller, with the demo limit.

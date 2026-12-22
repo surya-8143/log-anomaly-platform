@@ -1,0 +1,220 @@
+"""GET /incidents (the newest first, filtered, a page at a time) and GET
+/incidents/{incident_id} (its timeline, anomalies, templates and sample logs)."""
+
+from datetime import datetime, timedelta
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+
+from api_testing import Rows, at, incident, iso, line
+from correlator import store as correlator
+
+SAMPLE = "4bf92f3577b34da6a3ce929d0e0e4736"
+OTHER = "00f067aa0ba902b7a3ce929d0e0e4736"
+
+
+def _ids(viewer: TestClient, **params: Any) -> list[str]:
+    answer = viewer.get("/incidents", params=params)
+    assert answer.status_code == 200, answer.text
+    return [item["incident_id"] for item in answer.json()["items"]]
+
+
+@pytest.fixture
+def three(rows: Rows) -> Rows:
+    rows.add(
+        correlator.incidents,
+        incident("i1", at(0), at(5), severity="minor"),
+        incident(
+            "i2", at(10), at(20), severity="critical", services=("shop-payments", "shop-orders")
+        ),
+        incident("i3", at(30), at(31), status="open", severity="major"),
+    )
+    return rows
+
+
+@pytest.mark.parametrize(
+    ("params", "found"),
+    [
+        ({}, ["i3", "i2", "i1"]),
+        ({"status": "resolved"}, ["i2", "i1"]),
+        ({"status": "open"}, ["i3"]),
+        ({"severity": "critical"}, ["i2"]),
+        ({"service": "shop-payments"}, ["i2"]),
+        ({"service": "shop-orders", "severity": "minor"}, ["i1"]),
+        ({"since": iso(at(10)), "until": iso(at(30))}, ["i2"]),
+    ],
+)
+def test_incidents_come_newest_first_filtered(
+    viewer: TestClient, three: Rows, params: dict[str, str], found: list[str]
+) -> None:
+    assert _ids(viewer, **params) == found
+
+
+def test_incidents_come_a_page_at_a_time(viewer: TestClient, three: Rows) -> None:
+    first = viewer.get("/incidents", params={"limit": 2}).json()
+    last = viewer.get("/incidents", params={"limit": 2, "cursor": first["next"]}).json()
+    assert [item["incident_id"] for item in first["items"]] == ["i3", "i2"]
+    assert ([item["incident_id"] for item in last["items"]], last["next"]) == (["i1"], None)
+
+
+def test_an_incident_in_the_list_has_its_summary(viewer: TestClient, three: Rows) -> None:
+    (item,) = viewer.get("/incidents", params={"severity": "critical"}).json()["items"]
+    assert item == {
+        "incident_id": "i2",
+        "status": "resolved",
+        "severity": "critical",
+        "started_at": iso(at(10)),
+        "last_end_at": iso(at(20)),
+        "detected_at": iso(at(11.5)),
+        "opened_at": iso(at(10) + timedelta(seconds=91)),
+        "resolved_at": iso(at(25)),
+        "services": ["shop-payments", "shop-orders"],
+        "silent_services": [],
+        "error_services": ["shop-payments"],
+        "windows": 2,
+        "traces": 0,
+    }
+
+
+@pytest.mark.parametrize("params", [{"status": "closed"}, {"severity": "high"}])
+def test_an_unknown_status_or_severity_is_refused(
+    viewer: TestClient, three: Rows, params: dict[str, str]
+) -> None:
+    assert viewer.get("/incidents", params=params).status_code == 422
+
+
+def _took(anomaly_id: str, start: datetime, kind: str = "window") -> dict[str, Any]:
+    window = kind == "window"
+    return {
+        "anomaly_id": anomaly_id,
+        "incident_id": "i1",
+        "kind": kind,
+        "start_at": start,
+        "end_at": start + timedelta(minutes=1) if window else at(5),
+        "services": ["shop-orders"],
+        "trace_id": None if window else SAMPLE,
+        "score": 0.9 if window else None,
+        "threshold": 0.5 if window else None,
+        "lines": 12,
+        "errors": 3,
+        "detected_at": start + timedelta(seconds=90),
+        "joined_at": start + timedelta(minutes=2),
+    }
+
+
+@pytest.fixture
+def detailed(rows: Rows) -> Rows:
+    rows.add(
+        correlator.incidents,
+        incident(
+            "i1",
+            at(0),
+            at(5),
+            severity="major",
+            services=("shop-orders", "shop-payments"),
+            sample_traces=[SAMPLE],
+        ),
+    )
+    rows.add(correlator.incident_anomalies, _took("a2", at(2), "trace"), _took("a1", at(0)))
+    rows.add(
+        correlator.incident_events,
+        {"incident_id": "i1", "kind": "opened", "severity": "minor", "at": at(1.5)},
+        {
+            "incident_id": "i1",
+            "kind": "escalated",
+            "severity": "major",
+            "at": at(3.5),
+            "notified_at": at(3.6),
+            "notification": "sent",
+        },
+    )
+    rows.logs(
+        line(at(1), trace_id=SAMPLE),  # its sample
+        line(
+            at(1.5),
+            "shop-payments",
+            "payment declined",
+            template_id=2,
+            severity="error",
+            trace_id=SAMPLE,
+        ),
+        line(at(2), trace_id=OTHER),  # another request: counted, not a sample
+        line(at(4), message="order failed", template_id=4, severity="fatal"),
+        line(at(5), message="order failed", template_id=4, severity="error"),  # its last end: in
+        line(at(3), "shop-storefront", "page served", template_id=3, severity="error"),  # not its
+        line(at(-1), message="order failed", template_id=4, severity="error", trace_id=SAMPLE),
+        line(at(6), message="order failed", template_id=4, severity="error", trace_id=SAMPLE),
+        templates={1: "order placed", 2: "payment declined", 3: "page served", 4: "order failed"},
+    )
+    return rows
+
+
+def test_an_incidents_detail_has_its_timeline_and_anomalies_in_order(
+    viewer: TestClient, detailed: Rows
+) -> None:
+    detail = viewer.get("/incidents/i1").json()
+
+    assert detail["incident_id"] == "i1"
+    assert detail["unseen"] == [{"key": "k2", "lines": 4}]
+    assert detail["sample_traces"] == [SAMPLE]
+    assert detail["timeline"] == [
+        {"kind": "opened", "severity": "minor", "at": iso(at(1.5)), "notification": None},
+        {"kind": "escalated", "severity": "major", "at": iso(at(3.5)), "notification": "sent"},
+    ]
+    assert [(item["anomaly_id"], item["kind"]) for item in detail["anomalies"]] == [
+        ("a1", "window"),
+        ("a2", "trace"),
+    ]
+    assert detail["anomalies"][1]["joined_at"] == iso(at(4))
+
+
+def test_an_incidents_detail_has_its_services_logs_in_its_span(
+    viewer: TestClient, detailed: Rows
+) -> None:
+    detail = viewer.get("/incidents/i1").json()
+
+    assert [
+        (item["template_id"], item["template"], item["lines"]) for item in detail["templates"]
+    ] == [
+        (1, "order placed", 2),
+        (4, "order failed", 2),
+        (2, "payment declined", 1),
+    ]
+    assert [(item["time"], item["service"]) for item in detail["sample_logs"]] == [
+        (iso(at(1)), "shop-orders"),
+        (iso(at(1.5)), "shop-payments"),
+    ]
+    assert [(item["time"], item["severity"]) for item in detail["error_logs"]] == [
+        (iso(at(1.5)), "error"),
+        (iso(at(4)), "fatal"),
+        (iso(at(5)), "error"),
+    ]
+    sample = detail["sample_logs"][1]
+    assert set(sample) == {
+        "time",
+        "event_id",
+        "service",
+        "severity",
+        "template_id",
+        "message",
+        "attributes",
+        "trace_id",
+        "span_id",
+    }
+    assert (sample["message"], sample["trace_id"]) == ("payment declined", SAMPLE)
+
+
+def test_an_incident_with_no_sample_traces_has_no_sample_logs(
+    viewer: TestClient, rows: Rows
+) -> None:
+    rows.add(correlator.incidents, incident("i1", at(0), at(5)))
+    rows.logs(line(at(1), trace_id=SAMPLE), templates={1: "order placed"})
+    detail = viewer.get("/incidents/i1").json()
+    assert (detail["sample_logs"], detail["timeline"], detail["anomalies"]) == ([], [], [])
+    assert [item["lines"] for item in detail["templates"]] == [1]
+
+
+def test_an_unknown_incident_is_not_found(viewer: TestClient, rows: Rows) -> None:
+    answer = viewer.get("/incidents/nope")
+    assert (answer.status_code, answer.json()) == (404, {"detail": "no such incident"})

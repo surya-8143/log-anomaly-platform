@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from pydantic import SecretStr
 from sqlalchemy import Engine, create_engine
 
-from api_testing import ADMIN, ADMIN_PASSWORD, JWT_SECRET, ROLE, as_role
+from api_testing import ADMIN, ADMIN_PASSWORD, JWT_SECRET, ROLE, Rows, as_role
 from chaos_controller.cli import migrate as migrate_chaos
 from correlator.cli import migrate as migrate_correlator
 from detector.cli import migrate as migrate_detector
@@ -82,3 +82,24 @@ def client(settings: Settings, engine: Engine) -> Iterator[TestClient]:
     app.include_router(probe)
     with TestClient(app, base_url="https://testserver") as client:
         yield client
+
+
+@pytest.fixture
+def viewer(client: TestClient) -> TestClient:
+    """The client, signed in as the demo viewer: its requests carry the access token."""
+    answer = client.post("/auth/demo")
+    assert answer.status_code == 200, answer.text
+    client.headers["Authorization"] = f"Bearer {answer.json()['access_token']}"
+    return client
+
+
+@pytest.fixture
+def rows(platform_db: Database) -> Iterator[Rows]:
+    """Writes other services' rows; every one of them is deleted after the test."""
+    writer = Rows(platform_db.url)
+    yield writer
+    writer.close()
+    platform_db.reset()
+    platform_db.execute(
+        "TRUNCATE detector.window_scores, detector.anomalies, incidents.incidents CASCADE"
+    )
