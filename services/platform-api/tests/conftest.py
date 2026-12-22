@@ -1,11 +1,13 @@
 """Fixtures for platform-api's tests: platform-db's Postgres with every other service's
 tables, and the API's role and schema made by `platform-api migrate`."""
 
-from collections.abc import Iterator
+import uuid
+from collections.abc import AsyncIterator, Iterator
 from typing import Annotated
 
+import httpx
 import pytest
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, FastAPI
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
 from sqlalchemy import Engine, create_engine
@@ -13,6 +15,7 @@ from sqlalchemy import Engine, create_engine
 from api_testing import (
     ADMIN,
     ADMIN_PASSWORD,
+    BASE_URL,
     FAULT_TOKEN,
     JWT_SECRET,
     ROLE,
@@ -23,6 +26,7 @@ from api_testing import (
     Logged,
     Rows,
     Ticks,
+    Topics,
     as_role,
 )
 from chaos_controller.cli import migrate as migrate_chaos
@@ -125,13 +129,23 @@ def ticks() -> Ticks:
 
 
 @pytest.fixture
+def topics(kafka: Kafka) -> Topics:
+    """Topics of their own on the session's Redpanda, as create-topics.sh makes them."""
+    name = uuid.uuid4().hex[:8]
+    found = Topics(f"logs.parsed.{name}", f"anomalies.{name}", f"events.live.{name}")
+    kafka.create_topics(found.logs)  # three partitions
+    kafka.create_topics(found.anomalies, found.incidents, partitions=1)
+    return found
+
+
+@pytest.fixture
 def clock() -> Clock:
     """The `client` fixture's app's clock: the wall clock, until a test moves it."""
     return Clock()
 
 
 @pytest.fixture
-def client(
+def app(
     settings: Settings,
     engine: Engine,
     mlflow: FakeMlflow,
@@ -139,13 +153,10 @@ def client(
     feed: FakeFeed,
     clock: Clock,
     ticks: Ticks,
-) -> Iterator[TestClient]:
+) -> Iterator[FastAPI]:
     """The app, with the admin account and a route only admins may call (/probe/admin),
     asking `mlflow` for the models and `controller` for faults, reading `feed` for
-    /ws/live, on `clock`.
-
-    HTTPS, so that the client keeps and sends the Secure refresh cookie, as a browser does.
-    """
+    /ws/live, on `clock`. Tests call it through `client` or `asgi`, never both."""
     seed_admin(engine, ADMIN, ADMIN_PASSWORD)
     registry = Registry("http://mlflow.test", transport=mlflow.transport())
     faults_by = Controller(
@@ -167,10 +178,37 @@ def client(
         return {"user": user.username}
 
     app.include_router(probe)
-    with TestClient(app, base_url="https://testserver") as client:
-        yield client
+    yield app
     registry.close()
     faults_by.close()
+
+
+@pytest.fixture
+def client(app: FastAPI) -> Iterator[TestClient]:
+    """The app through Starlette's test client, which runs it in a thread of its own; one
+    request at a time. HTTPS, so that the client keeps and sends the Secure refresh
+    cookie, as a browser does."""
+    with TestClient(app, base_url=BASE_URL) as client:
+        yield client
+
+
+@pytest.fixture
+def anyio_backend() -> str:
+    """anyio's pytest plugin runs `@pytest.mark.anyio` tests on asyncio, as uvicorn does."""
+    return "asyncio"
+
+
+@pytest.fixture
+async def asgi(app: FastAPI) -> AsyncIterator[httpx.AsyncClient]:
+    """The app through httpx's AsyncClient, on the test's own event loop (ADR 0061), so a
+    test can send requests at once, as browsers do; its start-up and shut-down run
+    around the test. HTTPS, as `client`. No WebSocket: `client` has them."""
+    transport = httpx.ASGITransport(app=app)
+    async with (
+        app.router.lifespan_context(app),
+        httpx.AsyncClient(transport=transport, base_url=BASE_URL) as client,
+    ):
+        yield client
 
 
 @pytest.fixture

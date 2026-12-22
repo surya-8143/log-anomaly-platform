@@ -11,6 +11,7 @@ import json
 import secrets
 import time
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, ClassVar
@@ -18,13 +19,16 @@ from uuid import uuid4
 
 import anyio
 import httpx
+from confluent_kafka import Producer
 from sqlalchemy import Table, create_engine, make_url
 from starlette.testclient import WebSocketTestSession
 
+from ingestor_testing import Kafka
 from log_ingestor.events import LogEvent
 from log_ingestor.store import Store as IngestorStore
 from platform_api.config import SERVICE
 from platform_api.feed import Channel, Headers, Item, read
+from py_common import progress
 from py_common.logs import configure_logging
 
 ROLE = "platform_api"
@@ -33,6 +37,8 @@ PASSWORD = "platform-api-test"
 JWT_SECRET = secrets.token_urlsafe(48)  # a new one each test run
 ADMIN = "admin"
 ADMIN_PASSWORD = "the admin test password"
+# HTTPS, so that test clients keep and send the Secure refresh cookie, as a browser does.
+BASE_URL = "https://testserver"
 
 
 def as_role(url: str, password: str = PASSWORD) -> str:
@@ -423,6 +429,31 @@ class FakeFeed:
         item = read(channel, value, headers)
         if item is not None:
             self._deliver(item)
+
+
+def example_bytes(topic: str, name: str) -> bytes:
+    """A contract example (contracts/examples/<topic>/valid/<name>.json), as Kafka holds it."""
+    return json.dumps(example(topic, name)).encode()
+
+
+@dataclass(frozen=True)
+class Topics:
+    """The live feed's topics, of their own for one test (the `topics` fixture)."""
+
+    logs: str
+    anomalies: str
+    incidents: str
+
+    def of(self) -> dict[Channel, str]:
+        return {"logs": self.logs, "anomalies": self.anomalies, "incidents": self.incidents}
+
+
+def produce(
+    kafka: Kafka, topic: str, value: bytes, headers: list[tuple[str, progress.Value]] | None = None
+) -> None:
+    producer = Producer({"bootstrap.servers": kafka.brokers})
+    producer.produce(topic, value=value, headers=headers)
+    assert producer.flush(30) == 0
 
 
 def received(socket: WebSocketTestSession, timeout_s: float = 5.0) -> dict[str, Any]:

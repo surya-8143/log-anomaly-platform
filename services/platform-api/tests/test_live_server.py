@@ -25,7 +25,8 @@ from wsproto.events import (
     TextMessage,
 )
 
-from api_testing import FakeFeed, log_line
+from api_testing import FakeFeed, Topics, example_bytes, log_line, produce
+from ingestor_testing import Kafka, wait_until
 from platform_api.app import create_app
 from platform_api.cli import build_server
 from platform_api.config import Settings
@@ -80,9 +81,9 @@ class Client:
         return self._pending.pop(0)
 
 
-@pytest.fixture
-def served(settings: Settings, engine: Engine, feed: FakeFeed) -> Iterator[int]:
-    """The app on a free port, as serve runs it, with the fake feed; yields the port."""
+def serving(settings: Settings, engine: Engine, feed: FakeFeed | None) -> Iterator[int]:
+    """The app on a free port, as serve runs it; yields the port. With `feed` None, the
+    app's own Kafka reader, as in Compose."""
     settings = settings.model_copy(update={"port": a_free_port()})
     server = build_server(settings, create_app(settings, engine, feed=feed))
     thread = threading.Thread(target=server.run, daemon=True)
@@ -94,6 +95,28 @@ def served(settings: Settings, engine: Engine, feed: FakeFeed) -> Iterator[int]:
     yield settings.port
     server.should_exit = True
     thread.join(timeout=10)
+
+
+@pytest.fixture
+def served(settings: Settings, engine: Engine, feed: FakeFeed) -> Iterator[int]:
+    """With the fake feed."""
+    yield from serving(settings, engine, feed)
+
+
+@pytest.fixture
+def served_from_kafka(
+    settings: Settings, engine: Engine, kafka: Kafka, topics: Topics
+) -> Iterator[int]:
+    """With its own Kafka reader, on topics of their own of the session's Redpanda."""
+    settings = settings.model_copy(
+        update={
+            "kafka_brokers": kafka.brokers,
+            "live_logs_topic": topics.logs,
+            "live_anomalies_topic": topics.anomalies,
+            "live_events_topic": topics.incidents,
+        }
+    )
+    yield from serving(settings, engine, None)
 
 
 def test_a_dashboard_signs_in_and_gets_frames_over_a_real_socket(
@@ -123,3 +146,31 @@ def test_a_message_too_big_closes_the_socket(served: int) -> None:
         assert client.closed() == 1009  # message too big
     finally:
         client.close()
+
+
+def test_what_redpanda_carries_reaches_a_dashboard(
+    served_from_kafka: int, kafka: Kafka, topics: Topics
+) -> None:
+    """The whole live path (task 6.6's done-when): produced to Redpanda, read by the API's
+    Kafka reader, framed, and sent over a real socket."""
+    with httpx.Client(base_url=f"http://127.0.0.1:{served_from_kafka}", trust_env=False) as http:
+        token = http.post("/auth/demo").json()["access_token"]
+        wait_until(lambda: http.get("/readyz").json()["live_feed"] == "reading", timeout_s=30)
+    client = Client(served_from_kafka)
+    try:
+        client.send(json.dumps({"type": "auth", "token": token}))
+        assert client.frame()["type"] == "ready"
+        channels: dict[str, dict[str, Any]] = {"logs": {}, "anomalies": {}, "incidents": {}}
+        client.send(json.dumps({"type": "subscribe", "channels": channels}))
+        assert client.frame()["type"] == "subscribed"
+
+        produce(kafka, topics.logs, log_line(message="through redpanda"))
+        produce(kafka, topics.anomalies, example_bytes("anomalies", "window-database-errors"))
+        produce(kafka, topics.incidents, example_bytes("events.live", "resolved"))
+        frames = [client.frame() for _ in range(3)]  # in any order: three topics
+    finally:
+        client.close()
+
+    assert sorted(frame["type"] for frame in frames) == ["anomaly", "incident", "log"]
+    [line] = [frame for frame in frames if frame["type"] == "log"]
+    assert line["data"]["message"] == "through redpanda"
