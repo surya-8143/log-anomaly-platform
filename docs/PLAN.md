@@ -330,9 +330,10 @@ log-anomaly-platform/
 
 ### Phase 7: Dashboard (React)
 
-- [ ] 7.1 Scaffold: Vite + React + TS + Tailwind + shadcn/ui, TanStack Query, React Router, and a typed client generated from `openapi.json`.
+- [x] 7.1 Scaffold: Vite + React + TS + Tailwind + shadcn/ui, TanStack Query, React Router, and a typed client generated from `openapi.json`.
   - On 2026-12-23 the user chose: the typed client from openapi-typescript (types written from `contracts/openapi.json`) and openapi-fetch (calls checked against them); the API under `/api`, so the dashboard and the API share one website.
   - (a) The API under `/api` ([ADR 0062](adr/0062-api-under-api-prefix.md)): every route but `/healthz` and `/readyz`, the documentation pages too (`/api/docs`); the refresh cookie's path is `/api/auth`. Vite's dev server and nginx forward `/api` and nothing else, so the dashboard needs no CORS and its pages may have any other path.
+  - (b) The scaffold ([ADR 0063](adr/0063-dashboard-scaffold.md)): `dashboard/` (Vite 8, React 19, Tailwind v4, shadcn/ui, TanStack Query, React Router 8); `src/api/schema.d.ts` written by openapi-typescript from `contracts/openapi.json` (`task api:openapi` writes both, `task lint` checks both) and openapi-fetch calls checked against it; the access token in the page's memory, one refresh with the cookie on a 401 shared by the requests refused together, signed out only when the refresh is refused; the dev server forwards `/api`, the WebSocket too, to the API (`task dashboard:dev`). A first Overview reads `/api/health`; the other pages wait for 7.2.
 - [ ] 7.2 Pages:
   - **Overview:** service health, log volume, anomaly score over time with the threshold line, open incidents.
   - **Live Logs:** virtualized stream with pause and filters; click a trace to see its logs across all services.

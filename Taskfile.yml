@@ -83,10 +83,11 @@ tasks:
         cmd: cd "{{.ITEM | toSlash}}" && golangci-lint run ./...
 
   lint:contracts:
-    desc: "Contracts: the code generated from contracts/*.schema.json, and contracts/openapi.json from platform-api's code, are up to date (ADR 0027, 0060)"
+    desc: "Contracts: the code generated from contracts/*.schema.json, contracts/openapi.json from platform-api's code, and the dashboard's API types from it, are up to date (ADR 0027, 0060, 0063)"
     cmds:
       - uv run python contracts/generate.py --check
       - uv run platform-api openapi --check
+      - npm run api:check --workspace dashboard
 
   contracts:generate:
     desc: "Write the Pydantic models (py_common.contracts) and TypeScript types (contracts/ts) from contracts/*.schema.json"
@@ -346,9 +347,10 @@ tasks:
         --cov-report=term-missing:skip-covered --cov-report=html:services/platform-api/coverage
 
   api:openapi:
-    desc: "Write platform-api's OpenAPI document, contracts/openapi.json, from its code (ADR 0060; task lint checks it is up to date)"
+    desc: "Write platform-api's OpenAPI document, contracts/openapi.json, from its code, then the dashboard's API types from it (ADR 0060, 0063; task lint checks both are up to date)"
     cmds:
       - uv run platform-api openapi
+      - task: dashboard:types
 
   api:users:
     desc: "The dashboard's accounts (api.users in platform-db): role, and whether each has a password (never the hash)"
@@ -358,6 +360,25 @@ tasks:
         SELECT username, role, password_hash IS NOT NULL AS has_password,
         to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI') AS created_utc
         FROM api.users ORDER BY user_id"
+
+  # ---------------------------------------------------------------- Dashboard (Phase 7)
+  dashboard:dev:
+    desc: "The dashboard on http://localhost:5173, drawn again at every save; it forwards /api, the WebSocket too, to platform-api on 127.0.0.1:8150 (ADR 0062, 0063; run `task api:serve` beside it)"
+    dir: dashboard
+    cmds:
+      - npm run dev
+
+  dashboard:build:
+    desc: "Type-check the dashboard and build it into dashboard/dist/ (ADR 0063)"
+    dir: dashboard
+    cmds:
+      - npm run build
+
+  dashboard:types:
+    desc: "Write the dashboard's API types, dashboard/src/api/schema.d.ts, from contracts/openapi.json with openapi-typescript (ADR 0063; task api:openapi does it too)"
+    dir: dashboard
+    cmds:
+      - npm run api:types
 
   # ---------------------------------------------------------------- ML (logad)
   ml:download:
