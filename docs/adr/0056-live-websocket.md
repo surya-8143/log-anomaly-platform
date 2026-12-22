@@ -73,6 +73,11 @@ Close codes: 4401 for not signed in, an expired token or another user's; 1013 fo
 - `test_live.py` checks the route with a fake feed: the filters, the frames, the sign-in, the token's expiry and renewal, the queue's `missed` notices and the limit on dashboards.
 - `test_live_server.py` checks the real server over a socket: sign-in, a frame, and the 1009 close.
 - Thirteen planted bugs were all caught. The first try missed one: progress markers from the ingestor sent to dashboards as lines. Only a warning showed it, so the test now checks that the feed says nothing.
+- **Found by repeating the tests:** a test failed about once in eight runs, when Starlette's test client cancelled a dashboard's handler.
+  - The handler's send and receive tasks were awaited with `asyncio.gather`. A gather cancelled while it waits raises a `CancelledError` of its own making. The server's cancel scope (anyio) does not take that one for its own, so the cancellation escaped it.
+  - A cancellation while the handler waited also left both tasks running.
+  - Now `_serve` waits with `asyncio.wait`, cancels both tasks however it ends, and reads how each ended.
+  - Unit tests cover a cancellation 0 to 4 turns of the event loop after the dashboard leaves. With `gather`, those at 2 and 3 failed every time.
 
 ## Alternatives considered
 

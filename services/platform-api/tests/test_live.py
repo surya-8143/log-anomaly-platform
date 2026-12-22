@@ -6,13 +6,17 @@ and where."""
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 from typing import Any
 
+import anyio
 import pytest
+from fastapi import WebSocketDisconnect
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine
 from starlette.testclient import WebSocketTestSession
@@ -32,7 +36,7 @@ from api_testing import (
 from platform_api.app import create_app
 from platform_api.config import Settings
 from platform_api.feed import Item
-from platform_api.live import Channels, Missed, Subscriber, _Closing, _send
+from platform_api.live import Channels, Missed, Subscriber, _Closing, _send, _serve
 from platform_api.tokens import Tokens
 from platform_api.users import User
 from py_common import progress
@@ -360,3 +364,77 @@ def test_missed_frames_are_counted_again_after_each_notice() -> None:
         return first
 
     assert asyncio.run(scenario()) == ["a", Missed(2), "d", Missed(1), "f"]
+
+
+# ---------------------------------------------------------------- sending and receiving
+
+NEEDS: Any = SimpleNamespace(now=lambda: datetime.now(UTC))  # all _serve asks of Services
+
+
+class Quiet(Socket):
+    async def receive_text(self) -> str:
+        await asyncio.Event().wait()  # never answers
+        raise AssertionError
+
+
+class Gone(Socket):
+    async def receive_text(self) -> str:
+        raise WebSocketDisconnect(1000)
+
+
+def test_cancelled_it_leaves_no_task_running() -> None:
+    async def scenario() -> set[asyncio.Task[Any]]:
+        serving = asyncio.create_task(_serve(Quiet(), subscriber(size=1), NEEDS))  # type: ignore[arg-type]
+        await asyncio.sleep(0.05)
+        serving.cancel()  # as a server stopping does
+        with pytest.raises(asyncio.CancelledError):
+            await serving
+        return asyncio.all_tasks() - {asyncio.current_task()}
+
+    assert asyncio.run(scenario()) == set()
+
+
+def test_when_both_end_at_once_the_close_is_raised() -> None:
+    async def scenario() -> None:
+        expired = subscriber(size=1, expires_in=-MINUTE)
+        with pytest.raises(_Closing, match="access token expired"):
+            await _serve(Gone(), expired, NEEDS)  # type: ignore[arg-type]
+
+    for _ in range(20):  # the two tasks end in the same round, in no fixed order
+        asyncio.run(scenario())
+
+
+class Leaving(Socket):
+    """A dashboard leaving as the server cancels its handler (anyio's cancel scope), the
+    cancel coming `steps` turns of the event loop later, as Starlette's test client's
+    does (it cancels from another task of its portal)."""
+
+    def __init__(self, scope: anyio.CancelScope, steps: int) -> None:
+        super().__init__()
+        self.scope, self.steps = scope, steps
+
+    async def receive_text(self) -> str:
+        loop = asyncio.get_running_loop()
+
+        def later(steps: int) -> None:
+            if steps:
+                loop.call_soon(later, steps - 1)
+            else:
+                self.scope.cancel()
+
+        later(self.steps)
+        raise WebSocketDisconnect(1000)
+
+
+@pytest.mark.parametrize("steps", range(5))
+def test_a_cancellation_by_the_server_stays_the_servers(steps: int) -> None:
+    """Waiting for the tasks with gather, a cancel 2 or 3 steps later escaped the scope
+    every time (a dashboard's session in Starlette's test client then failed)."""
+
+    async def rounds() -> None:
+        for _ in range(50):
+            with contextlib.suppress(WebSocketDisconnect):  # it ended before the cancel
+                with anyio.CancelScope() as scope:
+                    await _serve(Leaving(scope, steps), subscriber(size=1), NEEDS)  # type: ignore[arg-type]
+
+    anyio.run(rounds)  # a cancellation escaping the scope fails it

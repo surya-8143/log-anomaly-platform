@@ -276,15 +276,44 @@ async def _ready(websocket: WebSocket, subscriber: Subscriber) -> None:
 
 
 async def _serve(websocket: WebSocket, subscriber: Subscriber, needs: Services) -> None:
-    """Sends and receives until the dashboard leaves or the socket must close."""
-    sending = asyncio.create_task(_send(websocket, subscriber, needs.now))
-    receiving = asyncio.create_task(_receive(websocket, subscriber, needs))
-    done, pending = await asyncio.wait({sending, receiving}, return_when=asyncio.FIRST_COMPLETED)
-    for task in pending:
-        task.cancel()
-    await asyncio.gather(*pending, return_exceptions=True)
-    for task in done:
-        task.result()  # raises _Closing, WebSocketDisconnect or a bug
+    """Sends and receives until the dashboard leaves or the socket must close.
+
+    Neither task outlives it, even when it is cancelled (the server stopping, or a test
+    client leaving), and how each ended is always read. If both ended at once, a
+    _Closing is raised first, as it says how to close; then a bug; then the dashboard
+    leaving.
+
+    It waits with asyncio.wait, never gather: a gather cancelled while it waits raises a
+    CancelledError of its own making, which the server's cancel scope (anyio) does not
+    take for its own, so the cancellation would escape it."""
+    tasks = [
+        asyncio.create_task(_send(websocket, subscriber, needs.now)),
+        asyncio.create_task(_receive(websocket, subscriber, needs)),
+    ]
+    for task in tasks:
+        task.add_done_callback(_mark_read)
+    try:
+        await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+    finally:
+        for task in tasks:
+            task.cancel()
+        await asyncio.wait(tasks)  # the cancelled one ends at its next step
+    ended = [task.exception() for task in tasks if not task.cancelled()]
+    problems = sorted((end for end in ended if isinstance(end, Exception)), key=_first)
+    if problems:
+        raise problems[0]
+
+
+def _mark_read(task: asyncio.Task[None]) -> None:
+    """Marks how the task ended as read, even if nothing waits for it any more."""
+    if not task.cancelled():
+        task.exception()
+
+
+def _first(problem: Exception) -> int:
+    if isinstance(problem, _Closing):
+        return 0
+    return 2 if isinstance(problem, WebSocketDisconnect) else 1
 
 
 async def _send(websocket: WebSocket, subscriber: Subscriber, now: Callable[[], datetime]) -> None:
