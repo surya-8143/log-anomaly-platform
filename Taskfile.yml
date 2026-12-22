@@ -328,6 +328,15 @@ tasks:
         DATABASE_URL="postgresql+psycopg://platform_api:${PLATFORM_API_DB_PASSWORD:-platform-api-local}@127.0.0.1:5434/platform"
         && uv run platform-api migrate
 
+  api:serve:
+    desc: "Migrate, then run platform-api on http://127.0.0.1:8150, OpenAPI page /docs (ADR 0049; needs `task up PROFILES=pipeline` and JWT_SECRET in .env)"
+    cmds:
+      - >-
+        export ADMIN_DATABASE_URL="postgresql+psycopg://platform:${PLATFORM_DB_PASSWORD:-platform-local}@127.0.0.1:5434/platform"
+        DATABASE_URL="postgresql+psycopg://platform_api:${PLATFORM_API_DB_PASSWORD:-platform-api-local}@127.0.0.1:5434/platform"
+        && uv run platform-api migrate
+        && uv run platform-api serve
+
   api:users:
     desc: "The dashboard's accounts (api.users in platform-db): role, and whether each has a password (never the hash)"
     cmds:

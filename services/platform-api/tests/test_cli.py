@@ -3,13 +3,17 @@ never with a password in it."""
 
 import json
 import socket
+import threading
+import time
 from typing import Any
 
+import httpx
 import pytest
+from pydantic import SecretStr
 
-from api_testing import PASSWORD, ROLE, as_role
+from api_testing import JWT_SECRET, PASSWORD, ROLE, as_role
 from ingestor_testing import Database
-from platform_api.cli import main
+from platform_api.cli import build_server, main
 from platform_api.config import Settings
 
 ADMIN_PASSWORD = "a long admin password"
@@ -43,7 +47,7 @@ def test_migrate_says_which_revision_and_hides_the_passwords(
     line, admin = logged(capsys)
     assert (line["msg"], line["revision"], line["role"], line["service"]) == (
         "database migrated",
-        "0002",
+        "0003",
         ROLE,
         "platform-api",
     )
@@ -123,3 +127,39 @@ def test_a_command_is_required() -> None:
         main([])
 
     assert stopped.value.code == 2
+
+
+def test_serve_without_a_jwt_secret_stops_with_exit_code_2(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert main(["serve"]) == 2
+
+    [line] = logged(capsys)
+    assert (line["msg"], line["detail"]) == (
+        "invalid settings",
+        "JWT_SECRET: not set (put it in .env, ADR 0049)",
+    )
+
+
+def test_the_server_answers_on_its_port(api: Database, database: Database) -> None:
+    settings = Settings(
+        database_url=as_role(database.url),
+        admin_database_url=database.url,
+        jwt_secret=SecretStr(JWT_SECRET),
+        port=a_closed_port(),
+    )
+    server = build_server(settings)
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    try:
+        url = f"http://127.0.0.1:{settings.port}"
+        deadline = time.monotonic() + 20
+        while not server.started and time.monotonic() < deadline:
+            time.sleep(0.05)
+        with httpx.Client(base_url=url, trust_env=False, timeout=10) as client:
+            assert client.get("/healthz").json() == {"status": "ok"}
+            assert client.post("/auth/demo").json()["user"]["role"] == "viewer"
+            assert "server" not in client.get("/healthz").headers
+    finally:
+        server.should_exit = True
+        thread.join(timeout=10)

@@ -3,6 +3,10 @@
 - **users:** who may sign in to the dashboard, with what role (ADR 0048). The password is
   stored as an argon2 hash (passwords.py), never as itself. A user with no hash never
   signs in with a password: only a viewer may be one, the demo account.
+- **refresh_tokens:** every refresh token issued (ADR 0049), by its ID (the JWT's `jti`),
+  never the token itself. A sign-in is a family: each refresh replaces its token by a
+  new one in the same family (`replaced_at`), and logout or the reuse of a replaced token
+  revokes the whole family (`revoked_at`).
 
 Everything else the API shows belongs to another service, in that service's schema:
 log-ingestor's `log_events` and `log_templates`, the detector's `detector`, the
@@ -16,10 +20,13 @@ from sqlalchemy import (
     CheckConstraint,
     Column,
     DateTime,
+    ForeignKey,
     Identity,
+    Index,
     MetaData,
     String,
     Table,
+    Uuid,
     func,
 )
 
@@ -35,6 +42,7 @@ metadata = MetaData(
         "uq": "uq_%(table_name)s_%(column_0_name)s",
         "ck": "ck_%(table_name)s_%(constraint_name)s",
         "pk": "pk_%(table_name)s",
+        "fk": "fk_%(table_name)s_%(column_0_name)s",
     },
 )
 
@@ -49,4 +57,19 @@ users = Table(
     CheckConstraint(f"role IN {ROLES}", name="role"),
     CheckConstraint(f"username ~ '{USERNAME}'", name="username"),
     CheckConstraint("password_hash IS NOT NULL OR role = 'viewer'", name="password"),
+)
+
+refresh_tokens = Table(
+    "refresh_tokens",
+    metadata,
+    Column("token_id", Uuid, primary_key=True),  # the JWT's jti
+    Column("family_id", Uuid, nullable=False),  # one sign-in
+    Column("user_id", BigInteger, ForeignKey(users.c.user_id, ondelete="CASCADE"), nullable=False),
+    Column("issued_at", DateTime(timezone=True), nullable=False),
+    Column("expires_at", DateTime(timezone=True), nullable=False),
+    Column("replaced_at", DateTime(timezone=True)),  # refreshed: a newer token took over
+    Column("revoked_at", DateTime(timezone=True)),  # logout, reuse, or a new password
+    Index(None, "family_id"),
+    Index(None, "user_id"),
+    Index(None, "expires_at"),
 )

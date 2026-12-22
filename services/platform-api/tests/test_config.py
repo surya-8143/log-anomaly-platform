@@ -105,3 +105,26 @@ def test_an_error_never_shows_the_value(
     secret = "short-secr" if name == "API_ADMIN_PASSWORD" else "hush-hush"
     assert secret not in str(refused.value)
     assert secret not in repr(refused.value.errors(include_input=False))  # what cli.py logs
+
+
+def test_the_jwt_secret_is_optional_hidden_and_long(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert Settings().jwt_secret is None
+    monkeypatch.setenv("JWT_SECRET", "")  # as .env.example leaves it
+    assert Settings().jwt_secret is None
+
+    monkeypatch.setenv("JWT_SECRET", "x" * 31)
+    with pytest.raises(ValidationError, match="at least 32 characters") as refused:
+        Settings()
+    assert "x" * 31 not in str(refused.value)
+
+    monkeypatch.setenv("JWT_SECRET", "y" * 32)
+    assert "y" * 32 not in repr(Settings())
+
+
+def test_the_server_defaults_are_the_laptops() -> None:
+    settings = Settings()
+
+    assert (settings.host, settings.port) == ("127.0.0.1", 8150)
+    assert (settings.access_token_minutes, settings.refresh_token_days) == (15, 7)
+    assert settings.cookie_secure
+    assert settings.demo_enabled

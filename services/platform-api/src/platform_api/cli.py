@@ -2,20 +2,25 @@
 
 platform-api migrate    create or update the API's role and its `api` schema in platform-db,
                         then the admin account from API_ADMIN_USERNAME / API_ADMIN_PASSWORD
+platform-api serve      answer HTTP requests on HOST:PORT (needs JWT_SECRET)
 """
 
 import argparse
 import logging
+import socket
 
 import psycopg
+import uvicorn
 from alembic import command
 from alembic.config import Config as AlembicConfig
 from alembic.script import ScriptDirectory
+from fastapi import FastAPI
 from pydantic import ValidationError
 from sqlalchemy import create_engine, make_url
 from sqlalchemy import exc as sa_exc
 
 from platform_api.access import prepare
+from platform_api.app import create_app
 from platform_api.config import SERVICE, Settings
 from platform_api.users import Seeded, seed_admin
 from py_common.logs import configure_logging, get_logger
@@ -31,7 +36,8 @@ def main(argv: list[str] | None = None) -> int:
     commands.add_parser(
         "migrate", help="create or update the API's role and its schema in platform-db"
     )
-    parser.parse_args(argv)
+    commands.add_parser("serve", help="answer HTTP requests on HOST:PORT")
+    args = parser.parse_args(argv)
 
     try:
         settings = Settings()
@@ -44,6 +50,8 @@ def main(argv: list[str] | None = None) -> int:
         logger.critical("invalid settings", detail=problems)
         return 2
     configure_logging(SERVICE, settings.log_level)
+    if args.command == "serve":
+        return serve(settings)
     try:
         revision = migrate(settings.admin_database_url, settings.database_url)
         admin = seed(settings)
@@ -65,6 +73,42 @@ def main(argv: list[str] | None = None) -> int:
     else:
         logger.info(f"admin account {admin}", username=settings.api_admin_username)
     return 0
+
+
+def serve(settings: Settings) -> int:
+    if settings.jwt_secret is None:
+        logger.critical("invalid settings", detail="JWT_SECRET: not set (put it in .env, ADR 0049)")
+        return 2
+    logger.info("api starting", port=settings.port, database=settings.database_for_logs)
+    try:
+        listener = bind(settings.host, settings.port)
+    except OSError as exc:
+        logger.critical("api failed to start", err=str(exc))
+        return 1
+    build_server(settings).run(sockets=[listener])  # until SIGTERM or Ctrl+C
+    return 0
+
+
+def bind(host: str, port: int) -> socket.socket:
+    """The listening socket, opened before the server starts (as in chaos-controller)."""
+    family = socket.AF_INET6 if ":" in host else socket.AF_INET
+    return socket.create_server((host, port), family=family)
+
+
+def build_server(settings: Settings, app: FastAPI | None = None) -> uvicorn.Server:
+    """The HTTP server as `serve` runs it. Tests pass their own `app`."""
+    # uvicorn's own lines put values inside the text: warnings only.
+    logging.getLogger("uvicorn.error").setLevel(logging.WARNING)
+    return uvicorn.Server(
+        uvicorn.Config(
+            app or create_app(settings),
+            host=settings.host,
+            port=settings.port,
+            log_config=None,  # keep the logging set up by configure_logging
+            access_log=False,
+            server_header=False,
+        )
+    )
 
 
 def seed(settings: Settings) -> Seeded | None:
