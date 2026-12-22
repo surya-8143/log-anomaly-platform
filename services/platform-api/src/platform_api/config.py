@@ -98,6 +98,8 @@ class Settings(BaseSettings):
     cors_origins: Annotated[list[str], NoDecode] = []
     host: str = "127.0.0.1"  # Compose: 0.0.0.0
     port: int = Field(default=8150, ge=0, le=65_535)
+    # Prometheus metrics (ADR 0059), on a port of their own: the API's will be public.
+    metrics_port: int = Field(default=8151, ge=0, le=65_535)
     log_level: LogLevel = "info"
 
     @field_validator("api_admin_username")

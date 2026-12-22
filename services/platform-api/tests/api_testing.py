@@ -415,6 +415,9 @@ class FakeFeed:
     def stop(self) -> None:
         self.stopped = True
 
+    def reading(self) -> bool:
+        return self._deliver is not None and not self.stopped
+
     def push(self, channel: Channel, value: bytes, headers: Headers | None = None) -> None:
         assert self._deliver is not None, "the app has not started"
         item = read(channel, value, headers)

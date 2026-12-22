@@ -36,6 +36,7 @@ from starlette.datastructures import Headers
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from platform_api.errors import problem
+from platform_api.metrics import RATE_LIMITED
 from platform_api.tokens import InvalidTokenError, Tokens
 from py_common.logs import get_logger
 
@@ -62,7 +63,9 @@ class Limiter:
         window_s: float = 60.0,
         clock: Callable[[], float] = time.monotonic,
         max_keys: int = MAX_KEYS,
+        name: str = "requests",
     ) -> None:
+        self.name = name  # metrics.RATE_LIMITED's label
         self.limit = limit
         self.window_s = window_s
         self._clock = clock
@@ -122,6 +125,7 @@ class RateLimits:
             self._refusing.discard(key)
             await self.app(scope, receive, send)
             return
+        RATE_LIMITED.labels(limiter.name).inc()
         if key not in self._refusing:  # once per run of refusals, not for each
             if len(self._refusing) >= MAX_KEYS:
                 self._refusing.clear()

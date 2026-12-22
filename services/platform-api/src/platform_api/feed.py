@@ -33,6 +33,7 @@ from confluent_kafka import Consumer, KafkaError, KafkaException, TopicPartition
 from pydantic import BaseModel, ValidationError
 
 from platform_api.config import SERVICE
+from platform_api.metrics import LIVE_MESSAGES
 from py_common import progress
 from py_common.contracts import Anomaly, DetectorProgress, IncidentEvent, ParsedLogEvent
 from py_common.logs import get_logger
@@ -66,46 +67,54 @@ def frame(kind: str, data: BaseModel) -> str:
 
 def read(channel: Channel, value: bytes | None, headers: Headers | None) -> Item | None:
     """The frame for one message of the channel's topic; None for one not for people,
-    one of a kind not known here, or one that breaks its contract."""
-    pairs = list(headers or [])
-    marker = progress.is_progress(pairs)
-    if not marker and any(key == progress.KIND for key, _ in pairs):
-        return None  # a later kind of message (ADR 0055): not known here yet
+    one of a kind not known here, or one that breaks its contract. Each is counted
+    (metrics.LIVE_MESSAGES)."""
     try:
-        if channel == "logs":
-            if marker:
-                return None
-            line = ParsedLogEvent.model_validate_json(value or b"", strict=True)
-            return Item(
-                "logs",
-                frame("log", line),
-                services=(line.service,),
-                severity=line.severity,
-                trace_id=line.trace_id,
-            )
-        if channel == "anomalies":
-            if marker:
-                judged = DetectorProgress.model_validate_json(value or b"", strict=True)
-                return Item("anomalies", frame("judged", judged))
-            anomaly = Anomaly.model_validate_json(value or b"", strict=True)
-            return Item(
-                "anomalies",
-                frame("anomaly", anomaly),
-                services=tuple(anomaly.services),
-                trace_id=anomaly.trace_id,
-                kind=anomaly.kind,
-            )
-        if marker:
-            return None
-        event = IncidentEvent.model_validate_json(value or b"", strict=True)
-        return Item("incidents", frame("incident", event), services=tuple(event.incident.services))
+        item = _framed(channel, value, headers)
     except ValidationError as exc:
+        LIVE_MESSAGES.labels(channel, "broken").inc()
         logger.warning(
             "live message skipped: breaks its contract",
             channel=channel,
             err=exc.errors(include_url=False, include_input=False)[0]["msg"],
         )
         return None
+    LIVE_MESSAGES.labels(channel, "skipped" if item is None else "framed").inc()
+    return item
+
+
+def _framed(channel: Channel, value: bytes | None, headers: Headers | None) -> Item | None:
+    pairs = list(headers or [])
+    marker = progress.is_progress(pairs)
+    if not marker and any(key == progress.KIND for key, _ in pairs):
+        return None  # a later kind of message (ADR 0055): not known here yet
+    if channel == "logs":
+        if marker:
+            return None
+        line = ParsedLogEvent.model_validate_json(value or b"", strict=True)
+        return Item(
+            "logs",
+            frame("log", line),
+            services=(line.service,),
+            severity=line.severity,
+            trace_id=line.trace_id,
+        )
+    if channel == "anomalies":
+        if marker:
+            judged = DetectorProgress.model_validate_json(value or b"", strict=True)
+            return Item("anomalies", frame("judged", judged))
+        anomaly = Anomaly.model_validate_json(value or b"", strict=True)
+        return Item(
+            "anomalies",
+            frame("anomaly", anomaly),
+            services=tuple(anomaly.services),
+            trace_id=anomaly.trace_id,
+            kind=anomaly.kind,
+        )
+    if marker:
+        return None
+    event = IncidentEvent.model_validate_json(value or b"", strict=True)
+    return Item("incidents", frame("incident", event), services=tuple(event.incident.services))
 
 
 class Feed(Protocol):
@@ -113,6 +122,9 @@ class Feed(Protocol):
 
     def start(self, deliver: Callable[[Item], None]) -> None: ...
     def stop(self) -> None: ...
+    def reading(self) -> bool:
+        """Whether it reads its topics now (/readyz shows it)."""
+        ...
 
 
 class KafkaFeed:
@@ -132,6 +144,9 @@ class KafkaFeed:
             target=self._run, args=(deliver,), name="live-feed", daemon=True
         )
         self._thread.start()
+
+    def reading(self) -> bool:
+        return self.ready.is_set() and not self._stop.is_set()
 
     def stop(self) -> None:
         self._stop.set()

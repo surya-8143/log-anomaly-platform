@@ -13,6 +13,7 @@ dependencies = [
     "pwdlib[argon2]>=0.4.2", # password hashing: argon2id (ADR 0048)
     "pyjwt>=2.15.1", # access and refresh tokens (ADR 0049)
     "py-common",
+    "prometheus-client>=0.26.0", # /metrics on METRICS_PORT (ADR 0059)
     "pydantic-settings>=2.16.4",
     "sqlalchemy>=2.1.10",
     "uvicorn>=0.56.0",

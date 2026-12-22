@@ -8,6 +8,8 @@ platform-api serve      answer HTTP requests on HOST:PORT (needs JWT_SECRET)
 import argparse
 import logging
 import socket
+import threading
+from wsgiref.simple_server import WSGIServer
 
 import psycopg
 import uvicorn
@@ -15,6 +17,7 @@ from alembic import command
 from alembic.config import Config as AlembicConfig
 from alembic.script import ScriptDirectory
 from fastapi import FastAPI
+from prometheus_client import start_http_server
 from pydantic import ValidationError
 from sqlalchemy import create_engine, make_url
 from sqlalchemy import exc as sa_exc
@@ -92,14 +95,29 @@ def serve(settings: Settings) -> int:
     if refused is not None:
         logger.critical("invalid settings", detail=refused)
         return 2
-    logger.info("api starting", port=settings.port, database=settings.database_for_logs)
+    logger.info(
+        "api starting",
+        port=settings.port,
+        metrics_port=settings.metrics_port,
+        database=settings.database_for_logs,
+    )
     try:
         listener = bind(settings.host, settings.port)
+        metrics, _ = start_metrics(settings)
     except OSError as exc:
         logger.critical("api failed to start", err=str(exc))
         return 1
-    build_server(settings).run(sockets=[listener])  # until SIGTERM or Ctrl+C
+    try:
+        build_server(settings).run(sockets=[listener])  # until SIGTERM or Ctrl+C
+    finally:
+        metrics.shutdown()  # stops serving ...
+        metrics.server_close()  # ... and closes its socket
     return 0
+
+
+def start_metrics(settings: Settings) -> tuple[WSGIServer, threading.Thread]:
+    """Prometheus's /metrics on METRICS_PORT, in a thread of its own (ADR 0059)."""
+    return start_http_server(settings.metrics_port, addr=settings.host)
 
 
 def bind(host: str, port: int) -> socket.socket:
