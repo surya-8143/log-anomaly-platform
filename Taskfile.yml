@@ -285,6 +285,15 @@ tasks:
         unseen->0->>'key' AS most_common_unseen, published_at IS NOT NULL AS sent
         FROM detector.anomalies ORDER BY detected_at DESC, anomaly_id LIMIT 20"
 
+  detector:model-events:
+    desc: "What the detector ran, newest first: each load, swap, refused version and fallback to the cache (detector.model_events, ADR 0046)"
+    cmds:
+      - >-
+        docker compose exec platform-db psql -U platform -d platform -c "
+        SELECT to_char(at AT TIME ZONE 'UTC', 'MM-DD HH24:MI:SS') AS at_utc, model, kind,
+        version, previous, left(sha256, 12) AS sha256, left(detail, 80) AS detail
+        FROM detector.model_events ORDER BY event_id DESC LIMIT 20"
+
   correlator:run:
     desc: "Migrate platform-db, then run the incident correlator on this machine, metrics on http://127.0.0.1:8140/metrics (needs `task up PROFILES=pipeline`; stop its container first: `docker compose stop correlator`)"
     env:

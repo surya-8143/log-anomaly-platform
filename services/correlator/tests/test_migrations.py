@@ -38,10 +38,10 @@ def test_the_migrations_match_the_tables(database: Database) -> None:
 
 
 def test_the_schema_lives_beside_the_other_services_tables(database: Database) -> None:
-    assert migrate_detector(database.url) == "0002"
+    assert migrate_detector(database.url) == "0003"
 
     assert database.scalar("SELECT version_num FROM incidents.alembic_version") == "0002"
-    assert database.scalar("SELECT version_num FROM detector.alembic_version") == "0002"
+    assert database.scalar("SELECT version_num FROM detector.alembic_version") == "0003"
     assert database.scalar("SELECT version_num FROM public.alembic_version") == "0001"
     for table in (*TABLES, "detector.anomalies"):
         assert database.scalar(f"SELECT to_regclass('{table}')::text") == table

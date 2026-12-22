@@ -68,7 +68,7 @@ def test_migrate_says_which_revision_and_hides_the_password(
     assert main(["migrate"]) == 0
 
     [line] = logged(capsys)
-    assert (line["msg"], line["revision"], line["service"]) == ("database migrated", "0002",
+    assert (line["msg"], line["revision"], line["service"]) == ("database migrated", "0003",
                                                                 "detector")  # fmt: skip
     assert "platform-test" not in json.dumps(line)
     assert "***" in line["database"]

@@ -23,6 +23,7 @@ from detector.champion import Champions
 from detector.config import Settings
 from detector.detect import Detector, WindowLengthChangedError, WindowScore
 from detector.lines import Line, from_event
+from detector.model_events import ModelEvent
 from detector.models import Models
 from detector.runner import Every, PublishError, loop, publish, reload
 from detector.store import CHUNK
@@ -507,14 +508,34 @@ def test_a_chore_runs_at_once_then_when_it_is_due_again() -> None:
 
 
 class Moved:
-    """Stands in for Champions: check() gives `models` once (the alias moved), then None."""
+    """Stands in for Champions: check() gives `models` once (the alias moved), then None;
+    take_events() gives `events` once."""
 
-    def __init__(self, models: Models | None) -> None:
+    def __init__(self, models: Models | None, events: Sequence[ModelEvent] = ()) -> None:
         self.models = models
+        self.events = list(events)
 
     def check(self, running: Models) -> Models | None:
         new, self.models = self.models, None
         return new
+
+    def take_events(self) -> list[ModelEvent]:
+        events, self.events = self.events, []
+        return events
+
+
+class Told:
+    """Stands in for the store's model_events."""
+
+    def __init__(self) -> None:
+        self.saved: list[ModelEvent] = []
+
+    def save_model_events(self, events: Sequence[ModelEvent]) -> None:
+        self.saved.extend(events)
+
+
+SWAPPED = ModelEvent(T0, "shop_windows", "swapped", 7, "a" * 64, previous=1)
+REFUSED = ModelEvent(T0, "shop_traces", "refused", 3, "b" * 64, detail="VersionError: x")
 
 
 def sample(name: str, **labels: str) -> float:
@@ -531,9 +552,11 @@ def test_reload_swaps_in_the_new_version_and_says_so() -> None:
         m: sample("detector_model_reloads_total", model=m) for m in ("shop_windows", "shop_traces")
     }
 
-    reload(cast(Champions, Moved(new)), detector)
+    told = Told()
+    reload(cast(Champions, Moved(new, [SWAPPED])), detector, told)
 
     assert detector.models is new
+    assert told.saved == [SWAPPED]
     assert sample("detector_model_version", model="shop_windows") == 7
     assert sample("detector_model_version", model="shop_traces") == trace_version
     assert sample("detector_window_threshold", service=ORDERS) == 5.0
@@ -547,9 +570,22 @@ def test_reload_without_a_new_version_changes_nothing() -> None:
     detector = Detector(models())
     running = detector.models
 
-    reload(cast(Champions, Moved(None)), detector)
+    told = Told()
+    reload(cast(Champions, Moved(None)), detector, told)
 
     assert detector.models is running
+    assert told.saved == []
+
+
+def test_a_version_refused_without_a_swap_is_still_stored() -> None:
+    detector = Detector(models())
+    running = detector.models
+    told = Told()
+
+    reload(cast(Champions, Moved(None, [REFUSED])), detector, told)
+
+    assert detector.models is running
+    assert told.saved == [REFUSED]
 
 
 def test_a_window_model_of_another_length_stops_the_detector() -> None:
@@ -560,7 +596,10 @@ def test_a_window_model_of_another_length_stops_the_detector() -> None:
         running, windows=window_model({s: [] for s in SERVICES}, window_s=120)
     )
 
+    told = Told()
+
     with pytest.raises(WindowLengthChangedError):
-        reload(cast(Champions, Moved(new)), detector)
+        reload(cast(Champions, Moved(new, [SWAPPED])), detector, told)
 
     assert detector.models is running
+    assert told.saved == []  # it never ran; the restart stores what it loads

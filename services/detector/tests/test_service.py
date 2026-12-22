@@ -32,7 +32,7 @@ from detector import metrics
 from detector.config import Settings
 from detector.detect import Detector, Finding, WindowScore
 from detector.lines import Line
-from detector.models import Models
+from detector.models import TRACE_MANIFEST, WINDOW_MANIFEST, Models, sha256
 from detector.runner import TopicError, serve
 from detector.store import Store
 from detector.verdicts import anomaly_of
@@ -167,6 +167,11 @@ class Surroundings:
         sql = "SELECT count(*) FROM detector.anomalies WHERE published_at IS NULL"
         return int(self.database.scalar(sql))
 
+    def model_events(self) -> list[tuple[str, str, int | None, int | None, str | None]]:
+        """(model, kind, version, previous, sha256) of each model event, in order."""
+        rows = self.database.rows("SELECT * FROM detector.model_events ORDER BY event_id")
+        return [(r["model"], r["kind"], r["version"], r["previous"], r["sha256"]) for r in rows]
+
 
 @pytest.fixture
 def surroundings(kafka: Kafka, database: Database, trained: Trained) -> Surroundings:
@@ -226,6 +231,12 @@ def test_it_finds_what_the_core_finds_in_the_same_lines(surroundings: Surroundin
         )
     assert all(row["published_at"] is not None for row in stored.values())
     assert surroundings.markers()  # a backlog read in a few batches: a marker or two
+    # What it ran (ADR 0046): both models from their folders, so no version.
+    trained = surroundings.trained
+    assert surroundings.model_events() == [
+        ("shop_traces", "loaded", None, None, sha256(trained.traces / TRACE_MANIFEST)),
+        ("shop_windows", "loaded", None, None, sha256(trained.windows / WINDOW_MANIFEST)),
+    ]
     # The lines really were spread: at least two partitions had some.
     sent_lines = [s for s in surroundings.kafka.read_all(surroundings.parsed) if not s.is_progress]
     assert len({s.partition for s in sent_lines}) >= 2
@@ -416,3 +427,9 @@ def test_a_new_champion_is_swapped_in_while_it_runs(
     first = Models.load(trained.traces, trained.windows).windows.services
     for row in rows:
         assert row["threshold"] == first[row["service"]].threshold * row["model_version"]
+    # What it ran (ADR 0046): version 1 of both at start, then the window model's swap.
+    assert [event[:4] for event in surroundings.model_events()] == [
+        ("shop_traces", "loaded", 1, None),
+        ("shop_windows", "loaded", 1, None),
+        ("shop_windows", "swapped", 2, 1),
+    ]

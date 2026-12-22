@@ -5,6 +5,8 @@
   (task 5.6) can try other thresholds without running the detector again.
 - **anomalies:** every anomaly, as sent on the `anomalies` topic (its contract,
   ``contracts/anomalies.schema.json``), one row per anomaly ID.
+- **model_events:** what happened to the models (model_events.py, ADR 0046): each load
+  at start, swap, refused version and fallback to the cache, in the order it happened.
 
 Rows are written once: a verdict made again after a restart (the same window, or the
 same anomaly ID) is skipped. Each service migrates only its own schema (its Alembic
@@ -20,20 +22,24 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager, suppress
+from dataclasses import asdict
 from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import (
+    BigInteger,
     Boolean,
     CheckConstraint,
     Column,
     DateTime,
     Float,
+    Identity,
     Index,
     Integer,
     MetaData,
     String,
     Table,
+    Text,
     create_engine,
     func,
     select,
@@ -44,6 +50,7 @@ from sqlalchemy.dialects.postgresql import ARRAY, JSONB, insert
 from sqlalchemy.exc import SQLAlchemyError
 
 from detector.detect import WindowScore
+from detector.model_events import KINDS, ModelEvent
 from py_common.contracts import Anomaly
 
 SCHEMA = "detector"
@@ -102,6 +109,21 @@ anomalies = Table(
         "anomaly_id",
         postgresql_where=text("published_at IS NULL"),
     ),
+)
+
+model_events = Table(
+    "model_events",
+    metadata,
+    Column("event_id", BigInteger, Identity(always=True), primary_key=True),  # their order
+    Column("at", DateTime(timezone=True), nullable=False),  # the detector's clock
+    Column("model", String(32), nullable=False),
+    Column("kind", String(8), nullable=False),
+    Column("version", Integer),  # null: loaded from a folder
+    Column("sha256", String(64)),  # the version's manifest
+    Column("previous", Integer),  # swapped: the version it replaced
+    Column("detail", Text),  # cached, refused: why
+    CheckConstraint(f"kind IN {KINDS}", name="kind"),
+    Index(None, "at"),
 )
 
 # The number of the Postgres advisory lock that only the running detector holds.
@@ -215,6 +237,13 @@ class Store:
                 )
                 new += len(connection.execute(statement).all())
         return new
+
+    def save_model_events(self, events: Sequence[ModelEvent]) -> None:
+        """Stores what happened to the models, in one transaction, in the given order."""
+        if not events:
+            return
+        with self.engine.begin() as connection:
+            connection.execute(insert(model_events), [asdict(event) for event in events])
 
     def unpublished(self, limit: int = CHUNK) -> list[Anomaly]:
         """Anomalies not confirmed by the topic yet, oldest first, at most `limit`."""
