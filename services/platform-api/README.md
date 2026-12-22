@@ -17,7 +17,8 @@ write to platform-db and keeps its own data, users first, in its own schema, `ap
   httpOnly cookie, replaced at each use (`sessions.py`). `platform-api serve` needs
   `JWT_SECRET`.
 - **The dashboard's data** (ADR 0051), for any signed-in user: `/health` and `/scores`
-  (`health.py`), `/templates`, `/anomalies`, `/incidents` and `/incidents/{id}`. Lists
+  (`health.py`), `/logs` (full-text search, ADR 0052), `/templates`, `/anomalies`,
+  `/incidents` and `/incidents/{id}`. Lists
   come in keyset pages (`reading.py`). The other services' tables are described in
   `sources.py`, and a test checks them against those services' own definitions.
 
