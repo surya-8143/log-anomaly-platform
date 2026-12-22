@@ -1,7 +1,8 @@
 """The API's own tables in platform-db, in their own schema, `api` (ADR 0047).
 
-- **users:** who may sign in to the dashboard, with what role. The password is stored as
-  an argon2 hash (task 6.2), never as itself.
+- **users:** who may sign in to the dashboard, with what role (ADR 0048). The password is
+  stored as an argon2 hash (passwords.py), never as itself. A user with no hash never
+  signs in with a password: only a viewer may be one, the demo account.
 
 Everything else the API shows belongs to another service, in that service's schema:
 log-ingestor's `log_events` and `log_templates`, the detector's `detector`, the
@@ -24,6 +25,8 @@ from sqlalchemy import (
 
 SCHEMA = "api"
 ROLES = ("admin", "viewer")
+# Lower case, so "Admin" and "admin" are one user; 3 to 64 characters.
+USERNAME = r"^[a-z0-9][a-z0-9._-]{2,63}$"
 
 metadata = MetaData(
     schema=SCHEMA,
@@ -40,10 +43,10 @@ users = Table(
     metadata,
     Column("user_id", BigInteger, Identity(always=True), primary_key=True),
     Column("username", String(64), nullable=False, unique=True),
-    Column("password_hash", String(255), nullable=False),  # argon2, encoded with its settings
+    Column("password_hash", String(255)),  # argon2, with its settings; none: the demo account
     Column("role", String(8), nullable=False),
     Column("created_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
     CheckConstraint(f"role IN {ROLES}", name="role"),
-    # Lower case, so "Admin" and "admin" are one user; 3 to 64 characters.
-    CheckConstraint("username ~ '^[a-z0-9][a-z0-9._-]{2,63}$'", name="username"),
+    CheckConstraint(f"username ~ '{USERNAME}'", name="username"),
+    CheckConstraint("password_hash IS NOT NULL OR role = 'viewer'", name="password"),
 )

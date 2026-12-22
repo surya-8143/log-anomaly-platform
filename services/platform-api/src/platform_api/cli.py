@@ -1,6 +1,7 @@
 """The command line, as Compose runs it (environment variables as in config.py):
 
-platform-api migrate    create or update the API's role and its `api` schema in platform-db
+platform-api migrate    create or update the API's role and its `api` schema in platform-db,
+                        then the admin account from API_ADMIN_USERNAME / API_ADMIN_PASSWORD
 """
 
 import argparse
@@ -11,11 +12,12 @@ from alembic import command
 from alembic.config import Config as AlembicConfig
 from alembic.script import ScriptDirectory
 from pydantic import ValidationError
+from sqlalchemy import create_engine, make_url
 from sqlalchemy import exc as sa_exc
-from sqlalchemy import make_url
 
 from platform_api.access import prepare
 from platform_api.config import SERVICE, Settings
+from platform_api.users import Seeded, seed_admin
 from py_common.logs import configure_logging, get_logger
 
 logger = get_logger()
@@ -37,13 +39,14 @@ def main(argv: list[str] | None = None) -> int:
         configure_logging(SERVICE)
         problems = "; ".join(
             f"{'.'.join(map(str, error['loc'])).upper() or 'SETTINGS'}: {error['msg']}"
-            for error in exc.errors()
+            for error in exc.errors(include_input=False)  # never a password
         )
         logger.critical("invalid settings", detail=problems)
         return 2
     configure_logging(SERVICE, settings.log_level)
     try:
         revision = migrate(settings.admin_database_url, settings.database_url)
+        admin = seed(settings)
     except (psycopg.OperationalError, sa_exc.OperationalError) as exc:
         logger.critical(
             "database migration failed", database=settings.admin_database_for_logs, err=str(exc)
@@ -55,7 +58,26 @@ def main(argv: list[str] | None = None) -> int:
         role=settings.role,
         database=settings.database_for_logs,
     )
+    if admin is None:
+        logger.warning(
+            "no admin account set up", hint="put API_ADMIN_PASSWORD in .env, then migrate again"
+        )
+    else:
+        logger.info(f"admin account {admin}", username=settings.api_admin_username)
     return 0
+
+
+def seed(settings: Settings) -> Seeded | None:
+    """As the API's role, creates or updates the admin account; None without a password."""
+    if settings.api_admin_password is None:
+        return None
+    engine = create_engine(settings.database_url)
+    try:
+        return seed_admin(
+            engine, settings.api_admin_username, settings.api_admin_password.get_secret_value()
+        )
+    finally:
+        engine.dispose()
 
 
 def alembic_config(database_url: str) -> AlembicConfig:

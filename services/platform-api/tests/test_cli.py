@@ -12,6 +12,8 @@ from ingestor_testing import Database
 from platform_api.cli import main
 from platform_api.config import Settings
 
+ADMIN_PASSWORD = "a long admin password"
+
 
 @pytest.fixture(autouse=True)
 def clean_environment(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -38,15 +40,37 @@ def test_migrate_says_which_revision_and_hides_the_passwords(
 
     assert main(["migrate"]) == 0
 
-    [line] = logged(capsys)
+    line, admin = logged(capsys)
     assert (line["msg"], line["revision"], line["role"], line["service"]) == (
         "database migrated",
-        "0001",
+        "0002",
         ROLE,
         "platform-api",
     )
+    assert (admin["level"], admin["msg"]) == ("warn", "no admin account set up")
+    assert "API_ADMIN_PASSWORD" in admin["hint"]
     assert PASSWORD not in json.dumps(line)
     assert "platform-test" not in json.dumps(line)
+
+
+def test_migrate_creates_the_admin_account_then_leaves_it(
+    database: Database, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("ADMIN_DATABASE_URL", database.url)
+    monkeypatch.setenv("DATABASE_URL", as_role(database.url))
+    monkeypatch.setenv("API_ADMIN_USERNAME", "ada")
+    monkeypatch.setenv("API_ADMIN_PASSWORD", ADMIN_PASSWORD)
+
+    assert main(["migrate"]) == 0
+    assert main(["migrate"]) == 0
+
+    lines = logged(capsys)
+    assert [(line["msg"], line.get("username")) for line in lines[1::2]] == [
+        ("admin account created", "ada"),
+        ("admin account unchanged", "ada"),
+    ]
+    assert ADMIN_PASSWORD not in json.dumps(lines)
+    assert database.scalar("SELECT role FROM api.users WHERE username = 'ada'") == "admin"
 
 
 def test_settings_that_would_run_it_as_the_owner_stop_with_exit_code_2(
@@ -61,6 +85,18 @@ def test_settings_that_would_run_it_as_the_owner_stop_with_exit_code_2(
     assert (line["level"], line["msg"]) == ("fatal", "invalid settings")
     assert "not as platform-db's owner" in line["detail"]
     assert "secret" not in json.dumps(line)
+
+
+def test_a_short_admin_password_stops_with_exit_code_2_and_is_never_shown(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("API_ADMIN_PASSWORD", "hush-hush")
+
+    assert main(["migrate"]) == 2
+
+    [line] = logged(capsys)
+    assert line["detail"] == "API_ADMIN_PASSWORD: Value error, must be at least 12 characters"
+    assert "hush-hush" not in json.dumps(line)
 
 
 def test_migrate_without_a_database_stops_with_exit_code_1(

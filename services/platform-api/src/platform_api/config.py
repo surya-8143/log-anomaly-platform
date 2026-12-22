@@ -3,11 +3,14 @@
 import re
 from typing import Annotated, Self
 
-from pydantic import AfterValidator, model_validator
+from pydantic import AfterValidator, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import URL, make_url
 from sqlalchemy.exc import ArgumentError
 
+from platform_api.passwords import MIN_LENGTH
+from platform_api.store import USERNAME
+from platform_api.users import DEMO
 from py_common.logs import LogLevel
 
 SERVICE = "platform-api"
@@ -35,14 +38,41 @@ def _database_url(value: str) -> str:
 class Settings(BaseSettings):
     """Read from environment variables of the same name in capitals, such as DATABASE_URL."""
 
-    model_config = SettingsConfigDict(frozen=True, extra="ignore")
+    # hide_input_in_errors: an error names the setting and the problem, never the value,
+    # which may be a password.
+    model_config = SettingsConfigDict(frozen=True, extra="ignore", hide_input_in_errors=True)
 
     # The API's own login (ADR 0047): a role that reads every schema and writes only `api`.
     database_url: Annotated[str, AfterValidator(_database_url)] = DEFAULT_DATABASE_URL
     # platform-db's owner, used by `platform-api migrate` alone: it creates the role above,
     # with DATABASE_URL's name and password, and the `api` schema.
     admin_database_url: Annotated[str, AfterValidator(_database_url)] = DEFAULT_ADMIN_DATABASE_URL
+    # The dashboard's admin account (ADR 0048), which `platform-api migrate` creates or
+    # updates. The user puts the password in .env; empty: no admin account is set up.
+    api_admin_username: str = "admin"
+    api_admin_password: SecretStr | None = None
     log_level: LogLevel = "info"
+
+    @field_validator("api_admin_username")
+    @classmethod
+    def _plain_username(cls, value: str) -> str:
+        if not re.fullmatch(USERNAME, value):
+            raise ValueError("must be 3 to 64 of a-z, 0-9, '.', '_', '-', starting with a-z or 0-9")
+        if value == DEMO:
+            raise ValueError("the demo account cannot be the admin")
+        return value
+
+    @field_validator("api_admin_password", mode="before")
+    @classmethod
+    def _empty_is_none(cls, value: object) -> object:
+        return None if value == "" else value  # .env.example leaves it empty
+
+    @field_validator("api_admin_password")
+    @classmethod
+    def _long_enough(cls, value: SecretStr | None) -> SecretStr | None:
+        if value is not None and len(value.get_secret_value()) < MIN_LENGTH:
+            raise ValueError(f"must be at least {MIN_LENGTH} characters")
+        return value
 
     @model_validator(mode="after")
     def _its_own_role(self) -> Self:
