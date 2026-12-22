@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 from pydantic import SecretStr
 from sqlalchemy import Engine
 
-from api_testing import ADMIN, ADMIN_PASSWORD, Clock, FakeFeed, FakeMlflow
+from api_testing import ADMIN, ADMIN_PASSWORD, Clock, FakeFeed, FakeMlflow, problem
 from chaos_testing import TOKEN, Recorder, running_controller
 from chaos_testing import Controller as Running
 from chaos_testing import Database as ChaosDatabase
@@ -116,7 +116,7 @@ def test_a_fault_started_through_the_api_runs_there_and_reads_back(
     again = client.post(f"/chaos/faults/{fault['id']}/stop", headers=admin)
     assert (again.status_code, again.json()) == (
         409,
-        {"detail": f"fault {fault['id']} is not running"},
+        problem(409, f"fault {fault['id']} is not running"),
     )
     assert client.post("/chaos/faults/42/stop", headers=admin).status_code == 404
 

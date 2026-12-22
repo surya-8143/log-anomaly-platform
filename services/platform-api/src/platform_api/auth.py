@@ -104,7 +104,7 @@ def admin_only(user: Annotated[User, Depends(signed_in)]) -> User:
 # ------------------------------------------------------------------ routes
 
 
-@router.post("/login")
+@router.post("/login", responses={401: {"description": "Wrong username or password"}})
 def login(credentials: Credentials, needs: Needs, response: Response) -> SignedIn:
     user = authenticate(needs.engine, credentials.username, credentials.password)
     if user is None:
@@ -114,7 +114,13 @@ def login(credentials: Credentials, needs: Needs, response: Response) -> SignedI
     return _start(needs, user, response)
 
 
-@router.post("/demo")
+@router.post(
+    "/demo",
+    responses={
+        404: {"description": "The demo is turned off here"},
+        503: {"description": "The demo account is missing: run migrate"},
+    },
+)
 def demo(needs: Needs, response: Response) -> SignedIn:
     """The "Try the demo" button: signs in as the demo viewer, with no password."""
     if not needs.settings.demo_enabled:
@@ -124,7 +130,10 @@ def demo(needs: Needs, response: Response) -> SignedIn:
     return _start(needs, user, response)
 
 
-@router.post("/refresh")
+@router.post(
+    "/refresh",
+    responses={401: {"description": "Not signed in, signed out, or refreshed by another tab"}},
+)
 def refresh(
     needs: Needs,
     response: Response,

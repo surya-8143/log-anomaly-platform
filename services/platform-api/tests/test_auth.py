@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from httpx import Response
 from sqlalchemy import Engine
 
-from api_testing import ADMIN, ADMIN_PASSWORD, JWT_SECRET, FakeFeed, Logged
+from api_testing import ADMIN, ADMIN_PASSWORD, JWT_SECRET, FakeFeed, Logged, problem
 from ingestor_testing import Database
 from platform_api.app import create_app
 from platform_api.auth import COOKIE
@@ -18,7 +18,7 @@ from platform_api.config import Settings
 from platform_api.tokens import Tokens
 from platform_api.users import User, seed_admin
 
-WRONG = {"detail": "wrong username or password"}
+WRONG = problem(401, "wrong username or password")
 
 
 def login(client: TestClient, username: str = ADMIN, password: str = ADMIN_PASSWORD) -> Response:

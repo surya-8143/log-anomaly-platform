@@ -2,7 +2,8 @@
 from platform-db by any signed-in user (ADR 0051): /health and /scores, /logs (ADR 0052),
 /templates, /anomalies, /incidents; the models, from MLflow's registry (/models, ADR
 0053); chaos, through chaos-controller (/chaos, ADR 0054); and the live feed, a
-WebSocket (/ws/live, ADR 0056). The OpenAPI page is /docs."""
+WebSocket (/ws/live, ADR 0056). Errors are problem details (ADR 0057). The OpenAPI page
+is /docs."""
 
 import asyncio
 from collections.abc import AsyncIterator, Callable
@@ -12,7 +13,17 @@ from datetime import datetime, timedelta
 from fastapi import FastAPI
 from sqlalchemy import Engine, create_engine
 
-from platform_api import anomalies, chaos, health, incidents, live, logs, models, templates
+from platform_api import (
+    anomalies,
+    chaos,
+    errors,
+    health,
+    incidents,
+    live,
+    logs,
+    models,
+    templates,
+)
 from platform_api.auth import Services
 from platform_api.auth import router as auth_router
 from platform_api.config import Settings
@@ -78,6 +89,7 @@ def create_app(
         "feed over a WebSocket, /ws/live (Phase 6).",
         lifespan=lifespan,
     )
+    errors.install(app)
     app.state.services = Services(settings, pool, tokens, models_from, faults_by)
     app.state.hub = hub
     app.include_router(auth_router)

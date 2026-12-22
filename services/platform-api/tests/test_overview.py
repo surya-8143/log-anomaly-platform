@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from api_testing import Rows, at, incident, iso, line, score
+from api_testing import Rows, at, incident, iso, line, problem, score
 from correlator import store as correlator
 from detector import store as detector
 
@@ -161,7 +161,7 @@ def test_a_span_backwards_or_too_long_is_refused(
     viewer: TestClient, rows: Rows, span: dict[str, str], detail: str
 ) -> None:
     answer = viewer.get("/scores", params=span)
-    assert (answer.status_code, answer.json()) == (422, {"detail": detail})
+    assert (answer.status_code, answer.json()) == (422, problem(422, detail))
 
 
 def test_a_time_with_no_zone_is_refused(viewer: TestClient, rows: Rows) -> None:

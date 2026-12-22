@@ -7,7 +7,16 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from api_testing import FakeMlflow, Logged, Rows, at, iso, model_version, registered_model
+from api_testing import (
+    FakeMlflow,
+    Logged,
+    Rows,
+    at,
+    iso,
+    model_version,
+    problem,
+    registered_model,
+)
 from detector import store as detector
 
 WINDOWS_TAGS = {
@@ -86,7 +95,10 @@ def test_without_mlflow_the_models_are_unavailable_and_the_log_says_why(
 
     answer = viewer.get("/models")
 
-    assert (answer.status_code, answer.json()) == (503, {"detail": "model registry not reachable"})
+    assert (answer.status_code, answer.json()) == (
+        503,
+        problem(503, "model registry not reachable"),
+    )
     warning = next(line for line in logged.lines() if line["msg"] == "model registry not reachable")
     assert warning["level"] == "warn"
     assert warning["url"] == "http://mlflow.test"
