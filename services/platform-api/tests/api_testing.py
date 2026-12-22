@@ -1,5 +1,5 @@
-"""Test helpers for platform-api: the API's role and the URL it logs in with, and the
-other services' rows the API reads.
+"""Test helpers for platform-api: the API's role and the URL it logs in with, the other
+services' rows the API reads, and a fake of MLflow's REST API.
 
 Imported by name from the tests (the root pyproject adds this folder to pytest's path).
 """
@@ -7,9 +7,10 @@ Imported by name from the tests (the root pyproject adds this folder to pytest's
 import secrets
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, ClassVar
 from uuid import uuid4
 
+import httpx
 from sqlalchemy import Table, create_engine, make_url
 
 from log_ingestor.events import LogEvent
@@ -174,3 +175,78 @@ class Rows:
     def close(self) -> None:
         self._ingestor.close()
         self._engine.dispose()
+
+
+# ------------------------------------------------------------------ MLflow
+
+
+def registered_model(
+    name: str, aliases: Mapping[str, int] | None = None, *, updated_ms: int = 1797808980205
+) -> dict[str, Any]:
+    """A registered model as MLflow's search answers it (no aliases: no key at all)."""
+    found: dict[str, Any] = {
+        "name": name,
+        "creation_timestamp": updated_ms - 1_000,
+        "last_updated_timestamp": updated_ms,
+        "description": f"The {name} model.",
+    }
+    if aliases:
+        found["aliases"] = [
+            {"alias": alias, "version": str(version)} for alias, version in aliases.items()
+        ]
+    return found
+
+
+def model_version(
+    name: str, version: int, tags: Mapping[str, str], *, created_ms: int = 1797808965507
+) -> dict[str, Any]:
+    """A model version as MLflow's search answers it: numbers as strings, tags as pairs."""
+    return {
+        "name": name,
+        "version": str(version),
+        "creation_timestamp": created_ms,
+        "last_updated_timestamp": created_ms,
+        "current_stage": "None",
+        "description": f"{name} version {version}.",
+        "source": f"runs:/run{version}/model",
+        "run_id": f"run{version}",
+        "status": "READY",
+        "tags": [{"key": key, "value": value} for key, value in tags.items()],
+    }
+
+
+class FakeMlflow:
+    """MLflow's REST API, for the two searches the API makes: it answers from `models`
+    and `versions` (MLflow's own JSON), at most `page` rows at a time, as MLflow pages
+    them. `down` makes every call fail to connect; `status` answers every call with it."""
+
+    SEARCHES: ClassVar[dict[str, tuple[str, str]]] = {
+        "/api/2.0/mlflow/registered-models/search": ("models", "registered_models"),
+        "/api/2.0/mlflow/model-versions/search": ("versions", "model_versions"),
+    }
+
+    def __init__(self) -> None:
+        self.models: list[dict[str, Any]] = []
+        self.versions: list[dict[str, Any]] = []
+        self.page = 1_000
+        self.down = False
+        self.status = 200
+        self.calls: list[str] = []
+
+    def transport(self) -> httpx.MockTransport:
+        return httpx.MockTransport(self._answer)
+
+    def _answer(self, request: httpx.Request) -> httpx.Response:
+        self.calls.append(request.url.path)
+        if self.down:
+            raise httpx.ConnectError("connection refused", request=request)
+        if self.status != 200:
+            return httpx.Response(self.status, json={"error_code": "INTERNAL_ERROR"})
+        attribute, key = self.SEARCHES[request.url.path]
+        rows: list[dict[str, Any]] = getattr(self, attribute)
+        start = int(request.url.params.get("page_token", "0"))
+        size = min(self.page, int(request.url.params["max_results"]))
+        body: dict[str, Any] = {key: rows[start : start + size]}
+        if start + size < len(rows):
+            body["next_page_token"] = str(start + size)
+        return httpx.Response(200, json=body)

@@ -64,6 +64,9 @@ class Settings(BaseSettings):
     cookie_secure: bool = True
     # The "Try the demo" button: POST /auth/demo signs in as the demo viewer.
     demo_enabled: bool = True
+    # MLflow's tracking server, for GET /models (ADR 0053). Compose: http://mlflow:5000.
+    registry_url: str = Field(default="http://127.0.0.1:5000", min_length=1)
+    registry_timeout_s: float = Field(default=5.0, gt=0, le=60)
     host: str = "127.0.0.1"  # Compose: 0.0.0.0
     port: int = Field(default=8150, ge=0, le=65_535)
     log_level: LogLevel = "info"

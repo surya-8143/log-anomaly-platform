@@ -24,6 +24,7 @@ from sqlalchemy import Engine
 
 from platform_api import passwords, sessions
 from platform_api.config import Settings
+from platform_api.registry import Registry
 from platform_api.tokens import InvalidTokenError, Tokens
 from platform_api.users import DEMO, Role, User, authenticate, demo_account
 from py_common.logs import get_logger
@@ -44,6 +45,7 @@ class Services:
     settings: Settings
     engine: Engine
     tokens: Tokens
+    registry: Registry
 
     def now(self) -> datetime:
         return self.tokens.now()
