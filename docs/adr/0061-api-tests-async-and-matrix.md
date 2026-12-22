@@ -1,4 +1,4 @@
-# 61. API tests: httpx's AsyncClient where it adds, a permission matrix, the live path end to end
+# 61. API tests: httpx's AsyncClient where it adds, a permission matrix, requests at once, the live path end to end
 
 - **Status:** Accepted
 - **Date:** 2026-12-22
@@ -63,11 +63,27 @@ On 2026-12-22 the user chose AsyncClient where it adds something: new tests use 
 - A log line, an anomaly and an incident event produced to Redpanda arrive as `log`, `anomaly` and `incident` frames.
 - The shared helpers moved to `api_testing.py`: `Topics`, `produce`, `example_bytes`. The `topics` fixture moved to conftest.
 
+**Requests at once** (`test_at_once.py`): what one request at a time cannot show.
+
+| Requests at once                   | What must happen                                                                | What makes it so                      |
+| ---------------------------------- | ------------------------------------------------------------------------------- | ------------------------------------- |
+| 5 refreshes with one cookie (tabs) | one gets the new token, 4 a 401 "try again"; the new token still works          | the token's row locked (`FOR UPDATE`) |
+| 5 demo viewers start a fault       | one fault starts, 4 get a 429 with Retry-After of 600 s (601 with the rounding) | an advisory lock (ADR 0054)           |
+| 13 requests of one user, limit 10  | exactly 10 answered, 3 refused                                                  | the limits run on the event loop      |
+| 6 sign-ins                         | all signed in, at most 2 argon2 checks at a time                                | `passwords.AT_ONCE`                   |
+
+- **Each race is forced.** At first the requests only left together. Each transaction took a few milliseconds and ended before the next reached the database, so the tests passed with the row lock or the advisory lock removed. Now the test first holds, in its own transaction, a lock every request needs: the refresh tokens' rows, or the `chaos_starts` table. It waits until Postgres shows all five waiting for a lock (`pg_stat_activity`), then lets them go at once, the worst case. Without the code's own lock, all five refreshes win, and five faults start.
+- The test lets go of its lock in a `finally`. A failing test must not leave the requests waiting, or the test would never end.
+
+**Coverage**, with branches: CI's test job measures `platform_api` in the same run as every other test (`PYTEST_ADDOPTS`), and fails below 85 %. `task api:cover` does the same on the laptop, with an HTML report. It is 96.8 % (462 tests). The rest is `__main__.py`, Alembic's `env.py` (which Alembic loads under another name), and a few error paths.
+
 ## Consequences
 
 - A route that forgets its sign-in, opens an admin route to viewers, or accepts an expired or foreign token fails the matrix, with every mismatch named.
 - Nine planted bugs were all caught. Among them: the stop route open to viewers, a router's sign-in dropped, expired tokens accepted, a route added without a row, and the feed's topics swapped.
 - One bug was missed first: token checks that ignore the audience (`aud`). The matrix cannot see it, because a refresh token also lacks the access token's claims. `test_tokens.py` now signs tokens that carry both kinds' claims, so only the audience tells them apart.
+- Five planted bugs in the code that runs at once were caught, each 3 times out of 3: the refresh row's lock removed, the two-tabs grace `RACE_S` at 0, the demo's advisory lock removed, the argon2 limit raised to 40, and the limit skipped. The row lock and the advisory lock went unnoticed until the races were forced.
+- The forced races passed 10 runs out of 10. One assertion was wrong at first: a refused start can be told 601 s, not 600 s, because each request reads the clock as it starts.
 - Starlette's warning about `httpx2` stays, since the other tests still use TestClient. When TestClient needs `httpx2`, that download is asked for then.
 
 ## Alternatives considered

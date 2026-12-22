@@ -338,6 +338,13 @@ tasks:
         && uv run platform-api migrate
         && uv run platform-api serve
 
+  api:cover:
+    desc: "Which lines platform-api's tests run, with branches; fails below 85 % as CI does (ADR 0061); HTML in services/platform-api/coverage/"
+    cmds:
+      - >-
+        uv run pytest services/platform-api --cov=platform_api --cov-branch --cov-fail-under=85
+        --cov-report=term-missing:skip-covered --cov-report=html:services/platform-api/coverage
+
   api:openapi:
     desc: "Write platform-api's OpenAPI document, contracts/openapi.json, from its code (ADR 0060; task lint checks it is up to date)"
     cmds:

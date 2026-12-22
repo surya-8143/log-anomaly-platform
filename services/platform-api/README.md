@@ -52,4 +52,5 @@ write to platform-db and keeps its own data, users first, in its own schema, `ap
   `task lint` fails when it is out of date. The dashboard's client is generated from it.
 
 In Compose: `task up PROFILES=pipeline,api` (`api-migrate`, then `platform-api`; image:
-`Dockerfile`). Settings: `config.py`. Tests: `uv run pytest services/platform-api` (Docker running).
+`Dockerfile`). Settings: `config.py`. Tests: `uv run pytest services/platform-api` (Docker running);
+`task api:cover` for their coverage (CI fails below 85 %).
