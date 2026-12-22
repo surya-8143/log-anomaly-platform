@@ -34,6 +34,9 @@ write to platform-db and keeps its own data, users first, in its own schema, `ap
   gets `log`, `anomaly`, `judged` and `incident` frames. The socket closes (4401) when
   the token expires unless a newer one comes first; a dashboard that falls behind gets
   `missed`.
+- **Errors** (ADR 0057): every error is an RFC 9457 problem, `application/problem+json`
+  with `type`, `title`, `status` and `detail`; a 422 lists each field's problem in
+  `errors` (`errors.py`). The OpenAPI document says so for every route.
 
 In Compose: `task up PROFILES=pipeline,api` (`api-migrate`, then `platform-api`; image:
 `Dockerfile`). Settings: `config.py`. Tests: `uv run pytest services/platform-api` (Docker running).

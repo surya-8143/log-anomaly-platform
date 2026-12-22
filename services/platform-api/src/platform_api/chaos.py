@@ -202,7 +202,12 @@ def start_fault(request: FaultRequest, needs: Needs, user: SignedIn) -> Fault:
 
 @router.post(
     "/faults/{fault_id}/stop",
-    responses={404: {"description": "No such fault"}, 409: {"description": "Not running"}},
+    responses={
+        403: {"description": "Admins only"},
+        404: {"description": "No such fault"},
+        409: {"description": "Not running"},
+        503: {"description": "chaos-controller not reachable, or not set up"},
+    },
 )
 def stop_fault(
     needs: Needs,

@@ -1,7 +1,7 @@
 """Test helpers for platform-api: the API's role and the URL it logs in with, the other
 services' rows the API reads, fakes of MLflow's and chaos-controller's HTTP APIs, a
-clock that tests move, a fake live feed with a WebSocket reader that cannot hang, and
-the log lines a test makes.
+clock that tests move, a fake live feed with a WebSocket reader that cannot hang, the
+log lines a test makes, and the errors the API answers.
 
 Imported by name from the tests (the root pyproject adds this folder to pytest's path).
 """
@@ -477,3 +477,24 @@ class Logged:
     def stop() -> None:
         """Back to stdout, as the service writes."""
         configure_logging(SERVICE)
+
+
+# ------------------------------------------------------------------ errors
+
+# RFC 9110's names for the statuses the tests see (ADR 0057).
+TITLES = {
+    401: "Unauthorized",
+    403: "Forbidden",
+    404: "Not Found",
+    405: "Method Not Allowed",
+    409: "Conflict",
+    422: "Unprocessable Content",
+    429: "Too Many Requests",
+    500: "Internal Server Error",
+    503: "Service Unavailable",
+}
+
+
+def problem(status: int, detail: str) -> dict[str, Any]:
+    """An error's body, as RFC 9457 has it."""
+    return {"type": "about:blank", "title": TITLES[status], "status": status, "detail": detail}

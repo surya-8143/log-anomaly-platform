@@ -19,6 +19,7 @@ from api_testing import (
     at,
     fault_row,
     iso,
+    problem,
 )
 from chaos_controller import store as chaos
 from ingestor_testing import Database
@@ -74,9 +75,9 @@ def test_the_demo_starts_one_fault_in_10_minutes_for_every_viewer_together(
     again = _start(viewer)  # the same viewer, or any other: one bucket
     assert again.status_code == 429
     assert again.headers["retry-after"] == "360"
-    assert again.json() == {
-        "detail": "the demo starts one fault every 10 minutes: try again in 360 s"
-    }
+    assert again.json() == problem(
+        429, "the demo starts one fault every 10 minutes: try again in 360 s"
+    )
     scenarios = viewer.get("/chaos/scenarios").json()
     assert scenarios["next_start_at"] is not None
 
@@ -110,7 +111,7 @@ def test_the_demo_starts_a_scenario_at_its_own_length_only(
     answer = _start(viewer, duration_s=3_600)
     assert (answer.status_code, answer.json()) == (
         403,
-        {"detail": "viewers start a scenario at its own length"},
+        problem(403, "viewers start a scenario at its own length"),
     )
     assert controller.started == []
 
@@ -163,7 +164,7 @@ def test_without_the_controller_starting_is_a_503_and_the_log_says_why(
 
     assert (answer.status_code, answer.json()) == (
         503,
-        {"detail": "chaos controller not reachable"},
+        problem(503, "chaos controller not reachable"),
     )
     warning = next(line for line in logged.lines() if line["msg"] == "chaos controller unavailable")
     assert "connection refused" in warning["reason"]

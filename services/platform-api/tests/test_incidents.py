@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from api_testing import Rows, at, incident, iso, line
+from api_testing import Rows, at, incident, iso, line, problem
 from correlator import store as correlator
 
 SAMPLE = "4bf92f3577b34da6a3ce929d0e0e4736"
@@ -217,4 +217,4 @@ def test_an_incident_with_no_sample_traces_has_no_sample_logs(
 
 def test_an_unknown_incident_is_not_found(viewer: TestClient, rows: Rows) -> None:
     answer = viewer.get("/incidents/nope")
-    assert (answer.status_code, answer.json()) == (404, {"detail": "no such incident"})
+    assert (answer.status_code, answer.json()) == (404, problem(404, "no such incident"))

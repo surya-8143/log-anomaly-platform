@@ -4,7 +4,7 @@ from datetime import UTC, datetime, timedelta
 
 from fastapi.testclient import TestClient
 
-from api_testing import Rows, at, iso, line
+from api_testing import Rows, at, iso, line, problem
 from platform_api.reading import encode
 
 DAY = timedelta(days=1)
@@ -72,4 +72,4 @@ def test_with_no_lines_stored_the_span_ends_now(viewer: TestClient, rows: Rows) 
 
 def test_a_cursor_from_another_list_is_refused(viewer: TestClient, rows: Rows) -> None:
     answer = viewer.get("/templates", params={"cursor": encode((at(0), "a1"))})
-    assert (answer.status_code, answer.json()) == (422, {"detail": "cursor not valid"})
+    assert (answer.status_code, answer.json()) == (422, problem(422, "cursor not valid"))

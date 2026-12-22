@@ -315,6 +315,11 @@ log-anomaly-platform/
   - (a) The correlator writes `events.live` ([ADR 0055](adr/0055-incident-events-on-events-live.md)): each incident event with the incident as it is now (contract `events.live.schema.json`, `IncidentEvent`), from an outbox (`incident_events.published_at`), marked once the topic has confirmed it, at least once and in order.
   - (b) `/ws/live` in the API ([ADR 0056](adr/0056-live-websocket.md)): one Kafka reader per process (`feed.py`) from the newest message of `logs.parsed`, `anomalies` and `events.live`, each message read by its contract; sign-in with the first message (the access token), then `subscribe` to channels (logs by service, severity or trace; anomalies by service or kind, with how far the detector has judged; incidents). The socket closes when the token expires unless a newer one comes first; a dashboard that falls behind drops frames and is told how many (`missed`); at most 100 dashboards per process. WebSockets through uvicorn with wsproto.
 - [ ] 6.5 OpenAPI exported to `contracts/openapi.json`. Also add rate limiting, CORS, structured errors, `/healthz`, `/readyz` and `/metrics`.
+  - On 2026-12-22 the user chose: errors as RFC 9457 problem details; rate limiting built into the API (in memory, per IP on `/auth`, per user elsewhere), with no library.
+  - (a) Errors as problem details ([ADR 0057](adr/0057-errors-as-problem-details.md)): every error is `application/problem+json` (`type`, `title`, `status`, `detail`), a 422 lists each field's problem in `errors` without the value sent, a failure is a 500 that hides its cause, and the OpenAPI document says so for every route.
+  - (b) Rate limiting and CORS.
+  - (c) `/readyz` and `/metrics`.
+  - (d) The OpenAPI document exported to `contracts/openapi.json`, checked to be up to date.
 - [ ] 6.6 Tests: httpx AsyncClient, Testcontainers, a permission-matrix test, a WebSocket test. Coverage ≥ 85%.
 - **Done when:** every endpoint is tested and the WebSocket streams live events.
 
