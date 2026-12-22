@@ -48,7 +48,7 @@ def test_migrate_says_which_revision_and_hides_the_passwords(
     line, admin = logged(capsys)
     assert (line["msg"], line["revision"], line["role"], line["service"]) == (
         "database migrated",
-        "0003",
+        "0004",
         ROLE,
         "platform-api",
     )

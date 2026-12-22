@@ -296,7 +296,7 @@ log-anomaly-platform/
   - (a) Accounts and passwords ([ADR 0048](adr/0048-accounts-and-passwords.md)): argon2id hashes (pwdlib), sign-in that takes as long for an unknown user, the admin account from `.env` (`API_ADMIN_PASSWORD`, set by the user), the demo account with no password (`task api:users`).
   - (b) Tokens and sign-in over HTTP ([ADR 0049](adr/0049-tokens-and-sign-in.md)): the FastAPI app, JWT access and refresh tokens (HS256, `JWT_SECRET` from the user), the cookie, rotation and reuse detection in `api.refresh_tokens`, `/auth/login`, `/auth/demo`, `/auth/refresh`, `/auth/logout`, `/auth/me`, the `signed_in` and `admin_only` checks for routes, `platform-api serve` (`task api:serve`).
   - (c) The API's image and Compose service: profile `api` (`task up PROFILES=pipeline,api`), `api-migrate` then `platform-api` on 127.0.0.1:8150. CI builds the image, starts it, and signs in as the demo viewer.
-- [ ] 6.3 REST endpoints:
+- [x] 6.3 REST endpoints:
   - Health summary
   - Log search: filters, keyset pagination, Postgres full-text search
   - Templates
@@ -309,7 +309,7 @@ log-anomaly-platform/
   - (b) Reading platform-db ([ADR 0051](adr/0051-reading-platform-db.md)), for any signed-in user: `GET /health` (each service's newest scored minute, the newest log line, the open incident), `GET /scores` (scores over time, at most 360 bins per service), `GET /templates` (each with its lines in a span), `GET /anomalies`, `GET /incidents` and `GET /incidents/{id}` (timeline, anomalies, top templates, sample and error lines). Keyset pagination; the API describes the tables it reads itself (`sources.py`), checked against their services' own.
   - (c) Log search ([ADR 0052](adr/0052-log-search.md)): `GET /logs`, full text in the message (`q`, read by `websearch_to_tsquery` with the index's own expression), filters by service, severities, trace, template and span, the newest or the oldest first, keyset pages that skip the days they cannot reach.
   - (d) Models from MLflow ([ADR 0053](adr/0053-models-from-mlflow.md)): `GET /models`, every registered model with its aliases, champion and versions (their evaluation tags as `metrics`), and `running`, what the detector last put to work by its own events; `GET /model-events`. MLflow is asked through its REST API (httpx); without it `/models` is a 503 and every other route works.
-  - (e) Chaos: listing, and starting faults through chaos-controller, with the demo limit.
+  - (e) Chaos through chaos-controller ([ADR 0054](adr/0054-chaos-through-the-api.md)): `GET /chaos/scenarios` (the controller's, with when this user may start one) and `GET /chaos/faults` (from `chaos.faults`, with who started each) for anyone signed in; `POST /chaos/faults`, by the admin at any time and for any length up to an hour, and by demo viewers at a scenario's own length, all of them together at most once in 10 minutes (429 with Retry-After, counted in `api.chaos_starts` under a lock); `POST /chaos/faults/{id}/stop` for the admin. The controller's refusals are passed on; without it `/chaos` is a 503 and every other route works.
 - [ ] 6.4 WebSocket `/ws/live`: forwards `events.live` to connected dashboards.
 - [ ] 6.5 OpenAPI exported to `contracts/openapi.json`. Also add rate limiting, CORS, structured errors, `/healthz`, `/readyz` and `/metrics`.
 - [ ] 6.6 Tests: httpx AsyncClient, Testcontainers, a permission-matrix test, a WebSocket test. Coverage ≥ 85%.

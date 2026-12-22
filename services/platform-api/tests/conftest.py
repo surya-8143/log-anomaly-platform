@@ -10,7 +10,18 @@ from fastapi.testclient import TestClient
 from pydantic import SecretStr
 from sqlalchemy import Engine, create_engine
 
-from api_testing import ADMIN, ADMIN_PASSWORD, JWT_SECRET, ROLE, FakeMlflow, Rows, as_role
+from api_testing import (
+    ADMIN,
+    ADMIN_PASSWORD,
+    FAULT_TOKEN,
+    JWT_SECRET,
+    ROLE,
+    Clock,
+    FakeController,
+    FakeMlflow,
+    Rows,
+    as_role,
+)
 from chaos_controller.cli import migrate as migrate_chaos
 from correlator.cli import migrate as migrate_correlator
 from detector.cli import migrate as migrate_detector
@@ -19,6 +30,7 @@ from platform_api.app import create_app
 from platform_api.auth import admin_only
 from platform_api.cli import migrate
 from platform_api.config import Settings
+from platform_api.controller import Controller
 from platform_api.registry import Registry
 from platform_api.users import User, seed_admin
 
@@ -73,15 +85,36 @@ def mlflow() -> FakeMlflow:
 
 
 @pytest.fixture
-def client(settings: Settings, engine: Engine, mlflow: FakeMlflow) -> Iterator[TestClient]:
+def controller() -> FakeController:
+    """The fake chaos-controller the `client` fixture's app calls, with FAULT_TOKEN."""
+    return FakeController()
+
+
+@pytest.fixture
+def clock() -> Clock:
+    """The `client` fixture's app's clock: the wall clock, until a test moves it."""
+    return Clock()
+
+
+@pytest.fixture
+def client(
+    settings: Settings,
+    engine: Engine,
+    mlflow: FakeMlflow,
+    controller: FakeController,
+    clock: Clock,
+) -> Iterator[TestClient]:
     """The app, with the admin account and a route only admins may call (/probe/admin),
-    asking `mlflow` for the models.
+    asking `mlflow` for the models and `controller` for faults, on `clock`.
 
     HTTPS, so that the client keeps and sends the Secure refresh cookie, as a browser does.
     """
     seed_admin(engine, ADMIN, ADMIN_PASSWORD)
     registry = Registry("http://mlflow.test", transport=mlflow.transport())
-    app = create_app(settings, engine, registry=registry)
+    faults_by = Controller(
+        "http://chaos.test", SecretStr(FAULT_TOKEN), transport=controller.transport()
+    )
+    app = create_app(settings, engine, clock=clock, registry=registry, controller=faults_by)
     probe = APIRouter()
 
     @probe.get("/probe/admin")
@@ -92,6 +125,7 @@ def client(settings: Settings, engine: Engine, mlflow: FakeMlflow) -> Iterator[T
     with TestClient(app, base_url="https://testserver") as client:
         yield client
     registry.close()
+    faults_by.close()
 
 
 @pytest.fixture
@@ -112,5 +146,5 @@ def rows(platform_db: Database) -> Iterator[Rows]:
     platform_db.reset()
     platform_db.execute(
         "TRUNCATE detector.window_scores, detector.anomalies, detector.model_events,"
-        " incidents.incidents CASCADE"
+        " incidents.incidents, chaos.faults, chaos.campaigns CASCADE"
     )

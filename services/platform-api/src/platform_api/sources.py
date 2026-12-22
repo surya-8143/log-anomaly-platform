@@ -13,6 +13,8 @@ there fails a test here before it can fail a query.
   **anomalies**, and **model_events** (which model versions it ran, and from when).
 - the correlator, schema `incidents`: **incidents**, the anomalies each one took
   (**incident_anomalies**), and what happened to it (**incident_events**).
+- chaos-controller, schema `chaos`: **faults**, every fault it injected, with the window
+  the detector should have noticed (the ground truth).
 """
 
 from sqlalchemy import (
@@ -32,6 +34,7 @@ from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 log_ingestor = MetaData()
 detector = MetaData(schema="detector")
 correlator = MetaData(schema="incidents")
+chaos_controller = MetaData(schema="chaos")
 
 log_events = Table(
     "log_events",
@@ -148,4 +151,21 @@ incident_events = Table(
     Column("notification", String(16)),
 )
 
-ALL = (log_ingestor, detector, correlator)
+faults = Table(
+    "faults",
+    chaos_controller,
+    Column("id", BigInteger, primary_key=True),
+    Column("scenario", String(32), nullable=False),
+    Column("target", String(64), nullable=False),
+    Column("params", JSONB, nullable=False),
+    Column("duration_s", BigInteger, nullable=False),
+    Column("requested_at", DateTime(timezone=True), nullable=False),
+    Column("started_at", DateTime(timezone=True)),
+    Column("planned_end", DateTime(timezone=True)),
+    Column("ended_at", DateTime(timezone=True)),
+    Column("status", String(16), nullable=False),
+    Column("error", Text),
+    Column("campaign_id", BigInteger),
+)
+
+ALL = (log_ingestor, detector, correlator, chaos_controller)

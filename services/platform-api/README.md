@@ -22,6 +22,11 @@ write to platform-db and keeps its own data, users first, in its own schema, `ap
   `/model-events` (ADR 0053). Lists
   come in keyset pages (`reading.py`). The other services' tables are described in
   `sources.py`, and a test checks them against those services' own definitions.
+- **Chaos** (ADR 0054): `/chaos/scenarios` and `/chaos/faults` for anyone signed in;
+  `POST /chaos/faults` starts one through chaos-controller (`controller.py`, with
+  `FAULT_TOKEN`): the admin any, for any length, the demo viewers at a scenario's own
+  length and together at most once in 10 minutes (`api.chaos_starts`); only the admin
+  stops one, `POST /chaos/faults/{id}/stop`.
 
 In Compose: `task up PROFILES=pipeline,api` (`api-migrate`, then `platform-api`; image:
 `Dockerfile`). Settings: `config.py`. Tests: `uv run pytest services/platform-api` (Docker running).

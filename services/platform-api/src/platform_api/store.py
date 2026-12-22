@@ -7,6 +7,9 @@
   never the token itself. A sign-in is a family: each refresh replaces its token by a
   new one in the same family (`replaced_at`), and logout or the reuse of a replaced token
   revokes the whole family (`revoked_at`).
+- **chaos_starts:** every fault started through the API (ADR 0054): by whom, with what
+  role, and the fault chaos-controller made (`chaos.faults`). chaos-controller does not
+  know who asked; this does. The viewers' rows are what the demo limit counts.
 
 Everything else the API shows belongs to another service, in that service's schema:
 log-ingestor's `log_events` and `log_templates`, the detector's `detector`, the
@@ -23,6 +26,7 @@ from sqlalchemy import (
     ForeignKey,
     Identity,
     Index,
+    Integer,
     MetaData,
     String,
     Table,
@@ -72,4 +76,18 @@ refresh_tokens = Table(
     Index(None, "family_id"),
     Index(None, "user_id"),
     Index(None, "expires_at"),
+)
+
+chaos_starts = Table(
+    "chaos_starts",
+    metadata,
+    Column("start_id", BigInteger, Identity(always=True), primary_key=True),
+    Column("user_id", BigInteger, ForeignKey(users.c.user_id, ondelete="CASCADE"), nullable=False),
+    Column("role", String(8), nullable=False),  # the user's, when it started
+    Column("scenario", String(32), nullable=False),
+    Column("duration_s", Integer),  # null: the scenario's own
+    Column("at", DateTime(timezone=True), nullable=False),  # the API's clock
+    Column("fault_id", BigInteger, nullable=False),  # chaos.faults.id (another schema: no key)
+    CheckConstraint(f"role IN {ROLES}", name="role"),
+    Index(None, "role", "at"),  # the demo limit: the viewers' latest start
 )
