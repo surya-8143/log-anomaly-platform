@@ -78,6 +78,19 @@ def test_neither_kind_is_accepted_as_the_other() -> None:
         tokens().read_refresh(tokens().access(ADA))
 
 
+def test_the_audience_alone_tells_the_kinds_apart() -> None:
+    """Each kind's own claims also differ, but a token with both kinds' claims is still
+    only the kind its audience says (`aud`): the claims may change, the audience not."""
+    both = {"name": "ada", "role": "admin", "jti": str(uuid4())}
+
+    with pytest.raises(InvalidTokenError):
+        tokens().read_access(signed({**both, "aud": REFRESH}))
+    with pytest.raises(InvalidTokenError):
+        tokens().read_refresh(signed({**both, "aud": ACCESS}))
+    assert tokens().read_access(signed({**both, "aud": ACCESS})) == ADA
+    assert tokens().read_refresh(signed({**both, "aud": REFRESH})).user_id == 7
+
+
 def test_an_expired_token_is_refused() -> None:
     an_hour_ago = datetime.now(UTC) - timedelta(hours=1)
 

@@ -8,21 +8,15 @@ import json
 import socket
 import time
 import uuid
-from dataclasses import dataclass
 
 import pytest
-from confluent_kafka import Producer
 
-from api_testing import Logged, example, log_line
+from api_testing import Logged, Topics, example, example_bytes, log_line, produce
 from ingestor_testing import Kafka, wait_until
 from platform_api.feed import Channel, Item, KafkaFeed, read
 from py_common import progress
 
 ORDERS = "shop-orders"
-
-
-def as_bytes(name: str, topic: str) -> bytes:
-    return json.dumps(example(topic, name)).encode()
 
 
 # ---------------------------------------------------------------- one message
@@ -45,8 +39,10 @@ def test_a_line_becomes_a_log_frame_with_what_filters_look_at() -> None:
 
 
 def test_an_anomaly_and_a_progress_marker_go_to_the_anomalies_channel() -> None:
-    anomaly = read("anomalies", as_bytes("trace-database-error", "anomalies"), None)
-    marker = read("anomalies", as_bytes("after-a-minute", "anomalies.progress"), progress.HEADERS)
+    anomaly = read("anomalies", example_bytes("anomalies", "trace-database-error"), None)
+    marker = read(
+        "anomalies", example_bytes("anomalies.progress", "after-a-minute"), progress.HEADERS
+    )
 
     assert anomaly is not None
     assert marker is not None
@@ -57,7 +53,7 @@ def test_an_anomaly_and_a_progress_marker_go_to_the_anomalies_channel() -> None:
 
 
 def test_an_incident_event_keeps_its_contract_and_drops_unknown_fields() -> None:
-    item = read("incidents", as_bytes("unknown-field-is-ignored", "events.live"), None)
+    item = read("incidents", example_bytes("events.live", "unknown-field-is-ignored"), None)
 
     assert item is not None
     sent = json.loads(item.text)
@@ -111,33 +107,6 @@ def test_a_message_that_breaks_its_contract_is_skipped_and_logged(
 # ---------------------------------------------------------------- the reader
 
 
-@dataclass(frozen=True)
-class Topics:
-    logs: str
-    anomalies: str
-    incidents: str
-
-    def of(self) -> dict[Channel, str]:
-        return {"logs": self.logs, "anomalies": self.anomalies, "incidents": self.incidents}
-
-
-@pytest.fixture
-def topics(kafka: Kafka) -> Topics:
-    name = uuid.uuid4().hex[:8]
-    found = Topics(f"logs.parsed.{name}", f"anomalies.{name}", f"events.live.{name}")
-    kafka.create_topics(found.logs)  # three partitions, as create-topics.sh makes it
-    kafka.create_topics(found.anomalies, found.incidents, partitions=1)
-    return found
-
-
-def produce(
-    kafka: Kafka, topic: str, value: bytes, headers: list[tuple[str, progress.Value]] | None = None
-) -> None:
-    producer = Producer({"bootstrap.servers": kafka.brokers})
-    producer.produce(topic, value=value, headers=headers)
-    assert producer.flush(30) == 0
-
-
 def test_it_reads_every_topic_from_the_newest_message(kafka: Kafka, topics: Topics) -> None:
     produce(kafka, topics.logs, log_line(message="before the API started"))
     received: list[Item] = []
@@ -146,14 +115,14 @@ def test_it_reads_every_topic_from_the_newest_message(kafka: Kafka, topics: Topi
     try:
         assert feed.ready.wait(30)
         produce(kafka, topics.logs, log_line(message="after"))
-        produce(kafka, topics.anomalies, as_bytes("window-database-errors", "anomalies"))
+        produce(kafka, topics.anomalies, example_bytes("anomalies", "window-database-errors"))
         produce(
             kafka,
             topics.anomalies,
-            as_bytes("after-a-minute", "anomalies.progress"),
+            example_bytes("anomalies.progress", "after-a-minute"),
             progress.HEADERS,
         )
-        produce(kafka, topics.incidents, as_bytes("resolved", "events.live"))
+        produce(kafka, topics.incidents, example_bytes("events.live", "resolved"))
         wait_until(lambda: len(received) >= 4, timeout_s=30)
     finally:
         feed.stop()
