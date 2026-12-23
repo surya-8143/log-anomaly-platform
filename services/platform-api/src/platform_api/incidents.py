@@ -18,28 +18,19 @@ time. Its detail adds:
   says how many of its anomalies meet it, and when it took the first.
 """
 
-from datetime import timedelta
 from http import HTTPStatus
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query
 from pydantic import BaseModel, Field, TypeAdapter
-from sqlalchemy import (
-    ColumnElement,
-    Connection,
-    Executable,
-    and_,
-    func,
-    or_,
-    select,
-    tuple_,
-)
+from sqlalchemy import Connection, Executable, and_, func, select, tuple_
 
 from platform_api import logs
 from platform_api.anomalies import Kind, Unseen
 from platform_api.auth import Needs, signed_in
 from platform_api.chaos import Fault, Ms
 from platform_api.config import PREFIX
+from platform_api.ground_truth import fault_until, meets_fault
 from platform_api.logs import LogLine
 from platform_api.reading import (
     DEFAULT_LIMIT,
@@ -72,9 +63,6 @@ MAX_TEMPLATES = 10
 MAX_SAMPLE_LINES = 100
 MAX_ERROR_LINES = 20
 _AFTER = TypeAdapter(tuple[Utc, str])
-# ADR 0043: a restart or a backlog outlasts a fault. logad chaos-eval has the same rule
-# (DEFAULT_MARGIN_S, Signal.meets): a change here changes it there too (ADR 0066).
-FAULT_MARGIN = timedelta(seconds=120)
 
 
 class Incident(BaseModel):
@@ -243,7 +231,7 @@ def incident(needs: Needs, incident_id: Annotated[str, Path(max_length=32)]) -> 
                 func.count().label("signals"),
                 func.min(incident_anomalies.c.joined_at).label("first_joined_at"),
             )
-            .select_from(faults.join(incident_anomalies, _meets()))
+            .select_from(faults.join(incident_anomalies, _meets))
             .where(incident_anomalies.c.incident_id == incident_id)
             .group_by(faults.c.id)
             .subquery()
@@ -252,7 +240,7 @@ def incident(needs: Needs, incident_id: Annotated[str, Path(max_length=32)]) -> 
             select(
                 faults,
                 chaos_starts.c.role.label("started_by"),
-                (faults.c.ended_at + FAULT_MARGIN).label("until"),
+                fault_until().label("until"),
                 hits.c.signals,
                 hits.c.first_joined_at,
             )
@@ -276,21 +264,12 @@ def incident(needs: Needs, incident_id: Annotated[str, Path(max_length=32)]) -> 
         )
 
 
-def _meets() -> ColumnElement[bool]:
-    """Whether an anomaly's lines' time meets a fault's span (ADR 0043's rule): from its
-    injection to FAULT_MARGIN after it was healed, or open while it is in place. A window's
-    end is excluded, so the minute that ends as the fault starts is not a sign of it; a
-    trace's last line is included. A fault never injected has no start: SQL's comparisons
-    with null are never true, so it meets nothing."""
-    anomaly, since = incident_anomalies, faults.c.started_at
-    reaches = or_(
-        and_(anomaly.c.kind == "window", anomaly.c.end_at > since),
-        and_(anomaly.c.kind != "window", anomaly.c.end_at >= since),
-    )
-    before_end = or_(
-        faults.c.ended_at.is_(None), anomaly.c.start_at <= faults.c.ended_at + FAULT_MARGIN
-    )
-    return and_(reaches, before_end)
+# Whether an anomaly's lines' time meets a fault's span (ADR 0043's rule, ground_truth.py).
+_meets = meets_fault(
+    incident_anomalies.c.start_at,
+    incident_anomalies.c.end_at,
+    window=incident_anomalies.c.kind == "window",
+)
 
 
 def _all(connection: Connection, query: Executable) -> list[dict[str, Any]]:

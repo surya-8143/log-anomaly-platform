@@ -7,6 +7,7 @@ import {
   duration,
   offset,
   precise,
+  share,
   span,
   tick,
   ticksWritten,
@@ -14,7 +15,9 @@ import {
 } from "./format";
 import {
   apart,
+  decades,
   last,
+  lonely,
   nearest,
   powersOfTen,
   spaced,
@@ -108,6 +111,59 @@ describe("the axis and the labels", () => {
       "2,000",
       "2K",
       "12.3K",
+    ]);
+  });
+});
+
+describe("lonely points", () => {
+  it("are those with a value and none beside them", () => {
+    const points = [
+      { t: 0, v: 5 }, // alone at the start
+      { t: 1, v: null },
+      { t: 2, v: 1 },
+      { t: 3, v: 2 },
+      { t: 4, v: null },
+      { t: 5, v: 7 }, // alone at the end
+    ];
+    expect(lonely(points)).toEqual([
+      { t: 0, v: 5 },
+      { t: 5, v: 7 },
+    ]);
+    expect(lonely([{ t: 0, v: 1 }])).toEqual([{ t: 0, v: 1 }]);
+    expect(lonely([{ t: 0, v: null }])).toEqual([]);
+  });
+});
+
+describe("a ratio axis", () => {
+  const of = (...values: (number | null)[]) => [values.map((v, i) => ({ t: i, v }))];
+
+  it("has a tick at each power of ten from the smallest share's to the highest's", () => {
+    expect(decades(of(0.04, 0.5, 664))).toEqual([0.01, 0.1, 1, 10, 100, 1000]);
+    expect(decades(of(0.2, 1))).toEqual([0.1, 1]); // a power of ten is its own decade
+    expect(decades(of(1, 1000))).toEqual([1, 10, 100, 1000]);
+  });
+
+  it("goes no lower than its least, and leaves 0 and gaps out", () => {
+    expect(decades(of(0, 0.000_02, null, 0.3))).toEqual([0.001, 0.01, 0.1, 1]);
+    expect(decades(of(0, 0.2, 1))).toEqual([0.1, 1]); // 0 is not the smallest share
+    expect(decades(of(0.000_02), 0.01)).toEqual([0.01, 0.1]);
+  });
+
+  it("has two ticks at least, and 0.1 to 1 with nothing to draw", () => {
+    expect(decades(of(3, 3))).toEqual([1, 10]);
+    expect(decades(of(0, null))).toEqual([0.1, 1]);
+    expect(decades([])).toEqual([0.1, 1]);
+  });
+
+  it("writes a share in two figures", () => {
+    expect([0.25, 0.0384, 1, 1.5, 22.968, 664.775, 1000].map(share)).toEqual([
+      "0.25×",
+      "0.038×",
+      "1×",
+      "1.5×",
+      "23×",
+      "660×",
+      "1,000×",
     ]);
   });
 });

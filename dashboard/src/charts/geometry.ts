@@ -57,6 +57,28 @@ export function powersOfTen(top: number): number[] {
 }
 
 /**
+ * A ratio axis's ticks: each power of ten from the one at or below the smallest value above
+ * 0 (but not below `least`) to the one at or above the highest; 1 at least, at most both.
+ */
+export function decades(lists: Iterable<readonly Point[]>, least = 0.001): number[] {
+  let low = Infinity;
+  let high = 0;
+  for (const points of lists) {
+    for (const { v } of points) {
+      if (v !== null && v > 0) {
+        low = Math.min(low, v);
+        high = Math.max(high, v);
+      }
+    }
+  }
+  if (high === 0) return [0.1, 1];
+  // A hair of slack: Math.log10(1000) may come out a hair under 3.
+  const from = Math.floor(Math.log10(Math.max(low, least)) + 1e-9);
+  const to = Math.max(Math.ceil(Math.log10(high) - 1e-9), from + 1);
+  return Array.from({ length: to - from + 1 }, (_, i) => Number((10 ** (from + i)).toPrecision(1)));
+}
+
+/**
  * The ticks (ascending) whose labels can be read: from the bottom up, each kept only if
  * it sits at least `gap` px above the last one kept. On a log axis 0 and 1 sit close.
  */
@@ -73,6 +95,16 @@ export function spaced(ticks: readonly number[], yOf: (tick: number) => number, 
 export function apart(ys: readonly number[], gap: number): boolean {
   const sorted = [...ys].sort((a, b) => a - b);
   return sorted.every((y, i) => i === 0 || y - (sorted[i - 1] ?? 0) >= gap);
+}
+
+/** The points with a value but none beside them: a line through one point draws nothing. */
+export function lonely(points: readonly Point[]): Point[] {
+  return points.filter(
+    (point, i) =>
+      point.v !== null &&
+      (points[i - 1]?.v ?? null) === null &&
+      (points[i + 1]?.v ?? null) === null,
+  );
 }
 
 /** The last point that has a value, if any. */
