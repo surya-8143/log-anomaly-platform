@@ -53,6 +53,7 @@ oasdiff matches a line by the method, the path and the words, in any case, with 
 
 - **Its own folder.** `breaking.py` writes the base document, the new one and the accepted lines into a temporary folder under `.cache/`. It mounts only that folder, read-only. The container never sees the rest of the repo, `.env` among it.
 - **No network.** It runs with `--network none`, no capabilities and `no-new-privileges`, and with `--allow-external-refs=false`, so a `$ref` in a document fetches nothing.
+- **Not as root.** On Linux and macOS it runs as the user running the check (`--user`). The temporary folder is that user's alone, and root without capabilities could not read it: the first CI run failed that way ("permission denied"). Docker Desktop on Windows shares files with no owner to match.
 - **A pinned image.** It is pinned by digest (`tufin/oasdiff:v1.46.0@sha256:00cd5ef3…`, linux/amd64): a tag can be moved to other code.
 - **Never `--open`,** which uploads the comparison to oasdiff.com.
 

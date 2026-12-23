@@ -21,12 +21,14 @@ later change.
 
 oasdiff gets a folder with only the three files it compares, read-only, and no network:
 it never sees the rest of the repo (`.env` among it), and fetches nothing a document
-names (`--allow-external-refs=false`).
+names (`--allow-external-refs=false`). It runs as this user, not root, where there are
+user IDs.
 """
 
 from __future__ import annotations
 
 import argparse
+import os
 import shutil
 import subprocess
 import sys
@@ -43,6 +45,17 @@ IMAGE = (
 )
 DEPRECATION_DAYS = 7  # the least time between deprecating something and its sunset
 WORK = ROOT / ".cache"  # where the folder for oasdiff is made (gitignored, on this drive)
+
+
+def as_this_user() -> list[str]:
+    """`docker run`'s option to run as this user, where there are user IDs (Linux, macOS):
+    the folder is this user's alone, and without capabilities root could not read it.
+    Docker Desktop on Windows shares files with no owner to match."""
+    if sys.platform == "win32":
+        user: list[str] = []
+    else:
+        user = ["--user", f"{os.getuid()}:{os.getgid()}"]
+    return user
 
 
 @dataclass(frozen=True)
@@ -94,7 +107,7 @@ def check(base: str, revision: str, accepted: str = "") -> Verdict:
         run = subprocess.run(  # noqa: S603 (a fixed program; arguments made here)
             [
                 program("docker"), "run", "--rm", "--network", "none", "--cap-drop", "ALL",
-                "--security-opt", "no-new-privileges",
+                "--security-opt", "no-new-privileges", *as_this_user(),
                 "--volume", f"{specs.as_posix()}:/specs:ro", "--workdir", "/specs",
                 IMAGE,
                 "breaking", "base.json", "revision.json",
