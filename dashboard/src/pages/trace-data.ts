@@ -27,6 +27,19 @@ export function summary(lines: readonly Line[]): TraceSummary | null {
   };
 }
 
+/**
+ * Where the back link goes, and what it says: the view the trace was opened from, Live
+ * Logs or an incident, its address kept; else Live Logs.
+ */
+export function backTo(state: unknown): { to: string; label: string } {
+  const back = (state as { back?: unknown } | null)?.back;
+  if (typeof back === "string") {
+    if (/^\/logs(\?|$)/.test(back)) return { to: back, label: "Live Logs" };
+    if (/^\/incidents\/[^/?#]+$/.test(back)) return { to: back, label: "Incident" };
+  }
+  return { to: "/logs", label: "Live Logs" };
+}
+
 /** Milliseconds from `start` to `time`, to the microsecond. */
 export function sinceStart(time: string, start: string): number {
   return (instant(time) - instant(start)) / 1_000;

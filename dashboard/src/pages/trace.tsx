@@ -10,7 +10,7 @@ import { Refused, Waiting } from "@/components/states";
 import { Status } from "@/components/status";
 import { Button } from "@/components/ui/button";
 import { HISTORY } from "./live-logs-data";
-import { isTraceId, sinceStart, summary } from "./trace-data";
+import { backTo, isTraceId, sinceStart, summary } from "./trace-data";
 
 /**
  * One request's lines, in every service it went through, from its first line (PLAN 7.2,
@@ -48,10 +48,10 @@ export function Trace() {
   return (
     <section className="flex flex-col gap-4">
       <Link
-        to={back}
+        to={back.to}
         className="inline-flex w-fit items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"
       >
-        <ArrowLeft className="size-4" aria-hidden /> Live Logs
+        <ArrowLeft className="size-4" aria-hidden /> {back.label}
       </Link>
       <header>
         <h1 className="text-xl font-semibold">Trace</h1>
@@ -130,7 +130,7 @@ export function Trace() {
                     <td className="px-3 py-1.5">
                       <LogLevel severity={line.severity} />
                     </td>
-                    <td className="px-3 py-1.5 break-all">{line.message}</td>
+                    <td className="px-3 py-1.5 wrap-break-word">{line.message}</td>
                     <td className="px-3 py-1.5 text-muted-foreground">{line.span_id ?? "none"}</td>
                   </tr>
                 ))}
@@ -152,10 +152,4 @@ export function Trace() {
       )}
     </section>
   );
-}
-
-/** Where "Live Logs" goes back to: the view the trace was opened from, else the page. */
-function backTo(state: unknown): string {
-  const back = (state as { back?: unknown } | null)?.back;
-  return typeof back === "string" && back.startsWith("/logs") ? back : "/logs";
 }

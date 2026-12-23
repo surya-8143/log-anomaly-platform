@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Line } from "./live-logs-data";
-import { isTraceId, sinceStart, summary } from "./trace-data";
+import { backTo, isTraceId, sinceStart, summary } from "./trace-data";
 
 function line(event_id: string, time: string, service: string, severity: string | null): Line {
   return {
@@ -43,5 +43,30 @@ describe("a trace", () => {
   it("times each line from its first, to the microsecond", () => {
     expect(sinceStart("2026-12-22T22:41:00.000250Z", "2026-12-22T22:41:00Z")).toBe(0.25);
     expect(sinceStart("2026-12-22T22:41:01.5Z", "2026-12-22T22:41:00.5Z")).toBe(1_000);
+  });
+});
+
+describe("the trace page's back link", () => {
+  it("returns to the Live Logs view or the incident it was opened from", () => {
+    expect(backTo({ back: "/logs?service=shop-orders&level=error" })).toEqual({
+      to: "/logs?service=shop-orders&level=error",
+      label: "Live Logs",
+    });
+    expect(backTo({ back: "/logs" })).toEqual({ to: "/logs", label: "Live Logs" });
+    expect(backTo({ back: "/incidents/a1b2" })).toEqual({
+      to: "/incidents/a1b2",
+      label: "Incident",
+    });
+  });
+
+  it("goes to Live Logs from anywhere else", () => {
+    const live = { to: "/logs", label: "Live Logs" };
+
+    for (const state of [null, undefined, {}, { back: 4 }, { back: "/" }, { back: "/logsy" }]) {
+      expect(backTo(state)).toEqual(live);
+    }
+    for (const back of ["/incidents", "/incidents/", "/incidents/a/b", "//elsewhere/logs"]) {
+      expect(backTo({ back })).toEqual(live);
+    }
   });
 });

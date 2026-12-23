@@ -72,7 +72,9 @@ MAX_TEMPLATES = 10
 MAX_SAMPLE_LINES = 100
 MAX_ERROR_LINES = 20
 _AFTER = TypeAdapter(tuple[Utc, str])
-FAULT_MARGIN = timedelta(seconds=120)  # ADR 0043: a restart or a backlog outlasts a fault
+# ADR 0043: a restart or a backlog outlasts a fault. logad chaos-eval has the same rule
+# (DEFAULT_MARGIN_S, Signal.meets): a change here changes it there too (ADR 0066).
+FAULT_MARGIN = timedelta(seconds=120)
 
 
 class Incident(BaseModel):
