@@ -49,6 +49,24 @@
   --border: oklch(0.922 0 0);
   --input: oklch(0.922 0 0);
   --ring: oklch(0.708 0 0);
+  /* Charts (ADR 0064): the series' colours in a fixed order, checked by the dataviz
+     validator on the card surface (white here, #171717 under .dark); the chart's own
+     greys; status colours, which always come with an icon and a word. */
+  --series-1: #257de0;
+  --series-2: #f47230;
+  --series-3: #00b894;
+  --series-4: #f2a600;
+  --series-5: #ee7fac;
+  --series-6: #008a17;
+  --series-7: #6a4ce2;
+  --series-8: #ec4647;
+  --chart-grid: #e7e7e7;
+  --chart-axis: #c2c2c2;
+  --chart-reference: #666666;
+  --status-good: #0aac23;
+  --status-warning: #fbb315;
+  --status-serious: #f18a59;
+  --status-critical: #dc3c3d;
 }
 
 .dark {
@@ -70,6 +88,17 @@
   --border: oklch(1 0 0 / 10%);
   --input: oklch(1 0 0 / 15%);
   --ring: oklch(0.556 0 0);
+  --series-1: #338ced;
+  --series-2: #e76624;
+  --series-3: #00a888;
+  --series-4: #d28e05;
+  --series-5: #e24d8b;
+  --series-6: #0aac23;
+  --series-7: #9887ef;
+  --series-8: #eb6263;
+  --chart-grid: #303030;
+  --chart-axis: #474747;
+  --chart-reference: #9c9c9c;
 }
 
 @layer base {

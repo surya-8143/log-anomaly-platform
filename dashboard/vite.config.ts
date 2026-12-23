@@ -32,5 +32,8 @@ export default defineConfig({
   },
   test: {
     include: ["src/**/*.test.ts"],
+    // The tests' clock is away from UTC, by a half hour too, so a test of local midnight
+    // means the same here and in CI, whose machines run in UTC (ADR 0064).
+    env: { TZ: "Asia/Kolkata" },
   },
 });

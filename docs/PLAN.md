@@ -341,6 +341,8 @@ log-anomaly-platform/
   - **Templates:** catalog, frequency, first seen.
   - **Models:** versions, metrics, champion/challenger, drift charts.
   - **Chaos Lab:** run a scenario and watch detection live with a time-to-detect timer.
+  - On 2026-12-23 the user chose: the charts drawn in SVG with d3-scale and d3-shape (with their type packages), rather than a chart library; @tanstack/react-virtual for the Live Logs stream. The pages come in five parts: (a) Overview, (b) Live Logs, (c) Incidents, (d) Templates and Models, (e) Chaos Lab.
+  - (a) The Overview ([ADR 0064](adr/0064-overview-charts.md)): tiles for the services alerting, the open incidents, the newest minute's log lines and the newest log line; the open incidents; each service's score against its threshold, on a log axis; and the log volume a minute, over 1 hour to 7 days up to the newest minute the detector scored. The charts (`src/charts/`) have colours that follow the service (the dataviz palette, validated), breaks where a bin is missing, a crosshair and tooltip that the keyboard drives too, and a table of every number.
 - [ ] 7.3 UX: dark and light themes; loading, empty and error states; responsive; keyboard-accessible.
 - [ ] 7.4 Tests: Vitest + React Testing Library + MSW. Production build served from an nginx image.
 - **Done when:** a full chaos run can be watched end to end in the UI, and the component tests pass.

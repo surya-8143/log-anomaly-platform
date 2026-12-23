@@ -1,0 +1,139 @@
+import { describe, expect, it } from "vitest";
+import { colorOf, inOrder } from "./colors";
+import { axisNumber, bin, clock, tick, value } from "./format";
+import {
+  apart,
+  last,
+  nearest,
+  powersOfTen,
+  spaced,
+  times,
+  top,
+  valueAt,
+  withGaps,
+} from "./geometry";
+
+const MINUTE = 60_000;
+
+describe("nearest", () => {
+  it("snaps to the nearest time, the earlier on a tie", () => {
+    const all = [0, 10, 20, 30];
+
+    expect([-5, 0, 4, 5, 6, 26, 99].map((t) => nearest(all, t))).toEqual([0, 0, 0, 0, 1, 3, 3]);
+    expect(nearest([], 5)).toBe(-1);
+    expect(nearest([7], 100)).toBe(0);
+  });
+});
+
+describe("withGaps", () => {
+  it("breaks the line where a bin is missing, and only there", () => {
+    const points = [0, 1, 2, 5, 6].map((m) => ({ t: m * MINUTE, v: m }));
+
+    expect(withGaps(points, MINUTE)).toEqual([
+      { t: 0, v: 0 },
+      { t: MINUTE, v: 1 },
+      { t: 2 * MINUTE, v: 2 },
+      { t: 3 * MINUTE, v: null },
+      { t: 5 * MINUTE, v: 5 },
+      { t: 6 * MINUTE, v: 6 },
+    ]);
+  });
+});
+
+describe("the axis and the labels", () => {
+  it("takes every time once, in order, leaving out gaps", () => {
+    expect(
+      times([
+        [
+          { t: 2, v: 1 },
+          { t: 1, v: null },
+        ],
+        [
+          { t: 2, v: 3 },
+          { t: 0, v: 4 },
+        ],
+      ]),
+    ).toEqual([0, 2]);
+  });
+
+  it("tops the value axis at the highest value, or 1 when all are 0", () => {
+    expect(top([[{ t: 0, v: 3 }], [{ t: 0, v: 12.5 }]])).toBe(12.5);
+    expect(top([[{ t: 0, v: 0 }], [{ t: 0, v: null }]])).toBe(1);
+  });
+
+  it("puts a log axis's ticks at 0 and each power of ten up to the top", () => {
+    expect(powersOfTen(0.4)).toEqual([0, 1]);
+    expect(powersOfTen(4.38)).toEqual([0, 1, 10]);
+    expect(powersOfTen(10_000)).toEqual([0, 1, 10, 100, 1_000, 10_000]);
+  });
+
+  it("drops a tick whose label would touch the one below it", () => {
+    const yOf = (tick: number) => 100 - tick * 4; // 4 px a unit, up from 100
+    expect(spaced([0, 1, 5, 10, 20], yOf, 14)).toEqual([0, 5, 10, 20]);
+    expect(spaced([0, 10, 20], yOf, 14)).toEqual([0, 10, 20]);
+    expect(spaced([0, 3, 4], yOf, 14)).toEqual([0, 4]); // measured from the one kept, 0
+    expect(spaced([], yOf, 14)).toEqual([]);
+  });
+
+  it("tells whether labels are far enough apart to read", () => {
+    expect(apart([10, 40, 25], 14)).toBe(true);
+    expect(apart([10, 40, 20], 14)).toBe(false);
+    expect(apart([10, 24], 14)).toBe(true); // exactly the gap is far enough
+  });
+
+  it("finds the last value and the value at a time", () => {
+    const points = [
+      { t: 0, v: 1 },
+      { t: 1, v: 2 },
+      { t: 2, v: null },
+    ];
+
+    expect(last(points)).toEqual({ t: 1, v: 2 });
+    expect([valueAt(points, 1), valueAt(points, 2), valueAt(points, 9)]).toEqual([2, null, null]);
+  });
+
+  it("writes numbers in full under 10,000 and compact past it, one style per axis", () => {
+    expect([axisNumber(8_000)(2_000), axisNumber(20_000)(2_000), value(12_345)]).toEqual([
+      "2,000",
+      "2K",
+      "12.3K",
+    ]);
+  });
+});
+
+describe("times", () => {
+  // The reader's own locale writes the words; these check what every locale shares.
+  it("tick the date at local midnight and the time in 24 hours otherwise", () => {
+    expect(tick(new Date(2026, 11, 22, 0, 0))).not.toMatch(/\d:\d/);
+    expect(tick(new Date(2026, 11, 22, 0, 0))).toMatch(/22/);
+    expect(tick(new Date(2026, 11, 22, 13, 5))).toMatch(/13\D05/);
+    expect(tick(new Date(2026, 11, 22, 0, 30))).toMatch(/00\D30/);
+  });
+
+  it("write a bin's span, and the time of day to the second", () => {
+    const start = new Date(2026, 11, 22, 4, 38).getTime();
+
+    expect(bin(start, 60_000)).toMatch(/04\D38$/);
+    expect(bin(start, 4 * 60_000)).toMatch(/04\D38–04\D42$/);
+    expect(clock(new Date(2026, 11, 22, 16, 43, 1))).toMatch(/16\D43\D01/);
+  });
+});
+
+describe("colours", () => {
+  it("follow the service, never its place in the list", () => {
+    const all = ["shop-payments", "zeta", "shop-storefront", "alpha"];
+
+    expect(inOrder(all)).toEqual(["shop-storefront", "shop-payments", "alpha", "zeta"]);
+    expect(colorOf("shop-payments", all)).toBe("var(--series-3)");
+    expect(colorOf("shop-payments", ["shop-payments"])).toBe("var(--series-3)");
+    expect(colorOf("alpha", all)).toBe("var(--series-4)");
+    expect(colorOf("zeta", all)).toBe("var(--series-5)");
+  });
+
+  it("are the chart's grey past the eighth slot", () => {
+    const all = ["a", "b", "c", "d", "e", "f"];
+
+    expect(colorOf("e", all)).toBe("var(--series-8)");
+    expect(colorOf("f", all)).toBe("var(--chart-reference)");
+  });
+});
