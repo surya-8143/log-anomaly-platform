@@ -2,7 +2,7 @@
   "name": "loadtest",
   "version": "0.1.0",
   "private": true,
-  "description": "k6 scripts: the shop's simulated shoppers (task 3.6), later the load tests (task 8.2).",
+  "description": "k6 scripts: the shop's simulated shoppers (task 3.6) and the load tests (task 8.2, ADR 0074).",
   "type": "module",
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",

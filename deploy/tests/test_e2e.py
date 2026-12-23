@@ -17,28 +17,34 @@ settings is quick and always runs.
 """
 
 import json
-import os
-import re
-import secrets
 import shutil
 import subprocess
-import sys
 import time
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass
 from datetime import timedelta
-from pathlib import Path
-from typing import Any, LiteralString
 
-import psycopg
 import pytest
 
 from deploy_testing import ROOT
+from stack_testing import (
+    ADMIN,
+    COMPOSE_FILE,
+    TEST_FILE,
+    Project,
+    Stack,
+    compose_command,
+    environment,
+    fixed_ports,
+    without_settings,
+)
 
 PROJECT = "log-anomaly-e2e"
-FILES = (ROOT / "docker-compose.yml", ROOT / "deploy" / "e2e" / "compose.yml")
-ENV_FILE = ROOT / "deploy" / "e2e" / "e2e.env"
-PROFILES = ("shop", "pipeline", "chaos", "detector", "api")
+E2E = Project(
+    PROJECT,
+    files=(COMPOSE_FILE, TEST_FILE),
+    profiles=("shop", "pipeline", "chaos", "detector", "api"),
+    judges=("log-ingestor", "detector", "correlator", "chaos-controller"),
+)
 # What the test starts; Compose adds what they depend on (not Redpanda Console or MLflow).
 SERVICES = (
     "shop-traffic",
@@ -50,7 +56,6 @@ SERVICES = (
     "platform-api",
     "dashboard",
 )
-ADMIN = "admin"  # the dashboard's admin account, which api-migrate creates
 FAULT = "db_outage"
 FAULT_S = 60
 MARGIN_S = 120  # a fault's effects count until this long after its end (ADR 0043)
@@ -61,69 +66,10 @@ MARGIN_S = 120  # a fault's effects count until this long after its end (ADR 004
 SCORED_FIRST = 3
 POLL_S = 5.0
 # The browser's test (ADR 0073), run with the Playwright in the root's node_modules (npm ci).
-E2E = ROOT / "e2e"
+PLAYWRIGHT_DIR = ROOT / "e2e"
 PLAYWRIGHT = ROOT / "node_modules" / "@playwright" / "test" / "cli.js"
 PLAYWRIGHT_TIMEOUT_S = 25 * 60  # its own limit is 20 minutes (e2e/playwright.config.ts)
 
-
-@dataclass
-class Stack:
-    """The end-to-end project, driven through `docker compose`."""
-
-    env: dict[str, str]
-    database_url: str = ""
-    dashboard_url: str = ""
-
-    def run(self, *args: str, timeout_s: float = 300) -> subprocess.CompletedProcess[str]:
-        options = ["--project-name", PROJECT, "--env-file", str(ENV_FILE)]
-        for path in FILES:
-            options += ["--file", str(path)]
-        for profile in PROFILES:
-            options += ["--profile", profile]
-        return compose_command([*options, *args], self.env, timeout_s)
-
-    def compose(self, *args: str, timeout_s: float = 300) -> str:
-        """Run `docker compose` on the project; its output. Fails the test if it fails."""
-        result = self.run(*args, timeout_s=timeout_s)
-        if result.returncode != 0:
-            pytest.fail(
-                f"docker compose {' '.join(args)} failed ({result.returncode}):\n"
-                f"{result.stderr[-4000:]}"
-            )
-        return result.stdout
-
-    def down(self) -> None:
-        """Remove the project's containers, network and volumes (only this project's)."""
-        self.compose("down", "--volumes", "--remove-orphans", "--timeout", "10")
-
-    def query(self, sql: LiteralString, **params: Any) -> list[tuple[Any, ...]]:
-        with psycopg.connect(self.database_url, connect_timeout=10) as connection:
-            return connection.execute(sql, params or None).fetchall()
-
-    def diagnosis(self) -> str:
-        """What the stack is doing, for a failure's message: its containers, what
-        platform-db holds and the last lines of the services that judge."""
-        parts = [self.run("ps", "--all", "--format", "{{.Service}}: {{.Status}}").stdout]
-        try:
-            ((events, minutes, anomalies, incidents, opened),) = self.query(COUNTS_SQL)
-            parts.append(
-                f"log events {events}, scored minutes {minutes}, anomalies {anomalies},"
-                f" incidents {incidents} ({opened} open)"
-            )
-        except psycopg.Error as error:
-            parts.append(f"platform-db: {type(error).__name__}")
-        services = ("log-ingestor", "detector", "correlator", "chaos-controller")
-        parts.append(self.run("logs", "--no-color", "--tail", "25", *services).stdout)
-        return "\n".join(parts)
-
-
-COUNTS_SQL = """
-SELECT (SELECT count(*) FROM log_events),
-       (SELECT count(DISTINCT start_at) FROM detector.window_scores),
-       (SELECT count(*) FROM detector.anomalies),
-       (SELECT count(*) FROM incidents.incidents),
-       (SELECT count(*) FROM incidents.incidents WHERE status = 'open')
-"""
 
 READY_SQL = """
 SELECT count(DISTINCT start_at) >= %(scored)s
@@ -166,73 +112,6 @@ ORDER BY s.start_id
 """
 
 
-def compose_command(
-    args: list[str], env: dict[str, str], timeout_s: float
-) -> subprocess.CompletedProcess[str]:
-    docker = shutil.which("docker")
-    if docker is None:
-        pytest.skip("no docker command on this machine")
-    return subprocess.run(  # noqa: S603 (fixed arguments, no shell)
-        [docker, "compose", *args],
-        env=env,
-        cwd=ROOT,
-        capture_output=True,
-        encoding="utf-8",
-        errors="replace",
-        timeout=timeout_s,
-        check=False,
-    )
-
-
-def compose_variables() -> set[str]:
-    """Every variable the Compose files read (${NAME}, ${NAME:-default})."""
-    found: set[str] = set()
-    for path in FILES:
-        found |= set(re.findall(r"\$\{(\w+)", path.read_text(encoding="utf-8")))
-    return found
-
-
-def without_settings() -> dict[str, str]:
-    """This environment without the stack's settings. Compose prefers the environment to
-    --env-file, and task puts .env's settings into the environment: so every variable the
-    Compose files read is taken out, and so is every COMPOSE_* (they steer Compose)."""
-    read = compose_variables()
-    return {
-        name: value
-        for name, value in os.environ.items()
-        if name not in read and not name.startswith("COMPOSE_")
-    }
-
-
-def environment() -> dict[str, str]:
-    """The environment `docker compose` runs in: no setting from .env; a new FAULT_TOKEN,
-    admin password and JWT secret, which only the test knows and the stack goes with; and
-    the Docker socket's group. None of them is ever shown."""
-    env = without_settings()
-    env["FAULT_TOKEN"] = secrets.token_urlsafe(32)
-    env["API_ADMIN_USERNAME"] = ADMIN
-    env["API_ADMIN_PASSWORD"] = secrets.token_urlsafe(24)  # 32 characters (at least 12)
-    env["JWT_SECRET"] = secrets.token_urlsafe(48)  # 64 characters (at least 32)
-    env["DOCKER_SOCKET_GID"] = socket_group()
-    return env
-
-
-def socket_group() -> str:
-    """The group of Docker's socket, which chaos-controller joins (docker-compose.yml): the
-    docker group on Linux (CI), root's group in Docker Desktop's VM."""
-    socket = Path("/var/run/docker.sock")
-    if sys.platform == "linux" and socket.exists():
-        return str(socket.stat().st_gid)
-    return "0"
-
-
-def env_file() -> dict[str, str]:
-    """e2e.env's settings (NAME=value lines; # starts a comment line)."""
-    lines = ENV_FILE.read_text(encoding="utf-8").splitlines()
-    settings = (line.partition("=") for line in lines if line and not line.startswith("#"))
-    return {name: value for name, _, value in settings}
-
-
 def check_isolated(stack: Stack) -> None:
     """Before anything starts: the project is the test's own, nothing is published on a
     fixed port (the everyday stack's), the detector needs no MLflow, and nothing of .env
@@ -243,13 +122,7 @@ def check_isolated(stack: Stack) -> None:
     problems = []
     if config["name"] != PROJECT:
         problems.append(f"the project is {config['name']}, not {PROJECT}")
-    fixed = sorted(
-        name
-        for name, service in services.items()
-        for port in service.get("ports", [])
-        if port.get("published")
-    )
-    if fixed:
+    if fixed := fixed_ports(services):
         problems.append(f"published on fixed ports: {', '.join(fixed)}")
     if "mlflow" in services or "mlflow" in services["detector"].get("depends_on", {}):
         problems.append("the detector would wait for MLflow")
@@ -276,32 +149,18 @@ def check_isolated(stack: Stack) -> None:
     for name in ("otel-collector", "chaos-controller"):
         if environments[name].get("COMPOSE_PROJECT") != PROJECT:
             problems.append(f"{name} would act on another project's containers")
-    if environments["platform-db"].get("POSTGRES_PASSWORD") != env_file()["PLATFORM_DB_PASSWORD"]:
+    if (
+        environments["platform-db"].get("POSTGRES_PASSWORD")
+        != E2E.settings()["PLATFORM_DB_PASSWORD"]
+    ):
         problems.append("platform-db's password is not e2e.env's")
     if problems:
         pytest.fail("the end-to-end stack is not isolated: " + "; ".join(problems))
 
 
-@pytest.fixture
-def busy_environment(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The environment as `task` makes it from a filled-in .env, with made-up values."""
-    for name, value in {
-        "DISCORD_WEBHOOK_URL": "https://discord.com/api/webhooks/1/not-a-real-one",
-        "FAULT_TOKEN": "the-users-own-fault-token",
-        "PLATFORM_DB_PASSWORD": "the-users-own-password",
-        "API_ADMIN_USERNAME": "the-users-own-admin",
-        "API_ADMIN_PASSWORD": "the-users-own-admin-password",
-        "JWT_SECRET": "the-users-own-jwt-secret",
-        "COMPOSE_PROJECT_NAME": "log-anomaly-platform",
-        "COMPOSE_PROFILES": "ml",
-        "TRAFFIC_START_HOUR": "3",
-    }.items():
-        monkeypatch.setenv(name, value)
-
-
 @pytest.mark.usefixtures("docker", "busy_environment")
 def test_the_end_to_end_project_takes_nothing_from_the_users_settings() -> None:
-    stack = Stack(environment())
+    stack = Stack(E2E, environment(E2E))
     check_isolated(stack)
     config = json.loads(stack.compose("config", "--format", "json"))
     assert config["services"]["shop-traffic"]["environment"]["TRAFFIC_START_HOUR"] == "18"
@@ -311,8 +170,9 @@ def test_the_end_to_end_project_takes_nothing_from_the_users_settings() -> None:
 def test_the_everyday_project_keeps_its_own_containers() -> None:
     """Without the test's override, the Collector and chaos-controller act on the everyday
     project, as before. (e2e.env stands in for .env, so no user setting is read.)"""
-    options = ["--env-file", str(ENV_FILE), "--profile", "*"]
-    result = compose_command([*options, "config", "--format", "json"], without_settings(), 120)
+    options = ["--env-file", str(E2E.env_file), "--profile", "*"]
+    env = without_settings(E2E.files)
+    result = compose_command([*options, "config", "--format", "json"], env, 120)
     assert result.returncode == 0, result.stderr
     services = json.loads(result.stdout)["services"]
     for name in ("otel-collector", "chaos-controller"):
@@ -322,7 +182,7 @@ def test_the_everyday_project_keeps_its_own_containers() -> None:
 @pytest.fixture(scope="module")
 def stack(docker: None) -> Iterator[Stack]:
     """The stack, built and started, then removed with its volumes."""
-    stack = Stack(environment())
+    stack = Stack(E2E, environment(E2E))
     check_isolated(stack)
     stack.down()  # whatever an interrupted run left behind
     try:
@@ -330,11 +190,7 @@ def stack(docker: None) -> Iterator[Stack]:
             "up", "--detach", "--build", "--wait", "--wait-timeout", "600", *SERVICES,
             timeout_s=1800,
         )  # fmt: skip
-        host, _, port = stack.compose("port", "platform-db", "5432").strip().rpartition(":")
-        password = env_file()["PLATFORM_DB_PASSWORD"]
-        stack.database_url = f"postgresql://platform:{password}@{host}:{port}/platform"
-        host, _, port = stack.compose("port", "dashboard", "8080").strip().rpartition(":")
-        stack.dashboard_url = f"http://{host}:{port}"
+        stack.connect_platform_db()
         yield stack
     finally:
         stack.down()
@@ -430,15 +286,16 @@ def test_the_dashboard_follows_a_chaos_run(stack: Stack) -> None:
         pytest.fail("no Playwright: install the JS packages first (npm ci, in the repo root)")
     wait_for_quiet(stack)
     ((last,),) = stack.query(LAST_FAULT_SQL)
-    env = without_settings() | {
-        "DASHBOARD_URL": stack.dashboard_url,
+    host, port = stack.address("dashboard", 8080)
+    env = without_settings(E2E.files) | {
+        "DASHBOARD_URL": f"http://{host}:{port}",
         "E2E_ADMIN_USERNAME": ADMIN,
         "E2E_ADMIN_PASSWORD": stack.env["API_ADMIN_PASSWORD"],
     }
     result = subprocess.run(  # noqa: S603 (fixed arguments, no shell)
         [node, str(PLAYWRIGHT), "test"],
         env=env,
-        cwd=E2E,
+        cwd=PLAYWRIGHT_DIR,
         capture_output=True,
         encoding="utf-8",
         errors="replace",

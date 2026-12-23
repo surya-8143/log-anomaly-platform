@@ -74,3 +74,5 @@ desktop.ini
 
 # --- Local caches (uv cache on this drive, see .env) ---
 .cache/
+# k6's summaries from the load tests (task perf); the results are in docs/results/.
+loadtest/results/

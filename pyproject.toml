@@ -91,6 +91,7 @@ known-first-party = [
     "correlator_testing",
     "api_testing",
     "deploy_testing",
+    "stack_testing",
 ]
 
 [tool.ruff.lint.per-file-ignores]
@@ -138,13 +139,15 @@ ignore_missing_imports = true
 # ---------------------------------------------------------------- pytest
 [tool.pytest.ini_options]
 # importlib mode lets two packages both have tests/test_config.py.
-# -m "not e2e": the end-to-end test runs only when asked for (`task test:e2e`, ADR 0045);
-# a later -m on the command line wins.
+# -m "not e2e and not perf": the end-to-end tests and the load tests run only when asked
+# for (`task test:e2e`, ADR 0045; `task perf`, ADR 0074); a later -m on the command line wins.
 addopts = [
-    "--import-mode=importlib", "-ra", "--strict-markers", "--strict-config", "-m", "not e2e",
+    "--import-mode=importlib", "-ra", "--strict-markers", "--strict-config",
+    "-m", "not e2e and not perf",
 ]
 markers = [
-    "e2e: the whole stack in Compose, about 8 minutes (deploy/tests/test_e2e.py, ADR 0045)",
+    "e2e: the whole stack in Compose, about 20 minutes (deploy/tests/test_e2e.py, ADR 0045)",
+    "perf: the pipeline under load, about 25 minutes (deploy/tests/test_perf.py, ADR 0074)",
 ]
 testpaths = ["libs", "services", "ml", "deploy"]
 # Test helper modules imported by name (importlib mode puts no test folder on the path).

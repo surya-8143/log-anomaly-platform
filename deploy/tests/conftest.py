@@ -36,3 +36,20 @@ def redpanda(network: Network) -> Iterator[DockerContainer]:
     )
     with container:
         yield container
+
+
+@pytest.fixture
+def busy_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The environment as `task` makes it from a filled-in .env, with made-up values."""
+    for name, value in {
+        "DISCORD_WEBHOOK_URL": "https://discord.com/api/webhooks/1/not-a-real-one",
+        "FAULT_TOKEN": "the-users-own-fault-token",
+        "PLATFORM_DB_PASSWORD": "the-users-own-password",
+        "API_ADMIN_USERNAME": "the-users-own-admin",
+        "API_ADMIN_PASSWORD": "the-users-own-admin-password",
+        "JWT_SECRET": "the-users-own-jwt-secret",
+        "COMPOSE_PROJECT_NAME": "log-anomaly-platform",
+        "COMPOSE_PROFILES": "ml",
+        "TRAFFIC_START_HOUR": "3",
+    }.items():
+        monkeypatch.setenv(name, value)

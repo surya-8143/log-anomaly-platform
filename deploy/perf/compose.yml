@@ -1,0 +1,29 @@
+# The load tests' changes (deploy/tests/test_perf.py, ADR 0074), on top of the end-to-end
+# test's (deploy/e2e/compose.yml: no fixed ports, platform-db on a free one, the detector
+# on the deployed models' copy) and its settings (deploy/e2e/e2e.env, no secret of the
+# user's):
+#
+#   docker compose --project-name log-anomaly-perf --env-file deploy/e2e/e2e.env
+#     --file docker-compose.yml --file deploy/e2e/compose.yml --file deploy/perf/compose.yml
+#     --profile pipeline --profile detector --profile perf ...
+#
+# Paths here are relative to the repo root (the first file's folder).
+services:
+  # k6 on the project's network, so it reaches Redpanda's HTTP Proxy (redpanda:8082, on
+  # by default, published nowhere) and the services' metrics by their names:
+  #   docker compose ... run --rm -T k6 run /scripts/src/ingest.ts
+  # It writes its summaries to loadtest/results/ (gitignored).
+  k6:
+    image: grafana/k6:2.4.0
+    profiles: [perf]
+    environment:
+      K6_NO_USAGE_REPORT: "true" # no usage statistics sent to Grafana Labs
+    volumes:
+      - ./loadtest/src:/scripts/src:ro
+      # The recorded busy minute it sends (ADR 0044).
+      - ./services/detector/tests/fixtures/recorded/campaign-4:/scripts/recorded:ro
+      - ./loadtest/results:/results
+    # Up to 200 VUs building and sending JSON: it used 43 MB at 4,000 lines a second.
+    mem_limit: 256m
+    memswap_limit: 256m # no swap (see shop-payments)
+    restart: "no"

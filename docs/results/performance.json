@@ -1,0 +1,195 @@
+{
+  "date": "2026-12-23",
+  "machine": {
+    "os": "Windows 11",
+    "cpus": 10,
+    "memory_gb": 7.7555694580078125,
+    "other_containers": 0
+  },
+  "ingest": {
+    "lines_per_send": 150.5,
+    "step_s": 120,
+    "settle_s": 20,
+    "drain": {
+      "ingestor_s": 151.52300000190735,
+      "detector_s": -1.0,
+      "detector_left": 853420.0
+    },
+    "steps": [
+      {
+        "rate": 125,
+        "sent": 127.08333333333333,
+        "failed": 0,
+        "dropped": 0,
+        "send_p95_ms": 105.1340383,
+        "ingestor": 125.88785221759215,
+        "ingestor_lag_growth": 0.4010652341890832,
+        "ingestor_lag": 241.10671936758894,
+        "detector": 127.91144733441568,
+        "detector_lag_growth": -1.0535557585488868,
+        "detector_lag": 171.0,
+        "cpu": {
+          "k6": 2.6999999999999997,
+          "log-ingestor": 2.965,
+          "detector": 45.28333333333333,
+          "correlator": 7.8183333333333325,
+          "platform-db": 0.4266666666666667,
+          "redpanda": 3.228333333333333
+        },
+        "memory_mb": {
+          "k6": 30.56,
+          "log-ingestor": 61.6,
+          "detector": 76.67,
+          "correlator": 53.78,
+          "platform-db": 59.02,
+          "redpanda": 163.7
+        }
+      },
+      {
+        "rate": 250,
+        "sent": 252.5,
+        "failed": 0,
+        "dropped": 0,
+        "send_p95_ms": 105.5089445,
+        "ingestor": 259.75181801370167,
+        "ingestor_lag_growth": 0.6714526901233381,
+        "ingestor_lag": 180.71570576540756,
+        "detector": 149.0306334780372,
+        "detector_lag_growth": 103.0146057250705,
+        "detector_lag": 12191.0,
+        "cpu": {
+          "k6": 4.738333333333333,
+          "log-ingestor": 12.121666666666668,
+          "detector": 93.46,
+          "correlator": 6.2683333333333335,
+          "platform-db": 4.276666666666666,
+          "redpanda": 3.831666666666667
+        },
+        "memory_mb": {
+          "k6": 31.37,
+          "log-ingestor": 65.19,
+          "detector": 94.35,
+          "correlator": 53.86,
+          "platform-db": 79.46,
+          "redpanda": 178.2
+        }
+      },
+      {
+        "rate": 500,
+        "sent": 501.65,
+        "failed": 0,
+        "dropped": 0,
+        "send_p95_ms": 105.88184,
+        "ingestor": 518.5207536713923,
+        "ingestor_lag_growth": -0.4883081555511674,
+        "ingestor_lag": 301.2912912912913,
+        "detector": 88.91369060919375,
+        "detector_lag_growth": 415.34160952489094,
+        "detector_lag": 59752.0,
+        "cpu": {
+          "k6": 8.663333333333334,
+          "log-ingestor": 23.993333333333336,
+          "detector": 98.78000000000002,
+          "correlator": 6.03,
+          "platform-db": 6.445,
+          "redpanda": 2.2600000000000002
+        },
+        "memory_mb": {
+          "k6": 32.23,
+          "log-ingestor": 74.33,
+          "detector": 136.0,
+          "correlator": 66.46,
+          "platform-db": 122.7,
+          "redpanda": 209.1
+        }
+      },
+      {
+        "rate": 1000,
+        "sent": 1003.3166666666667,
+        "failed": 0,
+        "dropped": 0,
+        "send_p95_ms": 106.161083,
+        "ingestor": 1016.2648475962526,
+        "ingestor_lag_growth": 1.0616586844692526,
+        "ingestor_lag": 662.520260130065,
+        "detector": 80.14152139319125,
+        "detector_lag_growth": 948.0910574756173,
+        "detector_lag": 174264.0,
+        "cpu": {
+          "k6": 17.493333333333336,
+          "log-ingestor": 39.65833333333333,
+          "detector": 104.81166666666667,
+          "correlator": 0.14166666666666666,
+          "platform-db": 5.043333333333334,
+          "redpanda": 9.283333333333333
+        },
+        "memory_mb": {
+          "k6": 32.47,
+          "log-ingestor": 90.64,
+          "detector": 172.1,
+          "correlator": 53.91,
+          "platform-db": 194.9,
+          "redpanda": 267.9
+        }
+      },
+      {
+        "rate": 2000,
+        "sent": 2001.6333333333334,
+        "failed": 0,
+        "dropped": 0,
+        "send_p95_ms": 106.4358781,
+        "ingestor": 2012.6559601821032,
+        "ingestor_lag_growth": 34.61748182195749,
+        "ingestor_lag": 8309.613436951617,
+        "detector": 52.31129443654292,
+        "detector_lag_growth": 1808.3131219758118,
+        "detector_lag": 362006.0,
+        "cpu": {
+          "k6": 39.608333333333334,
+          "log-ingestor": 83.24,
+          "detector": 104.185,
+          "correlator": 0.20833333333333334,
+          "platform-db": 30.005,
+          "redpanda": 8.968333333333334
+        },
+        "memory_mb": {
+          "k6": 34.46,
+          "log-ingestor": 113.5,
+          "detector": 222.5,
+          "correlator": 55.2,
+          "platform-db": 236.4,
+          "redpanda": 394.8
+        }
+      },
+      {
+        "rate": 4000,
+        "sent": 3999.95,
+        "failed": 0,
+        "dropped": 2,
+        "send_p95_ms": 107.8626142,
+        "ingestor": 1709.2381297765214,
+        "ingestor_lag_growth": 2427.110243209382,
+        "ingestor_lag": 276509.7757431331,
+        "detector": 41.747725945692075,
+        "detector_lag_growth": 1458.784998372267,
+        "detector_lag": 537720.0,
+        "cpu": {
+          "k6": 50.75333333333333,
+          "log-ingestor": 95.89833333333333,
+          "detector": 106.795,
+          "correlator": 11.961666666666668,
+          "platform-db": 18.666666666666668,
+          "redpanda": 9.203333333333333
+        },
+        "memory_mb": {
+          "k6": 42.62,
+          "log-ingestor": 197.8,
+          "detector": 223.9,
+          "correlator": 59.79,
+          "platform-db": 232.3,
+          "redpanda": 581.4
+        }
+      }
+    ]
+  }
+}
