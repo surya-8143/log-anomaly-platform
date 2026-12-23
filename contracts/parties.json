@@ -1,0 +1,44 @@
+{
+  "$comment": "Who writes and who reads each message (ADR 0078). A party is a folder of services/ or the dashboard. Each party's contract test reads this table: services/<party>/tests/test_contract.py and dashboard/src/live/contract.test.ts. A reader must read every valid example of what it reads, skip every invalid one, and skip the other messages of the same topic; a writer's real messages must keep their schema, with the headers named here. libs/py-common/tests/test_parties.py checks the table against the code. A message's frame is its type on the live feed (/api/ws/live), which platform-api sends to the dashboard: null for one that never leaves Kafka.",
+  "messages": {
+    "logs.parsed": {
+      "topic": "logs.parsed",
+      "headers": {},
+      "writers": ["log-ingestor"],
+      "readers": ["detector", "platform-api"],
+      "frame": "log"
+    },
+    "logs.parsed.progress": {
+      "topic": "logs.parsed",
+      "headers": { "kind": "progress" },
+      "writers": ["log-ingestor"],
+      "readers": ["detector"],
+      "frame": null
+    },
+    "anomalies": {
+      "topic": "anomalies",
+      "headers": {},
+      "writers": ["detector"],
+      "readers": ["correlator", "platform-api"],
+      "frame": "anomaly"
+    },
+    "anomalies.progress": {
+      "topic": "anomalies",
+      "headers": { "kind": "progress" },
+      "writers": ["detector"],
+      "readers": ["correlator", "platform-api"],
+      "frame": "judged"
+    },
+    "events.live": {
+      "topic": "events.live",
+      "headers": {},
+      "writers": ["correlator"],
+      "readers": ["platform-api"],
+      "frame": "incident"
+    }
+  },
+  "frames": {
+    "writers": ["platform-api"],
+    "readers": ["dashboard"]
+  }
+}

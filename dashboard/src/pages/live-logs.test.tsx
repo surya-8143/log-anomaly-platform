@@ -1,6 +1,7 @@
 import { screen, within } from "@testing-library/react";
 import { HttpResponse, http } from "msw/http";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { framedExamples } from "@/test/contracts";
 import { at as time, health, type Schemas } from "@/test/data";
 import { liveFeed } from "@/test/live";
 import { renderAt } from "@/test/render";
@@ -91,6 +92,23 @@ describe("Live Logs", () => {
     expect(at()).toBe("4");
     await user.keyboard("{Home}");
     expect(at()).toBe("0");
+  });
+
+  it("draws every line the contract allows, as the live feed sends it (ADR 0078)", async () => {
+    const feed = logs(1);
+    await renderAt("/logs");
+    const list = await screen.findByRole("log", { name: "Log lines, oldest first" });
+    expect(await screen.findByText("Live")).toBeInTheDocument();
+
+    const sent = framedExamples().filter((e) => e.frame.type === "log");
+    for (const { frame } of sent) feed.send(frame);
+
+    for (const { frame } of sent) {
+      if (frame.type !== "log") continue;
+      const line = (await within(list).findAllByText(frame.data.message))[0]!;
+      // A time or a field it could not read would show as one of these.
+      expect(line.closest("[data-index]")).not.toHaveTextContent(/NaN|Invalid|undefined/);
+    }
   });
 
   it("opens a line on Enter, with its trace's link, and Escape goes back to the list", async () => {
