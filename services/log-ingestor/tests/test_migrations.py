@@ -30,30 +30,42 @@ def test_the_migrations_can_be_undone_and_applied_again(database: Database) -> N
     command.downgrade(alembic_config(database.url), "base")
     assert database.scalar("SELECT to_regclass('log_events')::text") is None
 
-    assert migrate(database.url) == "0002"
+    assert migrate(database.url) == "0003"
     assert database.scalar("SELECT to_regclass('log_events')::text") == "log_events"
 
 
 SEARCH = "to_tsvector('simple'::regconfig, message) @@ websearch_to_tsquery('simple', :q)"
 
 
-def test_every_partition_has_the_search_index_the_ones_made_later_too(
-    database: Database,
-) -> None:
+def _later_partitions_indexes(database: Database) -> list[str]:
+    """The index definitions of a partition made after the migrations."""
     database.execute(
         "CREATE TABLE log_events_20991231 PARTITION OF log_events"
         " FOR VALUES FROM ('2099-12-31') TO ('2100-01-01')"
     )
     try:
-        indexes = database.rows(
+        rows = database.rows(
             "SELECT indexdef FROM pg_indexes WHERE tablename = 'log_events_20991231'"
-            " AND indexdef LIKE '%to_tsvector%'"
         )
     finally:
         database.execute("DROP TABLE log_events_20991231")
+    return [row["indexdef"] for row in rows]
 
-    [index] = indexes
-    assert "USING gin (to_tsvector('simple'::regconfig, message))" in index["indexdef"]
+
+def test_every_partition_has_the_search_index_the_ones_made_later_too(
+    database: Database,
+) -> None:
+    [index] = [found for found in _later_partitions_indexes(database) if "to_tsvector" in found]
+    assert "USING gin (to_tsvector('simple'::regconfig, message))" in index
+
+
+def test_every_partition_has_the_index_of_error_lines_the_ones_made_later_too(
+    database: Database,
+) -> None:
+    [index] = [found for found in _later_partitions_indexes(database) if "WHERE ((sev" in found]
+    assert '(service, "time")' in index
+    assert "'error'" in index
+    assert "'fatal'" in index
 
 
 def test_a_search_written_like_the_apis_uses_the_index(database: Database) -> None:

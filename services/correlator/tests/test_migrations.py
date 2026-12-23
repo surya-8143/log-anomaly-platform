@@ -42,7 +42,7 @@ def test_the_schema_lives_beside_the_other_services_tables(database: Database) -
 
     assert database.scalar("SELECT version_num FROM incidents.alembic_version") == "0003"
     assert database.scalar("SELECT version_num FROM detector.alembic_version") == "0003"
-    assert database.scalar("SELECT version_num FROM public.alembic_version") == "0002"
+    assert database.scalar("SELECT version_num FROM public.alembic_version") == "0003"
     for table in (*TABLES, "detector.anomalies"):
         assert database.scalar(f"SELECT to_regclass('{table}')::text") == table
 

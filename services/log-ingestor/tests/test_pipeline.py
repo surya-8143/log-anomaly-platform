@@ -195,6 +195,22 @@ def test_a_restart_goes_on_where_the_last_run_stopped(pipeline: Pipeline) -> Non
     assert len(kinds(sent)) == 3
 
 
+def test_lines_an_older_ingestor_stored_are_counted_at_the_next_start(
+    pipeline: Pipeline,
+) -> None:
+    now = time.time_ns()
+    pipeline.kafka.produce(pipeline.raw, *checkouts(3, now))
+    pipeline.run_until_all_read()
+    # As an ingestor from before log_counts (ADR 0077) left them: the lines, not counted.
+    pipeline.database.execute("TRUNCATE log_counts")
+    pipeline.kafka.produce(pipeline.raw, *checkouts(2, now + 120 * SECOND_NS))
+
+    pipeline.run_until_all_read()
+
+    assert pipeline.stored() == 15
+    assert pipeline.database.counts() == pipeline.database.lines_by_minute()
+
+
 def test_lines_read_again_are_stored_once_and_passed_on_with_the_same_ids(
     pipeline: Pipeline,
 ) -> None:
@@ -208,6 +224,7 @@ def test_lines_read_again_are_stored_once_and_passed_on_with_the_same_ids(
 
     assert metric("ingestor_events_stored_total") == stored
     assert pipeline.stored() == 9
+    assert pipeline.database.counts() == pipeline.database.lines_by_minute()  # counted once
     copies: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for s in pipeline.sent():
         copies[s.value["event_id"]].append(s.value)

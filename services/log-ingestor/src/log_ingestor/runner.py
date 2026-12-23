@@ -136,6 +136,10 @@ def serve(settings: Settings, stop: threading.Event) -> None:
     store = Store(settings.database_url)
     try:
         with store.writer_lock(on_wait=lambda: logger.warning("waiting for the writer lock")):
+            recounted = store.check_counts()  # before any line is stored (ADR 0077)
+            if recounted is not None:
+                lines, before = recounted
+                logger.info("stored lines counted again", lines=lines, counted_before=before)
             templates = Templates(store.load_parser_state())
             ingestor = Ingestor(store, templates)
             producer = Producer(_producer_config(settings))

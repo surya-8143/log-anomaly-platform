@@ -86,6 +86,7 @@ def test_days_older_than_the_retention_are_dropped_whole(
     # 9 December stays: its line is more than 7 days old, but the end of that day is not.
     assert database.partitions() == ["log_events_20261209", "log_events_20261216"]
     assert database.scalar("SELECT count(*) FROM log_events") == 2
+    assert database.counts() == database.lines_by_minute()  # the days' counts went too
     assert metric("ingestor_days_dropped_total") == dropped_before + 2
     assert metric("ingestor_stored_days") == 2
     assert metric("ingestor_stored_bytes") == sizes[date(2026, 12, 9)] + sizes[date(2026, 12, 16)]
@@ -117,6 +118,7 @@ def test_a_line_arriving_late_for_a_dropped_day_is_stored_again(
     # The store knows the day is gone and makes it again (rare: logs.raw keeps one day)...
     assert save(store, record("late", time_ns=DEC_8 + 1_000)) == 1
     assert database.partitions() == ["log_events_20261208"]
+    assert database.counts() == database.lines_by_minute()  # the late line, once
     # ...and the next run drops it again.
     assert drop_old_days(store, 7, NOW) == [date(2026, 12, 8)]
 
@@ -147,6 +149,7 @@ def test_a_day_that_a_reader_keeps_busy_is_left_for_the_next_run(
 
             assert store.drop_day(date(2026, 12, 8), lock_timeout_s=0.1) is False
             assert database.partitions() == ["log_events_20261208"]
+            assert database.counts() == database.lines_by_minute()  # kept with the day
         # The reader is done.
         assert store.drop_day(date(2026, 12, 8), lock_timeout_s=0.1) is True
     finally:

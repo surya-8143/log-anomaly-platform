@@ -8,7 +8,8 @@ test_sources.py checks every column against the table its service defines, so a 
 there fails a test here before it can fail a query.
 
 - log-ingestor, schema `public`: **log_events** (one row per log line, partitioned by
-  day) and **log_templates** (the patterns its parser learned).
+  day), **log_counts** (how many lines each minute has, by service and template) and
+  **log_templates** (the patterns its parser learned).
 - the detector, schema `detector`: **window_scores** (every service's score each minute),
   **anomalies**, and **model_events** (which model versions it ran, and from when).
 - the correlator, schema `incidents`: **incidents**, the anomalies each one took
@@ -48,6 +49,14 @@ log_events = Table(
     Column("attributes", JSONB, nullable=False),
     Column("trace_id", String(32)),
     Column("span_id", String(16)),
+)
+log_counts = Table(
+    "log_counts",
+    log_ingestor,
+    Column("minute", DateTime(timezone=True), primary_key=True),
+    Column("service", String(64), primary_key=True),
+    Column("template_id", Integer, primary_key=True, autoincrement=False),
+    Column("lines", Integer, nullable=False),
 )
 log_templates = Table(
     "log_templates",

@@ -7,29 +7,33 @@ time. Its detail adds:
 - **timeline:** what happened to it (opened, escalated, resolved), in order, and whether
   Discord was told (`notification`; null: not yet).
 - **anomalies:** the anomalies it took, in their lines' time order: the first 200.
-- **templates:** the templates its services wrote most in its span: the first 10.
+- **templates:** the templates its services wrote most in its span: the first 10. Counted
+  from log-ingestor's counts per minute (counting.py, ADR 0077), not line by line.
 - **sample_logs:** the lines of its sample traces (requests that were anomalies) in its
   span, in time order: the first 100.
 - **error_logs:** its services' error and fatal lines in its span, in time order: the
-  first 20.
+  first 20. They come from log-ingestor's index of error lines (ADR 0077).
 - **faults:** its chaos ground truth (ADR 0066): the faults that one of its anomalies meets,
   by ADR 0043's rule, the oldest first. A fault's span runs from its injection to 120 s
   after it was healed; a window's end is excluded, a trace's last line included. Each
   says how many of its anomalies meet it, and when it took the first.
 """
 
+from collections.abc import Sequence
+from datetime import datetime, timedelta
 from http import HTTPStatus
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query
 from pydantic import BaseModel, Field, TypeAdapter
-from sqlalchemy import Connection, Executable, and_, func, select, tuple_
+from sqlalchemy import Connection, Executable, Select, and_, bindparam, func, select, tuple_
 
 from platform_api import logs
 from platform_api.anomalies import Kind, Unseen
 from platform_api.auth import Needs, signed_in
 from platform_api.chaos import Fault, Ms
 from platform_api.config import PREFIX
+from platform_api.counting import lines_by_template
 from platform_api.ground_truth import anomaly_meets_fault, fault_until
 from platform_api.logs import LogLine
 from platform_api.reading import (
@@ -63,6 +67,14 @@ MAX_TEMPLATES = 10
 MAX_SAMPLE_LINES = 100
 MAX_ERROR_LINES = 20
 _AFTER = TypeAdapter(tuple[Utc, str])
+# The severities written into the SQL as constants: log-ingestor's index of error lines
+# (ix_log_events_errors) holds only these, and Postgres uses it only when it can see that
+# a query asks for no others. Bound values show that to a plan made for them, but not to
+# the generic plan Postgres may keep for a statement prepared and run again and again.
+_IS_ERROR = log_events.c.severity.in_(
+    bindparam("errors", list(ERRORS), expanding=True, literal_execute=True)
+)
+_MICROSECOND = timedelta(microseconds=1)  # the smallest step of a time, here as in Postgres
 
 
 class Incident(BaseModel):
@@ -188,7 +200,6 @@ def incident(needs: Needs, incident_id: Annotated[str, Path(max_length=32)]) -> 
         in_span = and_(
             log_events.c.time >= row["started_at"], log_events.c.time <= row["last_end_at"]
         )
-        of_services = log_events.c.service.in_(row["services"])
 
         timeline = select(incident_events).where(incident_events.c.incident_id == incident_id)
         took = (
@@ -197,12 +208,14 @@ def incident(needs: Needs, incident_id: Annotated[str, Path(max_length=32)]) -> 
             .order_by(incident_anomalies.c.start_at, incident_anomalies.c.anomaly_id)
             .limit(MAX_ANOMALIES)
         )
-        lines = func.count().label("lines")
+        # Its span includes its last end: [start, last end + 1 µs).
+        counted = lines_by_template(
+            row["started_at"], row["last_end_at"] + _MICROSECOND, services=row["services"]
+        )
         most = (
-            select(log_events.c.template_id, lines)
-            .where(of_services, in_span)
-            .group_by(log_events.c.template_id)
-            .order_by(lines.desc(), log_events.c.template_id)
+            counted.order_by(
+                counted.selected_columns.lines.desc(), counted.selected_columns.template_id
+            )
             .limit(MAX_TEMPLATES)
             .subquery()
         )
@@ -219,12 +232,7 @@ def incident(needs: Needs, incident_id: Annotated[str, Path(max_length=32)]) -> 
             .order_by(*logs.IN_ORDER)
             .limit(MAX_SAMPLE_LINES)
         )
-        errors = (
-            select(*logs.COLUMNS)
-            .where(of_services, log_events.c.severity.in_(ERRORS), in_span)
-            .order_by(*logs.IN_ORDER)
-            .limit(MAX_ERROR_LINES)
-        )
+        errors = error_lines(row["services"], row["started_at"], row["last_end_at"])
         hits = (
             select(
                 faults.c.id.label("fault_id"),
@@ -262,6 +270,22 @@ def incident(needs: Needs, incident_id: Annotated[str, Path(max_length=32)]) -> 
                 "faults": _all(connection, matched),
             }
         )
+
+
+def error_lines(services: Sequence[str], start: datetime, last_end: datetime) -> Select[Any]:
+    """The services' error and fatal lines from `start` to `last_end`, both included, in
+    time order: the first MAX_ERROR_LINES."""
+    return (
+        select(*logs.COLUMNS)
+        .where(
+            log_events.c.service.in_(services),
+            _IS_ERROR,
+            log_events.c.time >= start,
+            log_events.c.time <= last_end,
+        )
+        .order_by(*logs.IN_ORDER)
+        .limit(MAX_ERROR_LINES)
+    )
 
 
 def _all(connection: Connection, query: Executable) -> list[dict[str, Any]]:
