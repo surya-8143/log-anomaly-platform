@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { colorOf, inOrder } from "./colors";
-import { axisNumber, bin, clock, tick, value } from "./format";
+import { axisNumber, bin, clock, offset, precise, span, tick, value } from "./format";
 import {
   apart,
   last,
@@ -116,6 +116,18 @@ describe("times", () => {
     expect(bin(start, 60_000)).toMatch(/04\D38$/);
     expect(bin(start, 4 * 60_000)).toMatch(/04\D38–04\D42$/);
     expect(clock(new Date(2026, 11, 22, 16, 43, 1))).toMatch(/16\D43\D01/);
+  });
+
+  it("write a log line's time to the millisecond, and short spans in ms or s", () => {
+    expect(precise(new Date(2026, 11, 22, 16, 43, 1, 7))).toMatch(/16\D43\D01\D007$/);
+    expect([span(0), span(12.46), span(999), span(1_000), span(1_250)]).toEqual([
+      "0 ms",
+      "12.5 ms",
+      "999 ms",
+      "1 s",
+      "1.25 s",
+    ]);
+    expect(offset(12.5)).toBe("+12.5 ms");
   });
 });
 

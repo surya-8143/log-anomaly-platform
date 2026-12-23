@@ -16,6 +16,9 @@
     // syntax it can erase, and type-only imports say so.
     "erasableSyntaxOnly": true,
     "verbatimModuleSyntax": true,
+    // The message contracts' types (contracts/ts, ADR 0027) import each other by their
+    // .ts names; the live feed's frames are typed by them.
+    "allowImportingTsExtensions": true,
     "skipLibCheck": true,
     "noEmit": true,
     // `@/` is src/, as shadcn/ui's components import it (vite.config.ts says the same).
