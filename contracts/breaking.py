@@ -34,6 +34,7 @@ import subprocess
 import sys
 import tempfile
 from dataclasses import dataclass
+from functools import cache
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -45,6 +46,27 @@ IMAGE = (
 )
 DEPRECATION_DAYS = 7  # the least time between deprecating something and its sunset
 WORK = ROOT / ".cache"  # where the folder for oasdiff is made (gitignored, on this drive)
+
+
+@cache
+def pinned_image() -> str:
+    """The image, pulled once if Docker does not have it yet, quietly: Docker's progress
+    lines never mix with oasdiff's report."""
+    docker = program("docker")
+    have = subprocess.run(  # noqa: S603 (a fixed program; arguments made here)
+        [docker, "image", "inspect", IMAGE], capture_output=True, check=False
+    )
+    if have.returncode != 0:
+        pulled = subprocess.run(  # noqa: S603 (a fixed program; arguments made here)
+            [docker, "pull", "--quiet", IMAGE],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            check=False,
+        )
+        if pulled.returncode != 0:
+            raise SystemExit(f"Docker cannot pull {IMAGE}: {pulled.stderr.strip()}")
+    return IMAGE
 
 
 def as_this_user() -> list[str]:
@@ -61,7 +83,7 @@ def as_this_user() -> list[str]:
 @dataclass(frozen=True)
 class Verdict:
     breaking: bool
-    report: str  # oasdiff's words: each change with its check's ID
+    report: str  # oasdiff's words (its standard output): each change with its check's ID
 
 
 def program(name: str) -> str:
@@ -106,10 +128,11 @@ def check(base: str, revision: str, accepted: str = "") -> Verdict:
         (specs / "accepted.md").write_text(accepted, encoding="utf-8")
         run = subprocess.run(  # noqa: S603 (a fixed program; arguments made here)
             [
-                program("docker"), "run", "--rm", "--network", "none", "--cap-drop", "ALL",
+                program("docker"), "run", "--rm", "--pull", "never",
+                "--network", "none", "--cap-drop", "ALL",
                 "--security-opt", "no-new-privileges", *as_this_user(),
                 "--volume", f"{specs.as_posix()}:/specs:ro", "--workdir", "/specs",
-                IMAGE,
+                pinned_image(),
                 "breaking", "base.json", "revision.json",
                 "--fail-on", "ERR",
                 "--err-ignore", "accepted.md",
@@ -125,7 +148,7 @@ def check(base: str, revision: str, accepted: str = "") -> Verdict:
         )  # fmt: skip
     if run.returncode not in (0, 1):  # Docker's own (125-127), or oasdiff could not read
         raise SystemExit(f"oasdiff did not run ({run.returncode}): {run.stderr.strip()}")
-    return Verdict(breaking=run.returncode == 1, report=(run.stdout + run.stderr).strip())
+    return Verdict(breaking=run.returncode == 1, report=run.stdout.strip())
 
 
 def main(argv: list[str] | None = None) -> int:
