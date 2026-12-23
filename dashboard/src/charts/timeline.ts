@@ -79,3 +79,19 @@ export function rise(lane: Lane, item: TimelineItem): number {
 export function isMoment(item: TimelineItem): boolean {
   return item.shape === "dot" || item.shape === "diamond";
 }
+
+/**
+ * How many ticks a time axis `plotWidth` px wide asks for: one in 64 px, or one in 88 px
+ * when they are written to the second ("23:15:00" is wider than "23:15").
+ */
+export function tickCount(plotWidth: number, toTheSecond: boolean): number {
+  return Math.max(2, Math.floor(plotWidth / (toTheSecond ? 88 : 64)));
+}
+
+/**
+ * Whether a tick's label, centred on it, fits before the chart's right edge (`room` px past
+ * the plot): one that would be cut is left out. An 11 px figure is about 6.6 px wide.
+ */
+export function labelFits(px: number, label: string, plotWidth: number, room = 16): boolean {
+  return px + (label.length * 6.6) / 2 <= plotWidth + room;
+}

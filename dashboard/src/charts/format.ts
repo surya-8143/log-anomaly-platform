@@ -113,10 +113,12 @@ export function duration(ms: number): string {
   return small === 0 ? `${big} ${bigUnit}` : `${big} ${bigUnit} ${small} ${smallUnit}`;
 }
 
+/** Whether a time axis's ticks are under a minute apart: then it writes them to the second. */
+export function underAMinute(ticks: readonly Date[]): boolean {
+  return ticks.some((t, i) => i > 0 && t.getTime() - (ticks[i - 1]?.getTime() ?? 0) < 60_000);
+}
+
 /** How a time axis writes its ticks: to the second when they are under a minute apart. */
 export function ticksWritten(ticks: readonly Date[]): (date: Date) => string {
-  const close = ticks.some(
-    (t, i) => i > 0 && t.getTime() - (ticks[i - 1]?.getTime() ?? 0) < 60_000,
-  );
-  return close ? clock : tick;
+  return underAMinute(ticks) ? clock : tick;
 }

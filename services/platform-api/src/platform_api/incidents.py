@@ -30,7 +30,7 @@ from platform_api.anomalies import Kind, Unseen
 from platform_api.auth import Needs, signed_in
 from platform_api.chaos import Fault, Ms
 from platform_api.config import PREFIX
-from platform_api.ground_truth import fault_until, meets_fault
+from platform_api.ground_truth import anomaly_meets_fault, fault_until
 from platform_api.logs import LogLine
 from platform_api.reading import (
     DEFAULT_LIMIT,
@@ -231,7 +231,7 @@ def incident(needs: Needs, incident_id: Annotated[str, Path(max_length=32)]) -> 
                 func.count().label("signals"),
                 func.min(incident_anomalies.c.joined_at).label("first_joined_at"),
             )
-            .select_from(faults.join(incident_anomalies, _meets))
+            .select_from(faults.join(incident_anomalies, anomaly_meets_fault()))
             .where(incident_anomalies.c.incident_id == incident_id)
             .group_by(faults.c.id)
             .subquery()
@@ -262,14 +262,6 @@ def incident(needs: Needs, incident_id: Annotated[str, Path(max_length=32)]) -> 
                 "faults": _all(connection, matched),
             }
         )
-
-
-# Whether an anomaly's lines' time meets a fault's span (ADR 0043's rule, ground_truth.py).
-_meets = meets_fault(
-    incident_anomalies.c.start_at,
-    incident_anomalies.c.end_at,
-    window=incident_anomalies.c.kind == "window",
-)
 
 
 def _all(connection: Connection, query: Executable) -> list[dict[str, Any]]:

@@ -1938,6 +1938,84 @@
         }
       }
     },
+    "/api/chaos/faults/{fault_id}": {
+      "get": {
+        "tags": [
+          "chaos"
+        ],
+        "summary": "Fault",
+        "operationId": "fault_api_chaos_faults__fault_id__get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "fault_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "title": "Fault Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FaultDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the access token is not valid or has expired",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such fault",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests: wait as long as Retry-After says",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/healthz": {
       "get": {
         "tags": [
@@ -2319,6 +2397,244 @@
           "campaign_id"
         ],
         "title": "Fault"
+      },
+      "FaultDetail": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "scenario": {
+            "type": "string",
+            "title": "Scenario"
+          },
+          "target": {
+            "type": "string",
+            "title": "Target"
+          },
+          "params": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Params"
+          },
+          "duration_s": {
+            "type": "integer",
+            "title": "Duration S"
+          },
+          "requested_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Requested At"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At",
+            "description": "In place from here: the ground truth's start"
+          },
+          "planned_end": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Planned End"
+          },
+          "ended_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended At",
+            "description": "Healed here: the ground truth's end"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "starting",
+              "running",
+              "ended",
+              "stopped",
+              "failed",
+              "aborted"
+            ],
+            "title": "Status"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "campaign_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Campaign Id"
+          },
+          "started_by": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "admin",
+                  "viewer"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started By",
+            "description": "Who started it through the API; null: not through it"
+          },
+          "until": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Until",
+            "description": "Its span ends here: 120 s after it was healed; null: still in place"
+          },
+          "incidents": {
+            "items": {
+              "$ref": "#/components/schemas/TookIt"
+            },
+            "type": "array",
+            "title": "Incidents",
+            "description": "The incidents that took a sign of it"
+          },
+          "first_detected_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Detected At",
+            "description": "The first sign an incident took, found"
+          },
+          "first_joined_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Joined At",
+            "description": "... and taken: the detection"
+          },
+          "time_to_detect_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Time To Detect S",
+            "description": "From its injection to the detection"
+          },
+          "judged_until": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Judged Until",
+            "description": "How far the detector has scored, all told"
+          },
+          "judged_minutes": {
+            "type": "integer",
+            "title": "Judged Minutes",
+            "description": "Its scored minutes in the fault's span, all told"
+          },
+          "verdict": {
+            "type": "string",
+            "enum": [
+              "starting",
+              "watching",
+              "detected",
+              "missed",
+              "unjudged",
+              "failed"
+            ],
+            "title": "Verdict"
+          },
+          "checked_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Checked At",
+            "description": "The API's clock, when it answered"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "scenario",
+          "target",
+          "params",
+          "duration_s",
+          "requested_at",
+          "started_at",
+          "planned_end",
+          "ended_at",
+          "status",
+          "error",
+          "campaign_id",
+          "until",
+          "incidents",
+          "first_detected_at",
+          "first_joined_at",
+          "time_to_detect_s",
+          "judged_until",
+          "judged_minutes",
+          "verdict",
+          "checked_at"
+        ],
+        "title": "FaultDetail"
       },
       "FaultMatch": {
         "properties": {
@@ -4039,6 +4355,58 @@
           "notification"
         ],
         "title": "TimelineEvent"
+      },
+      "TookIt": {
+        "properties": {
+          "incident_id": {
+            "type": "string",
+            "title": "Incident Id"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "open",
+              "resolved"
+            ],
+            "title": "Status"
+          },
+          "severity": {
+            "type": "string",
+            "enum": [
+              "minor",
+              "major",
+              "critical"
+            ],
+            "title": "Severity"
+          },
+          "signals": {
+            "type": "integer",
+            "title": "Signals",
+            "description": "Its anomalies that meet the fault's span"
+          },
+          "first_detected_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "First Detected At",
+            "description": "When the detector found the first of them"
+          },
+          "first_joined_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "First Joined At",
+            "description": "When the incident took the first of them"
+          }
+        },
+        "type": "object",
+        "required": [
+          "incident_id",
+          "status",
+          "severity",
+          "signals",
+          "first_detected_at",
+          "first_joined_at"
+        ],
+        "title": "TookIt"
       },
       "Unseen": {
         "properties": {

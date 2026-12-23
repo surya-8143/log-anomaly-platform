@@ -329,6 +329,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/chaos/faults/{fault_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Fault */
+        get: operations["fault_api_chaos_faults__fault_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/healthz": {
         parameters: {
             query?: never;
@@ -485,6 +502,98 @@ export interface components {
              * @description Who started it through the API; null: not through it
              */
             started_by?: ("admin" | "viewer") | null;
+        };
+        /** FaultDetail */
+        FaultDetail: {
+            /** Id */
+            id: number;
+            /** Scenario */
+            scenario: string;
+            /** Target */
+            target: string;
+            /** Params */
+            params: {
+                [key: string]: unknown;
+            };
+            /** Duration S */
+            duration_s: number;
+            /**
+             * Requested At
+             * Format: date-time
+             */
+            requested_at: string;
+            /**
+             * Started At
+             * @description In place from here: the ground truth's start
+             */
+            started_at: string | null;
+            /** Planned End */
+            planned_end: string | null;
+            /**
+             * Ended At
+             * @description Healed here: the ground truth's end
+             */
+            ended_at: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "starting" | "running" | "ended" | "stopped" | "failed" | "aborted";
+            /** Error */
+            error: string | null;
+            /** Campaign Id */
+            campaign_id: number | null;
+            /**
+             * Started By
+             * @description Who started it through the API; null: not through it
+             */
+            started_by?: ("admin" | "viewer") | null;
+            /**
+             * Until
+             * @description Its span ends here: 120 s after it was healed; null: still in place
+             */
+            until: string | null;
+            /**
+             * Incidents
+             * @description The incidents that took a sign of it
+             */
+            incidents: components["schemas"]["TookIt"][];
+            /**
+             * First Detected At
+             * @description The first sign an incident took, found
+             */
+            first_detected_at: string | null;
+            /**
+             * First Joined At
+             * @description ... and taken: the detection
+             */
+            first_joined_at: string | null;
+            /**
+             * Time To Detect S
+             * @description From its injection to the detection
+             */
+            time_to_detect_s: number | null;
+            /**
+             * Judged Until
+             * @description How far the detector has scored, all told
+             */
+            judged_until: string | null;
+            /**
+             * Judged Minutes
+             * @description Its scored minutes in the fault's span, all told
+             */
+            judged_minutes: number;
+            /**
+             * Verdict
+             * @enum {string}
+             */
+            verdict: "starting" | "watching" | "detected" | "missed" | "unjudged" | "failed";
+            /**
+             * Checked At
+             * Format: date-time
+             * @description The API's clock, when it answered
+             */
+            checked_at: string;
         };
         /** FaultMatch */
         FaultMatch: {
@@ -1272,6 +1381,38 @@ export interface components {
             at: string;
             /** Notification */
             notification: ("sent" | "expired" | "rejected") | null;
+        };
+        /** TookIt */
+        TookIt: {
+            /** Incident Id */
+            incident_id: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "open" | "resolved";
+            /**
+             * Severity
+             * @enum {string}
+             */
+            severity: "minor" | "major" | "critical";
+            /**
+             * Signals
+             * @description Its anomalies that meet the fault's span
+             */
+            signals: number;
+            /**
+             * First Detected At
+             * Format: date-time
+             * @description When the detector found the first of them
+             */
+            first_detected_at: string;
+            /**
+             * First Joined At
+             * Format: date-time
+             * @description When the incident took the first of them
+             */
+            first_joined_at: string;
         };
         /** Unseen */
         Unseen: {
@@ -2354,6 +2495,64 @@ export interface operations {
             };
             /** @description chaos-controller not reachable, or not set up */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    fault_api_chaos_faults__fault_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                fault_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FaultDetail"];
+                };
+            };
+            /** @description Not signed in, or the access token is not valid or has expired */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No such fault */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Too many requests: wait as long as Retry-After says */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };

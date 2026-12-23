@@ -77,7 +77,7 @@ export function listFrom(state: unknown): string {
 
 // ------------------------------------------------------------------ the ground truth
 /** Who started a fault: the admin or the demo through the API, a campaign, or neither. */
-export function startedBy(fault: FaultMatch): string {
+export function startedBy(fault: Pick<FaultMatch, "started_by" | "campaign_id">): string {
   if (fault.started_by === "admin") return "the admin";
   if (fault.started_by === "viewer") return "the demo";
   if (fault.campaign_id !== null) return `campaign ${fault.campaign_id}`;
@@ -117,7 +117,17 @@ export function lanesOrder(detail: Detail): string[] {
   return [...new Set([...detail.services, ...inOrder(others)])];
 }
 
-function faultItems(fault: FaultMatch, now: number): TimelineItem[] {
+/** What a fault's lane is drawn from: an incident's fault, or the one the Chaos Lab watches. */
+export type FaultSpan = Pick<
+  FaultMatch,
+  "id" | "scenario" | "target" | "started_at" | "ended_at" | "until"
+>;
+
+/**
+ * A fault's span, as a timeline draws it: a bar while it was in place (until `now` if it
+ * still is), then a hatched margin until its span ends, 2 minutes after it was healed.
+ */
+export function faultItems(fault: FaultSpan, now: number): TimelineItem[] {
   if (fault.started_at === null) return [];
   const start = Date.parse(fault.started_at);
   const end = fault.ended_at === null ? now : Date.parse(fault.ended_at);

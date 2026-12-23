@@ -5,6 +5,8 @@ import {
   isMoment,
   rise,
   spanOf,
+  labelFits,
+  tickCount,
   type Lane,
   type TimelineItem,
 } from "./timeline";
@@ -77,5 +79,23 @@ describe("a lane", () => {
     expect(both.items.map((i) => rise(both, i))).toEqual([-5, 7]);
     expect(bars.items.map((i) => rise(bars, i))).toEqual([0, 0]);
     expect(marks.items.map((i) => rise(marks, i))).toEqual([0, 0]);
+  });
+});
+
+describe("a timeline's axis", () => {
+  it("asks for fewer ticks when they are written to the second", () => {
+    expect(tickCount(640, false)).toBe(10);
+    expect(tickCount(640, true)).toBe(7);
+    expect(tickCount(50, true)).toBe(2);
+  });
+
+  it("leaves out a label the chart's right edge would cut", () => {
+    // "23:15:00": 8 figures, 26.4 px each side of its tick; 16 px of room past the plot.
+    expect(labelFits(789, "23:15:00", 800)).toBe(true);
+    expect(labelFits(790, "23:15:00", 800)).toBe(false);
+    expect(labelFits(799, "23:15", 800)).toBe(true);
+    expect(labelFits(800, "23:15", 800)).toBe(false);
+    expect(labelFits(799.5, "23:15", 800)).toBe(true); // to the pixel
+    expect(labelFits(0, "23:15:00", 800)).toBe(true);
   });
 });
