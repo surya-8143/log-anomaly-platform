@@ -61,6 +61,8 @@ The Live Logs test gives the virtualizer its sizes: `clientHeight` and `clientWi
 - `data.ts`: fixtures typed by the API's schema (`Schemas["Incident"]`), so the type check catches a fixture the API would never send. Times are counted from `T0` (09:30 IST), and the tests run in `Asia/Kolkata` (ADR 0064);
 - `live.ts`: `liveFeed()`, the live feed's handshake (`auth`, `ready`, `subscribe`, `subscribed`) with `msw/ws`. A test then sends frames.
 
+**Dates in CI's locale, wherever the tests run.** The page writes dates in the reader's own way (`Intl.DateTimeFormat(undefined, …)`), and Node takes that default from the system: en-IN on the laptop ("22 Dec 2026, 09:20"), en-US in CI ("Dec 22, 2026, 09:20"). The first CI run failed on two tests that expected the laptop's order. `src/test/locale.ts`, a setup file of both projects, makes the default en-US, as the time zone is pinned, so the laptop fails where CI would. A test that names a date also builds it with the page's own formatter (`moment(...)`): it checks which incident a link opens, not how dates are written.
+
 **Two moves, so tests use the app's own parts:**
 
 - the route array is now `routes.tsx` (`router.tsx` keeps `createBrowserRouter(routes)`);

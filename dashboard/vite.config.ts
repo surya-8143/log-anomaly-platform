@@ -34,6 +34,8 @@ export default defineConfig({
     // The tests' clock is away from UTC, by a half hour too, so a test of local midnight
     // means the same here and in CI, whose machines run in UTC (ADR 0064).
     env: { TZ: "Asia/Kolkata" },
+    // And their date locale is CI's, en-US, wherever they run (src/test/locale.ts).
+    setupFiles: ["src/test/locale.ts"],
     projects: [
       // What is worked out (*.test.ts), in Node.
       { extends: true, test: { name: "unit", include: ["src/**/*.test.ts"] } },

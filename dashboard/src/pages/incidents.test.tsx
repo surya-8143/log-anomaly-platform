@@ -1,9 +1,16 @@
 import { act, screen, within } from "@testing-library/react";
 import { HttpResponse, http } from "msw/http";
 import { describe, expect, it } from "vitest";
+import { moment } from "@/charts/format";
 import { health, incident, problem } from "@/test/data";
 import { renderAt } from "@/test/render";
 import { at, server } from "@/test/server";
+
+/**
+ * When incident `n` began, as the list writes it: in the reader's own way, so "22 Dec 2026,
+ * 09:20" on this laptop and "Dec 22, 2026, 09:20" in CI (en-US).
+ */
+const began = (n: number) => moment(new Date(incident(n).started_at));
 
 /** The list's answers, in turn; each request's query is kept. */
 function incidents(...answers: (() => Response)[]) {
@@ -30,7 +37,7 @@ describe("the Incidents page", () => {
     const table = await screen.findByRole("table", { name: "Incidents, the newest first" });
     const rows = within(table).getAllByRole("row").slice(1);
     expect(rows).toHaveLength(2);
-    expect(within(rows[0]!).getByRole("link", { name: "22 Dec 2026, 09:20" })).toHaveAttribute(
+    expect(within(rows[0]!).getByRole("link", { name: began(1) })).toHaveAttribute(
       "href",
       `/incidents/${incident(1).incident_id}`,
     );
@@ -91,7 +98,7 @@ describe("the Incidents page", () => {
     const { user } = await renderAt("/incidents");
     const more = await screen.findByRole("button", { name: "The next 50 incidents" });
     await user.click(more);
-    expect(await screen.findByRole("link", { name: "22 Dec 2026, 09:10" })).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: began(2) })).toBeInTheDocument();
     expect(asked.at(-1)?.get("cursor")).toBe("c1");
     expect(screen.queryByRole("button", { name: /The next/ })).not.toBeInTheDocument();
   });
