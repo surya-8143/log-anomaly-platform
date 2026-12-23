@@ -66,6 +66,16 @@ jobs:
       - name: Lint
         run: task lint
 
+      # ADR 0079: the API's OpenAPI document must not break its clients, compared with the
+      # pull request's base. The checkout has one commit, so the base is fetched first.
+      - name: OpenAPI breaking changes
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git fetch --no-tags --depth=1 origin "$BASE"
+          task api:breaking BASE="$BASE"
+
   test:
     name: test
     runs-on: ubuntu-latest

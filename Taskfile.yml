@@ -112,9 +112,9 @@ tasks:
         cmd: cd "{{.ITEM | toSlash}}" && go test ./...
 
   test:contract:
-    desc: "The contract tests (ADR 0027, 0078): each message's schema and examples, every writer and reader in contracts/parties.json against them, and the table against the code; no Docker needed"
+    desc: "The contract tests (ADR 0027, 0078, 0079): each message's schema and examples, every writer and reader in contracts/parties.json against them, the table against the code, and the OpenAPI breaking-change check's rules (oasdiff, in Docker)"
     cmds:
-      - uv run pytest -m contract libs services
+      - uv run pytest -m contract libs services contracts
       - npm test -w contracts
       - npm test -w dashboard -- src/live/contract.test.ts src/pages/live-logs.test.tsx
 
@@ -369,6 +369,11 @@ tasks:
     cmds:
       - uv run platform-api openapi
       - task: dashboard:types
+
+  api:breaking:
+    desc: "Fail if contracts/openapi.json breaks the API's clients, compared with BASE (default origin/main: `git fetch` first), with oasdiff in Docker (ADR 0079). Deprecate with an x-sunset at least 7 days ahead and remove after it, or accept the change in contracts/openapi-accepted.md"
+    cmds:
+      - uv run python contracts/breaking.py --base "{{.BASE | default "origin/main"}}"
 
   api:users:
     desc: "The dashboard's accounts (api.users in platform-db): role, and whether each has a password (never the hash)"

@@ -84,6 +84,7 @@ known-first-party = [
     "correlator",
     "platform_api",
     "contracts_testing",
+    "breaking",
     "orders_testing",
     "ingestor_testing",
     "chaos_testing",
@@ -110,11 +111,13 @@ pretty = true
 # These ship type information but leave a few functions unannotated; calls into them are
 # allowed: nbformat's read/writes, and PyTorch's Tensor.backward.
 untyped_calls_exclude = ["nbformat", "torch._tensor.Tensor.backward"]
-# Test helpers shared between projects: the contract tests' (each writer's tests use them),
+# contracts/breaking.py, for its tests (ADR 0079). Test helpers shared between projects:
+# the contract tests' (each writer's tests use them),
 # log-ingestor's Postgres (logad's export tests read a platform-db made with it), the
 # correlator's anomalies (logad's chaos evaluation tests make incidents from them), and
 # chaos-controller served in a thread (platform-api's contract test calls it).
 mypy_path = [
+    "contracts",
     "libs/py-common/tests",
     "services/log-ingestor/tests",
     "services/correlator/tests",
@@ -150,9 +153,10 @@ markers = [
     "e2e: the whole stack in Compose, about 20 minutes (deploy/tests/test_e2e.py, ADR 0045)",
     "perf: the pipeline under load, about 25 minutes (deploy/tests/test_perf.py, ADR 0074)",
 ]
-testpaths = ["libs", "services", "ml", "deploy"]
+testpaths = ["libs", "services", "ml", "deploy", "contracts"]
 # Test helper modules imported by name (importlib mode puts no test folder on the path).
 pythonpath = [
+    "contracts",  # breaking.py, for its tests
     "libs/py-common/tests",
     "services/shop-orders/tests",
     "services/log-ingestor/tests",
