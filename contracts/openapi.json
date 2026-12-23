@@ -1437,6 +1437,116 @@
         }
       }
     },
+    "/api/drift/scores": {
+      "get": {
+        "tags": [
+          "models"
+        ],
+        "summary": "Score Drift",
+        "operationId": "score_drift_api_drift_scores_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "since",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "From this time, included; with its offset (2026-12-21T10:00:00Z)",
+              "title": "Since"
+            },
+            "description": "From this time, included; with its offset (2026-12-21T10:00:00Z)"
+          },
+          {
+            "name": "until",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "To this time, not included",
+              "title": "Until"
+            },
+            "description": "To this time, not included"
+          },
+          {
+            "name": "offset_min",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 840,
+              "minimum": -720,
+              "description": "The reader's offset from UTC in minutes (330 in India): bins start on its whole hours and days",
+              "default": 0,
+              "title": "Offset Min"
+            },
+            "description": "The reader's offset from UTC in minutes (330 in India): bins start on its whole hours and days"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScoreDrift"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the access token is not valid or has expired",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests: wait as long as Retry-After says",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/chaos/scenarios": {
       "get": {
         "tags": [
@@ -3533,6 +3643,42 @@
         ],
         "title": "ScoreBin"
       },
+      "ScoreDrift": {
+        "properties": {
+          "since": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Since",
+            "description": "The first bin's start"
+          },
+          "until": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Until"
+          },
+          "step_s": {
+            "type": "integer",
+            "title": "Step S",
+            "description": "A bin's length"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SpreadBin"
+            },
+            "type": "array",
+            "title": "Items",
+            "description": "By start, then service"
+          }
+        },
+        "type": "object",
+        "required": [
+          "since",
+          "until",
+          "step_s",
+          "items"
+        ],
+        "title": "ScoreDrift"
+      },
       "Scores": {
         "properties": {
           "since": {
@@ -3648,6 +3794,90 @@
           "user"
         ],
         "title": "SignedIn"
+      },
+      "SpreadBin": {
+        "properties": {
+          "start_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Start At"
+          },
+          "service": {
+            "type": "string",
+            "title": "Service"
+          },
+          "minutes": {
+            "type": "integer",
+            "title": "Minutes",
+            "description": "Its minutes outside every chaos fault's span"
+          },
+          "left_out": {
+            "type": "integer",
+            "title": "Left Out",
+            "description": "Its minutes in a fault's span, not counted"
+          },
+          "median": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Median",
+            "description": "Score ÷ threshold (1: the alert line) of its counted minutes; null: none"
+          },
+          "p95": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "P95",
+            "description": "Their 95th percentile, interpolated"
+          },
+          "highest": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Highest"
+          },
+          "alerts": {
+            "type": "integer",
+            "title": "Alerts",
+            "description": "Its counted minutes at or above the alert line"
+          },
+          "versions": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Versions",
+            "description": "The model versions that scored its minutes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "start_at",
+          "service",
+          "minutes",
+          "left_out",
+          "median",
+          "p95",
+          "highest",
+          "alerts",
+          "versions"
+        ],
+        "title": "SpreadBin"
       },
       "Template": {
         "properties": {

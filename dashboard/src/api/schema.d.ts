@@ -257,6 +257,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/drift/scores": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Score Drift */
+        get: operations["score_drift_api_drift_scores_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/chaos/scenarios": {
         parameters: {
             query?: never;
@@ -1053,6 +1070,30 @@ export interface components {
             /** Errors */
             errors: number;
         };
+        /** ScoreDrift */
+        ScoreDrift: {
+            /**
+             * Since
+             * Format: date-time
+             * @description The first bin's start
+             */
+            since: string;
+            /**
+             * Until
+             * Format: date-time
+             */
+            until: string;
+            /**
+             * Step S
+             * @description A bin's length
+             */
+            step_s: number;
+            /**
+             * Items
+             * @description By start, then service
+             */
+            items: components["schemas"]["SpreadBin"][];
+        };
         /** Scores */
         Scores: {
             /**
@@ -1115,6 +1156,48 @@ export interface components {
              */
             expires_in: number;
             user: components["schemas"]["Me"];
+        };
+        /** SpreadBin */
+        SpreadBin: {
+            /**
+             * Start At
+             * Format: date-time
+             */
+            start_at: string;
+            /** Service */
+            service: string;
+            /**
+             * Minutes
+             * @description Its minutes outside every chaos fault's span
+             */
+            minutes: number;
+            /**
+             * Left Out
+             * @description Its minutes in a fault's span, not counted
+             */
+            left_out: number;
+            /**
+             * Median
+             * @description Score ÷ threshold (1: the alert line) of its counted minutes; null: none
+             */
+            median: number | null;
+            /**
+             * P95
+             * @description Their 95th percentile, interpolated
+             */
+            p95: number | null;
+            /** Highest */
+            highest: number | null;
+            /**
+             * Alerts
+             * @description Its counted minutes at or above the alert line
+             */
+            alerts: number;
+            /**
+             * Versions
+             * @description The model versions that scored its minutes
+             */
+            versions: number[];
         };
         /** Template */
         Template: {
@@ -1931,6 +2014,60 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ModelEventPage"];
+                };
+            };
+            /** @description Not signed in, or the access token is not valid or has expired */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Too many requests: wait as long as Retry-After says */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    score_drift_api_drift_scores_get: {
+        parameters: {
+            query?: {
+                /** @description From this time, included; with its offset (2026-12-21T10:00:00Z) */
+                since?: string | null;
+                /** @description To this time, not included */
+                until?: string | null;
+                /** @description The reader's offset from UTC in minutes (330 in India): bins start on its whole hours and days */
+                offset_min?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScoreDrift"];
                 };
             };
             /** @description Not signed in, or the access token is not valid or has expired */

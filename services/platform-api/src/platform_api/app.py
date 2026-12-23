@@ -24,6 +24,7 @@ from sqlalchemy import Engine, create_engine
 from platform_api import (
     anomalies,
     chaos,
+    drift,
     errors,
     health,
     incidents,
@@ -134,7 +135,7 @@ def create_app(
     # Each router's own prefix starts with PREFIX, so the route a request matched knows
     # its whole path, the label the metrics time it under (ADR 0059, 0062).
     app.include_router(auth_router)
-    for reads in (health, logs, templates, anomalies, incidents, models, chaos, live):
+    for reads in (health, logs, templates, anomalies, incidents, models, drift, chaos, live):
         app.include_router(reads.router)
 
     @app.get("/healthz", tags=["health"])
