@@ -12,18 +12,33 @@ time. Its detail adds:
   span, in time order: the first 100.
 - **error_logs:** its services' error and fatal lines in its span, in time order: the
   first 20.
+- **faults:** its chaos ground truth (ADR 0066): the faults that one of its anomalies meets,
+  by ADR 0043's rule, the oldest first. A fault's span runs from its injection to 120 s
+  after it was healed; a window's end is excluded, a trace's last line included. Each
+  says how many of its anomalies meet it, and when it took the first.
 """
 
+from datetime import timedelta
 from http import HTTPStatus
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query
 from pydantic import BaseModel, Field, TypeAdapter
-from sqlalchemy import Connection, Executable, and_, func, select, tuple_
+from sqlalchemy import (
+    ColumnElement,
+    Connection,
+    Executable,
+    and_,
+    func,
+    or_,
+    select,
+    tuple_,
+)
 
 from platform_api import logs
 from platform_api.anomalies import Kind, Unseen
 from platform_api.auth import Needs, signed_in
+from platform_api.chaos import Fault, Ms
 from platform_api.config import PREFIX
 from platform_api.logs import LogLine
 from platform_api.reading import (
@@ -38,12 +53,14 @@ from platform_api.reading import (
     page,
 )
 from platform_api.sources import (
+    faults,
     incident_anomalies,
     incident_events,
     incidents,
     log_events,
     log_templates,
 )
+from platform_api.store import chaos_starts
 
 router = APIRouter(prefix=PREFIX, tags=["incidents"], dependencies=[Depends(signed_in)])
 
@@ -55,6 +72,7 @@ MAX_TEMPLATES = 10
 MAX_SAMPLE_LINES = 100
 MAX_ERROR_LINES = 20
 _AFTER = TypeAdapter(tuple[Utc, str])
+FAULT_MARGIN = timedelta(seconds=120)  # ADR 0043: a restart or a backlog outlasts a fault
 
 
 class Incident(BaseModel):
@@ -106,6 +124,16 @@ class TemplateCount(BaseModel):
     lines: int
 
 
+class FaultMatch(Fault):
+    until: Ms | None = Field(
+        description="Its span ends here: 120 s after it was healed; null: still in place"
+    )
+    signals: int = Field(description="The incident's anomalies that meet its span")
+    first_joined_at: Utc = Field(
+        description="When the incident took the first of them (correlator's clock)"
+    )
+
+
 class IncidentDetail(Incident):
     unseen: list[Unseen] = Field(description="Keys training never saw, most lines first")
     sample_traces: list[str]
@@ -114,6 +142,7 @@ class IncidentDetail(Incident):
     templates: list[TemplateCount]
     sample_logs: list[LogLine]
     error_logs: list[LogLine]
+    faults: list[FaultMatch] = Field(description="Its chaos ground truth, the oldest first")
 
 
 @router.get("/incidents")
@@ -206,6 +235,32 @@ def incident(needs: Needs, incident_id: Annotated[str, Path(max_length=32)]) -> 
             .order_by(*logs.IN_ORDER)
             .limit(MAX_ERROR_LINES)
         )
+        hits = (
+            select(
+                faults.c.id.label("fault_id"),
+                func.count().label("signals"),
+                func.min(incident_anomalies.c.joined_at).label("first_joined_at"),
+            )
+            .select_from(faults.join(incident_anomalies, _meets()))
+            .where(incident_anomalies.c.incident_id == incident_id)
+            .group_by(faults.c.id)
+            .subquery()
+        )
+        matched = (
+            select(
+                faults,
+                chaos_starts.c.role.label("started_by"),
+                (faults.c.ended_at + FAULT_MARGIN).label("until"),
+                hits.c.signals,
+                hits.c.first_joined_at,
+            )
+            .select_from(
+                faults.join(hits, hits.c.fault_id == faults.c.id).outerjoin(
+                    chaos_starts, chaos_starts.c.fault_id == faults.c.id
+                )
+            )
+            .order_by(faults.c.id)
+        )
         return IncidentDetail.model_validate(
             {
                 **row,
@@ -214,8 +269,26 @@ def incident(needs: Needs, incident_id: Annotated[str, Path(max_length=32)]) -> 
                 "templates": _all(connection, templates),
                 "sample_logs": _all(connection, samples),
                 "error_logs": _all(connection, errors),
+                "faults": _all(connection, matched),
             }
         )
+
+
+def _meets() -> ColumnElement[bool]:
+    """Whether an anomaly's lines' time meets a fault's span (ADR 0043's rule): from its
+    injection to FAULT_MARGIN after it was healed, or open while it is in place. A window's
+    end is excluded, so the minute that ends as the fault starts is not a sign of it; a
+    trace's last line is included. A fault never injected has no start: SQL's comparisons
+    with null are never true, so it meets nothing."""
+    anomaly, since = incident_anomalies, faults.c.started_at
+    reaches = or_(
+        and_(anomaly.c.kind == "window", anomaly.c.end_at > since),
+        and_(anomaly.c.kind != "window", anomaly.c.end_at >= since),
+    )
+    before_end = or_(
+        faults.c.ended_at.is_(None), anomaly.c.start_at <= faults.c.ended_at + FAULT_MARGIN
+    )
+    return and_(reaches, before_end)
 
 
 def _all(connection: Connection, query: Executable) -> list[dict[str, Any]]:

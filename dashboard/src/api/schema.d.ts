@@ -469,6 +469,68 @@ export interface components {
              */
             started_by?: ("admin" | "viewer") | null;
         };
+        /** FaultMatch */
+        FaultMatch: {
+            /** Id */
+            id: number;
+            /** Scenario */
+            scenario: string;
+            /** Target */
+            target: string;
+            /** Params */
+            params: {
+                [key: string]: unknown;
+            };
+            /** Duration S */
+            duration_s: number;
+            /**
+             * Requested At
+             * Format: date-time
+             */
+            requested_at: string;
+            /**
+             * Started At
+             * @description In place from here: the ground truth's start
+             */
+            started_at: string | null;
+            /** Planned End */
+            planned_end: string | null;
+            /**
+             * Ended At
+             * @description Healed here: the ground truth's end
+             */
+            ended_at: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "starting" | "running" | "ended" | "stopped" | "failed" | "aborted";
+            /** Error */
+            error: string | null;
+            /** Campaign Id */
+            campaign_id: number | null;
+            /**
+             * Started By
+             * @description Who started it through the API; null: not through it
+             */
+            started_by?: ("admin" | "viewer") | null;
+            /**
+             * Until
+             * @description Its span ends here: 120 s after it was healed; null: still in place
+             */
+            until: string | null;
+            /**
+             * Signals
+             * @description The incident's anomalies that meet its span
+             */
+            signals: number;
+            /**
+             * First Joined At
+             * Format: date-time
+             * @description When the incident took the first of them (correlator's clock)
+             */
+            first_joined_at: string;
+        };
         /** FaultPage */
         FaultPage: {
             /** Items */
@@ -687,6 +749,11 @@ export interface components {
             sample_logs: components["schemas"]["LogLine"][];
             /** Error Logs */
             error_logs: components["schemas"]["LogLine"][];
+            /**
+             * Faults
+             * @description Its chaos ground truth, the oldest first
+             */
+            faults: components["schemas"]["FaultMatch"][];
         };
         /** IncidentPage */
         IncidentPage: {

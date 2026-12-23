@@ -2210,6 +2210,167 @@
         ],
         "title": "Fault"
       },
+      "FaultMatch": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "scenario": {
+            "type": "string",
+            "title": "Scenario"
+          },
+          "target": {
+            "type": "string",
+            "title": "Target"
+          },
+          "params": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Params"
+          },
+          "duration_s": {
+            "type": "integer",
+            "title": "Duration S"
+          },
+          "requested_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Requested At"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At",
+            "description": "In place from here: the ground truth's start"
+          },
+          "planned_end": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Planned End"
+          },
+          "ended_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended At",
+            "description": "Healed here: the ground truth's end"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "starting",
+              "running",
+              "ended",
+              "stopped",
+              "failed",
+              "aborted"
+            ],
+            "title": "Status"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "campaign_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Campaign Id"
+          },
+          "started_by": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "admin",
+                  "viewer"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started By",
+            "description": "Who started it through the API; null: not through it"
+          },
+          "until": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Until",
+            "description": "Its span ends here: 120 s after it was healed; null: still in place"
+          },
+          "signals": {
+            "type": "integer",
+            "title": "Signals",
+            "description": "The incident's anomalies that meet its span"
+          },
+          "first_joined_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "First Joined At",
+            "description": "When the incident took the first of them (correlator's clock)"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "scenario",
+          "target",
+          "params",
+          "duration_s",
+          "requested_at",
+          "started_at",
+          "planned_end",
+          "ended_at",
+          "status",
+          "error",
+          "campaign_id",
+          "until",
+          "signals",
+          "first_joined_at"
+        ],
+        "title": "FaultMatch"
+      },
       "FaultPage": {
         "properties": {
           "items": {
@@ -2675,6 +2836,14 @@
             },
             "type": "array",
             "title": "Error Logs"
+          },
+          "faults": {
+            "items": {
+              "$ref": "#/components/schemas/FaultMatch"
+            },
+            "type": "array",
+            "title": "Faults",
+            "description": "Its chaos ground truth, the oldest first"
           }
         },
         "type": "object",
@@ -2698,7 +2867,8 @@
           "anomalies",
           "templates",
           "sample_logs",
-          "error_logs"
+          "error_logs",
+          "faults"
         ],
         "title": "IncidentDetail"
       },
