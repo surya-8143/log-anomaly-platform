@@ -2,21 +2,15 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { LoaderCircle } from "lucide-react";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { RouterProvider } from "react-router/dom";
-import { createApi, retryAtOnce } from "@/api/client";
+import { createApi } from "@/api/client";
+import { QUERY_DEFAULTS } from "@/api/queries";
 import { ApiContext } from "@/api/context";
 import { SignIn } from "@/pages/sign-in";
 import { router } from "@/router";
 
 const { api, session } = createApi();
 
-const queries = new QueryClient({
-  defaultOptions: {
-    queries: {
-      retry: (failures, error) => failures < 2 && retryAtOnce(error),
-      staleTime: 10_000,
-    },
-  },
-});
+const queries = new QueryClient({ defaultOptions: QUERY_DEFAULTS });
 
 // What one signed-in user read is never shown to the next.
 session.subscribe(() => {

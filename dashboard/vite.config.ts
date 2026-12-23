@@ -31,9 +31,28 @@ export default defineConfig({
     },
   },
   test: {
-    include: ["src/**/*.test.ts"],
     // The tests' clock is away from UTC, by a half hour too, so a test of local midnight
     // means the same here and in CI, whose machines run in UTC (ADR 0064).
     env: { TZ: "Asia/Kolkata" },
+    // And their date locale is CI's, en-US, wherever they run (src/test/locale.ts).
+    setupFiles: ["src/test/locale.ts"],
+    projects: [
+      // What is worked out (*.test.ts), in Node.
+      { extends: true, test: { name: "unit", include: ["src/**/*.test.ts"] } },
+      // What is drawn (*.test.tsx): React Testing Library in jsdom, the API faked by MSW
+      // (ADR 0071).
+      {
+        extends: true,
+        test: {
+          name: "components",
+          include: ["src/**/*.test.tsx"],
+          environment: "jsdom",
+          setupFiles: ["src/test/setup.ts"],
+          // A file's first page waits for Vite to compile its code (lazy routes): seconds
+          // when every file compiles at once.
+          testTimeout: 20_000,
+        },
+      },
+    ],
   },
 });

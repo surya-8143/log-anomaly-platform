@@ -1,4 +1,4 @@
-# The shop's images are built from the repo root (ADR 0020), so this file decides what
+# The images are built from the repo root (ADR 0020), so this file decides what
 # Docker reads. Everything is left out except what the Dockerfiles copy: the repo holds
 # gigabytes the images never need (ml/data, .cache, node_modules, .venv).
 *
@@ -17,6 +17,11 @@
 # The code.
 !libs/
 !services/
+
+# The dashboard's image (ADR 0072): its code, and the message contracts' types it imports.
+!dashboard/
+!contracts/package.json
+!contracts/ts/
 
 # Never: local installs, build outputs and caches inside the folders above.
 **/node_modules
