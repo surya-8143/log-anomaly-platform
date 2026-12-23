@@ -5,11 +5,12 @@ import { ChartFigure } from "@/charts/chart-figure";
 import { moment, value } from "@/charts/format";
 import { TimeChart, type Series } from "@/charts/time-chart";
 import { TimeTable } from "@/charts/time-table";
-import { Part, Table } from "@/components/page-parts";
-import { Refused, Waiting } from "@/components/states";
+import { FOLDS, Folded, Part, Table } from "@/components/page-parts";
+import { Answer } from "@/components/states";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { cn } from "@/lib/utils";
 import { spanTo } from "./overview-data";
 import {
   DEFAULT_RANGE,
@@ -72,32 +73,28 @@ export function Templates() {
         </p>
       </header>
 
-      {day.isPending ? (
-        <Waiting>Reading the templates…</Waiting>
-      ) : day.isError ? (
-        <Refused error={day.error} />
-      ) : day.data.items.length === 0 ? (
-        <p className="text-sm text-muted-foreground">
-          No template yet: the parser learns one from the first line of each kind.
-        </p>
-      ) : (
-        <>
-          <Learned catalog={day.data} />
-          <Part
-            title="The catalog"
-            about="Each template's lines in the span, which ends with the newest log line's minute."
-          >
-            <Controls view={view} onChange={change} />
-            {catalog.isError ? (
-              <Refused error={catalog.error} />
-            ) : catalog.data === undefined ? (
-              <Waiting>Counting the lines…</Waiting>
-            ) : (
-              <List catalog={catalog.data} view={view} busy={catalog.isFetching} />
-            )}
-          </Part>
-        </>
-      )}
+      <Answer query={day} waiting="Reading the templates…">
+        {(first) =>
+          first.items.length === 0 ? (
+            <p className="text-sm text-muted-foreground">
+              No template yet: the parser learns one from the first line of each kind.
+            </p>
+          ) : (
+            <>
+              <Learned catalog={first} />
+              <Part
+                title="The catalog"
+                about="Each template's lines in the span, which ends with the newest log line's minute."
+              >
+                <Controls view={view} onChange={change} />
+                <Answer query={catalog} waiting="Counting the lines…">
+                  {(data) => <List catalog={data} view={view} busy={catalog.isFetching} />}
+                </Answer>
+              </Part>
+            </>
+          )
+        }
+      </Answer>
     </section>
   );
 }
@@ -205,6 +202,7 @@ function List({ catalog, view, busy }: { catalog: Catalog; view: TemplateView; b
           <Table
             caption="Log templates, with their lines in the span"
             head={["ID", "Template", "First seen", "Lines", "Share"]}
+            folded={[2, 4]}
           >
             {list.map((t) => (
               <tr key={t.template_id} className="border-b align-top last:border-0">
@@ -213,8 +211,12 @@ function List({ catalog, view, busy }: { catalog: Catalog; view: TemplateView; b
                   {pieces(t.template).map((piece, i) =>
                     piece.wild ? <Wild key={i} /> : <span key={i}>{piece.text}</span>,
                   )}
+                  <Folded>
+                    First seen {moment(new Date(t.first_seen))}; {shareOf(t.lines, total)} of the
+                    lines
+                  </Folded>
                 </td>
-                <td className="px-3 py-2 whitespace-nowrap">
+                <td className={cn("px-3 py-2 whitespace-nowrap", FOLDS)}>
                   {moment(new Date(t.first_seen))}
                   {widened(t) && (
                     <span className="block text-xs text-muted-foreground">
@@ -225,7 +227,7 @@ function List({ catalog, view, busy }: { catalog: Catalog; view: TemplateView; b
                 <td className="px-3 py-2">
                   <span className="flex items-center justify-end gap-2">
                     <span className="tabular-nums">{value(t.lines)}</span>
-                    <span className="h-2 w-24 shrink-0" aria-hidden>
+                    <span className="h-2 w-12 shrink-0 @lg:w-24" aria-hidden>
                       <span
                         className="block h-2 rounded-r-sm"
                         style={{
@@ -236,7 +238,9 @@ function List({ catalog, view, busy }: { catalog: Catalog; view: TemplateView; b
                     </span>
                   </span>
                 </td>
-                <td className="px-3 py-2 text-right tabular-nums">{shareOf(t.lines, total)}</td>
+                <td className={cn("px-3 py-2 text-right tabular-nums", FOLDS)}>
+                  {shareOf(t.lines, total)}
+                </td>
               </tr>
             ))}
           </Table>

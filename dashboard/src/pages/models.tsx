@@ -7,9 +7,9 @@ import { ChartFigure } from "@/charts/chart-figure";
 import { moment, share, value } from "@/charts/format";
 import { TimeChart } from "@/charts/time-chart";
 import { TimeTable } from "@/charts/time-table";
-import { Fact, Part, Table } from "@/components/page-parts";
+import { FACTS, Fact, Part, Table } from "@/components/page-parts";
 import { ServiceName } from "@/components/service-name";
-import { Refused, Waiting } from "@/components/states";
+import { Answer } from "@/components/states";
 import { Status } from "@/components/status";
 import { Button } from "@/components/ui/button";
 import {
@@ -70,26 +70,27 @@ export function Models() {
       </header>
 
       <Part title="The registry">
-        {models.isPending ? (
-          <Waiting>Asking MLflow…</Waiting>
-        ) : models.isError ? (
-          models.error instanceof ApiError && models.error.status === 503 ? (
-            <p role="alert" className="text-sm text-destructive">
-              MLflow, the model registry, cannot be reached: its versions cannot be shown. The drift
-              chart and the detector&apos;s events below do not need it.
-            </p>
-          ) : (
-            <Refused error={models.error} />
-          )
-        ) : models.data.items.length === 0 ? (
-          <p className="text-sm text-muted-foreground">
-            No model is registered yet: logad registers them (ADR 0011).
-          </p>
-        ) : (
-          models.data.items.map((model) => (
-            <ModelCard key={model.name} model={model} templates={templates.data?.items} />
-          ))
-        )}
+        <Answer
+          query={models}
+          waiting="Asking MLflow…"
+          words={(error) =>
+            error instanceof ApiError && error.status === 503
+              ? "MLflow, the model registry, cannot be reached: its versions cannot be shown. The drift chart and the detector’s events below do not need it."
+              : undefined
+          }
+        >
+          {(data) =>
+            data.items.length === 0 ? (
+              <p className="text-sm text-muted-foreground">
+                No model is registered yet: logad registers them (ADR 0011).
+              </p>
+            ) : (
+              data.items.map((model) => (
+                <ModelCard key={model.name} model={model} templates={templates.data?.items} />
+              ))
+            )
+          }
+        </Answer>
       </Part>
 
       <DriftPart />
@@ -127,7 +128,7 @@ function ModelCard({
         )}
       </div>
 
-      <dl className="grid grid-cols-[repeat(auto-fill,minmax(12rem,1fr))] gap-x-6 gap-y-3 text-sm">
+      <dl className={FACTS}>
         <Fact term="Champion">
           {champion === undefined ? "None" : `v${champion.version}, ${titleOf(champion)}`}
         </Fact>
@@ -334,15 +335,17 @@ function DriftPart() {
           </Button>
         ))}
       </div>
-      {drift.isError ? (
-        <Refused error={drift.error} />
-      ) : drift.data === undefined ? (
-        <Waiting>Reading the scores…</Waiting>
-      ) : drift.data.items.length === 0 ? (
-        <p className="text-sm text-muted-foreground">The detector scored nothing in this span.</p>
-      ) : (
-        <DriftCharts drift={drift.data} busy={drift.isFetching} />
-      )}
+      <Answer query={drift} waiting="Reading the scores…">
+        {(data) =>
+          data.items.length === 0 ? (
+            <p className="text-sm text-muted-foreground">
+              The detector scored nothing in this span.
+            </p>
+          ) : (
+            <DriftCharts drift={data} busy={drift.isFetching} />
+          )
+        }
+      </Answer>
     </Part>
   );
 }
@@ -439,42 +442,44 @@ function Events() {
       title="What the detector did"
       about="Each time it loaded a model at start, took one from its cache, swapped in a new champion or refused a version, the newest first, by its own clock."
     >
-      {pages.isPending ? (
-        <Waiting>Reading the detector&apos;s events…</Waiting>
-      ) : pages.isError ? (
-        <Refused error={pages.error} />
-      ) : events.length === 0 ? (
-        <p className="text-sm text-muted-foreground">The detector has recorded no event yet.</p>
-      ) : (
-        <>
-          <Table
-            caption="The detector's model events, the newest first"
-            head={["When", "Model", "What it did", "Why"]}
-          >
-            {events.map((event) => (
-              <tr key={event.event_id} className="border-b align-top last:border-0">
-                <td className="px-3 py-2 whitespace-nowrap">{moment(new Date(event.at))}</td>
-                <td className="px-3 py-2 font-mono text-xs">{event.model}</td>
-                <td className="px-3 py-2">{eventWords(event)}</td>
-                <td className="px-3 py-2 wrap-break-word text-muted-foreground">
-                  {event.detail ?? ""}
-                </td>
-              </tr>
-            ))}
-          </Table>
-          {pages.hasNextPage && (
-            <Button
-              variant="outline"
-              size="sm"
-              className="w-fit"
-              disabled={pages.isFetchingNextPage}
-              onClick={() => void pages.fetchNextPage()}
-            >
-              {pages.isFetchingNextPage ? "Reading…" : `The next ${EVENTS_PAGE} events`}
-            </Button>
-          )}
-        </>
-      )}
+      <Answer query={pages} waiting="Reading the detector’s events…">
+        {() =>
+          events.length === 0 ? (
+            <p className="text-sm text-muted-foreground">The detector has recorded no event yet.</p>
+          ) : (
+            <>
+              <Table
+                caption="The detector's model events, the newest first"
+                head={["When", "Model", "What it did", "Why"]}
+              >
+                {events.map((event) => (
+                  <tr key={event.event_id} className="border-b align-top last:border-0">
+                    <td className="px-3 py-2 whitespace-nowrap">{moment(new Date(event.at))}</td>
+                    <td className="px-3 py-2 font-mono text-xs">{event.model}</td>
+                    <td className="px-3 py-2">{eventWords(event)}</td>
+                    <td className="px-3 py-2 wrap-break-word text-muted-foreground">
+                      {event.detail ?? ""}
+                    </td>
+                  </tr>
+                ))}
+              </Table>
+              {pages.hasNextPage && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="w-fit"
+                  aria-busy={pages.isFetchingNextPage}
+                  onClick={() => {
+                    if (!pages.isFetchingNextPage) void pages.fetchNextPage();
+                  }}
+                >
+                  {pages.isFetchingNextPage ? "Reading…" : `The next ${EVENTS_PAGE} events`}
+                </Button>
+              )}
+            </>
+          )
+        }
+      </Answer>
     </Part>
   );
 }

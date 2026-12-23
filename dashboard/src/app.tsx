@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { LoaderCircle } from "lucide-react";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { RouterProvider } from "react-router/dom";
-import { ApiError, createApi } from "@/api/client";
+import { createApi, retryAtOnce } from "@/api/client";
 import { ApiContext } from "@/api/context";
 import { SignIn } from "@/pages/sign-in";
 import { router } from "@/router";
@@ -12,9 +12,7 @@ const { api, session } = createApi();
 const queries = new QueryClient({
   defaultOptions: {
     queries: {
-      // A refusal (4xx) will not change by asking again; a failure (5xx, no answer) may.
-      retry: (failures, error) =>
-        failures < 2 && !(error instanceof ApiError && error.status < 500),
+      retry: (failures, error) => failures < 2 && retryAtOnce(error),
       staleTime: 10_000,
     },
   },

@@ -8,9 +8,9 @@ import { clock, duration, moment, precise, value } from "@/charts/format";
 import { spanOf } from "@/charts/timeline";
 import { TimelineChart, TimelineTable } from "@/charts/timeline-chart";
 import { LogLevel } from "@/components/log-level";
-import { Fact, Part, Table } from "@/components/page-parts";
+import { FACTS, Fact, Part, Table } from "@/components/page-parts";
 import { ServiceName } from "@/components/service-name";
-import { Refused, Waiting } from "@/components/states";
+import { Answer } from "@/components/states";
 import { SEVERITY, Status } from "@/components/status";
 import { TraceLink } from "@/components/trace-link";
 import {
@@ -48,8 +48,8 @@ export function IncidentPage() {
         }),
       ),
     refetchInterval: (q) => (q.state.data?.status === "open" ? 30_000 : false),
-    retry: (count, error) => !(error instanceof ApiError && error.status === 404) && count < 3,
   });
+  const detail = query.data;
 
   return (
     <section className="flex flex-col gap-6">
@@ -59,19 +59,33 @@ export function IncidentPage() {
       >
         <ArrowLeft className="size-4" aria-hidden /> Incidents
       </Link>
-      {query.isPending ? (
-        <Waiting>Reading the incident…</Waiting>
-      ) : query.isError ? (
-        query.error instanceof ApiError && query.error.status === 404 ? (
-          <p role="alert" className="text-sm text-destructive">
-            No incident has the ID {incidentId}.
-          </p>
-        ) : (
-          <Refused error={query.error} />
-        )
-      ) : (
-        <Body detail={query.data} now={query.dataUpdatedAt} />
-      )}
+      <header className="flex flex-col gap-1">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+          <h1 className="text-xl font-semibold">Incident</h1>
+          {detail !== undefined && (
+            <>
+              <Status
+                level={SEVERITY[detail.severity] ?? "warning"}
+                label={detail.severity}
+                className="font-medium capitalize"
+              />
+              <span className="text-sm capitalize">{detail.status}</span>
+            </>
+          )}
+        </div>
+        <p className="font-mono text-sm break-all text-muted-foreground">{incidentId}</p>
+      </header>
+      <Answer
+        query={query}
+        waiting="Reading the incident…"
+        words={(error) =>
+          error instanceof ApiError && error.status === 404
+            ? `No incident has the ID ${incidentId}.`
+            : undefined
+        }
+      >
+        {(data) => <Body detail={data} now={query.dataUpdatedAt} />}
+      </Answer>
     </section>
   );
 }
@@ -83,20 +97,7 @@ function Body({ detail, now }: { detail: Detail; now: number }) {
   const label = "The incident's timeline: its chaos fault, its services' anomalies, and itself";
   return (
     <>
-      <header className="flex flex-col gap-1">
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-          <h1 className="text-xl font-semibold">Incident</h1>
-          <Status
-            level={SEVERITY[detail.severity] ?? "warning"}
-            label={detail.severity}
-            className="font-medium capitalize"
-          />
-          <span className="text-sm capitalize">{detail.status}</span>
-        </div>
-        <p className="font-mono text-sm break-all text-muted-foreground">{detail.incident_id}</p>
-      </header>
-
-      <dl className="grid grid-cols-[repeat(auto-fill,minmax(12rem,1fr))] gap-x-6 gap-y-3 text-sm">
+      <dl className={FACTS}>
         <Fact term="Began">{moment(new Date(detail.started_at))}</Fact>
         <Fact term="Unusual for">{duration(unusualFor(detail))}</Fact>
         <Fact term="First anomaly found">{clock(new Date(detail.detected_at))}</Fact>
@@ -240,7 +241,7 @@ function GroundTruth({ faults }: { faults: readonly FaultMatch[] }) {
                   Fault {fault.id}: {fault.scenario}{" "}
                   <span className="font-normal text-muted-foreground">on {fault.target}</span>
                 </p>
-                <dl className="grid grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] gap-x-6 gap-y-2 text-sm">
+                <dl className="grid grid-cols-[repeat(auto-fill,minmax(10rem,1fr))] gap-x-6 gap-y-2 text-sm">
                   <Fact term="Injected">
                     {fault.started_at === null ? "Never" : precise(new Date(fault.started_at))}
                   </Fact>

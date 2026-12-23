@@ -4,10 +4,12 @@ import { answer } from "@/api/client";
 import { useApi } from "@/api/context";
 import { inOrder } from "@/charts/colors";
 import { duration, moment, value } from "@/charts/format";
+import { FOLDS, Folded } from "@/components/page-parts";
 import { ServiceName } from "@/components/service-name";
-import { Refused, Waiting } from "@/components/states";
+import { Answer } from "@/components/states";
 import { SEVERITY, Status } from "@/components/status";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import {
   ANY,
   PAGE,
@@ -65,106 +67,112 @@ export function Incidents() {
         onChange={(next) => setParams(paramsOf(next), { replace: true })}
       />
 
-      {pages.isPending ? (
-        <Waiting>Reading the incidents…</Waiting>
-      ) : pages.isError ? (
-        <Refused error={pages.error} />
-      ) : incidents.length === 0 ? (
-        <p className="text-sm text-muted-foreground">
-          {search === ""
-            ? "No incident yet: one opens when the detector finds an anomaly."
-            : "No incident matches this filter."}
-        </p>
-      ) : (
-        <>
-          <div className="@container overflow-x-auto rounded-xl border bg-card">
-            <table className="w-full text-left text-sm">
-              <caption className="sr-only">Incidents, the newest first</caption>
-              <thead className="text-xs text-muted-foreground">
-                <tr className="border-b">
-                  <th scope="col" className="px-3 py-2 font-normal">
-                    Began
-                  </th>
-                  <th scope="col" className="px-3 py-2 font-normal">
-                    Severity
-                  </th>
-                  <th scope="col" className="px-3 py-2 font-normal">
-                    Status
-                  </th>
-                  <th scope="col" className="px-3 py-2 font-normal">
-                    Unusual for
-                  </th>
-                  <th scope="col" className="px-3 py-2 font-normal">
-                    Services
-                  </th>
-                  <th
-                    scope="col"
-                    className="hidden px-3 py-2 text-right font-normal @3xl:table-cell"
-                  >
-                    Unusual minutes
-                  </th>
-                  <th
-                    scope="col"
-                    className="hidden px-3 py-2 text-right font-normal @3xl:table-cell"
-                  >
-                    Unusual requests
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {incidents.map((incident) => (
-                  <tr key={incident.incident_id} className="border-b last:border-0">
-                    <td className="px-3 py-2 whitespace-nowrap">
-                      <Link
-                        to={`/incidents/${incident.incident_id}`}
-                        state={{ back }}
-                        className="underline underline-offset-4"
+      <Answer query={pages} waiting="Reading the incidents…">
+        {() =>
+          incidents.length === 0 ? (
+            <p className="text-sm text-muted-foreground">
+              {search === ""
+                ? "No incident yet: one opens when the detector finds an anomaly."
+                : "No incident matches this filter."}
+            </p>
+          ) : (
+            <>
+              <div className="@container overflow-x-auto rounded-xl border bg-card">
+                <table className="w-full text-left text-sm">
+                  <caption className="sr-only">Incidents, the newest first</caption>
+                  <thead className="text-xs text-muted-foreground">
+                    <tr className="border-b">
+                      <th scope="col" className="px-3 py-2 font-normal">
+                        Began
+                      </th>
+                      <th scope="col" className="px-3 py-2 font-normal">
+                        Severity
+                      </th>
+                      <th scope="col" className={cn("px-3 py-2 font-normal", FOLDS)}>
+                        Status
+                      </th>
+                      <th scope="col" className={cn("px-3 py-2 font-normal", FOLDS)}>
+                        Unusual for
+                      </th>
+                      <th scope="col" className="px-3 py-2 font-normal">
+                        Services
+                      </th>
+                      <th
+                        scope="col"
+                        className="hidden px-3 py-2 text-right font-normal @3xl:table-cell"
                       >
-                        {moment(new Date(incident.started_at))}
-                      </Link>
-                    </td>
-                    <td className="px-3 py-2">
-                      <Status
-                        level={SEVERITY[incident.severity] ?? "warning"}
-                        label={incident.severity}
-                        className="capitalize"
-                      />
-                    </td>
-                    <td className="px-3 py-2 capitalize">{incident.status}</td>
-                    <td className="px-3 py-2 whitespace-nowrap tabular-nums">
-                      {duration(unusualFor(incident))}
-                    </td>
-                    <td className="px-3 py-2">
-                      <span className="flex flex-wrap gap-x-3 gap-y-1">
-                        {incident.services.map((service) => (
-                          <ServiceName key={service} service={service} />
-                        ))}
-                      </span>
-                    </td>
-                    <td className="hidden px-3 py-2 text-right tabular-nums @3xl:table-cell">
-                      {value(incident.windows)}
-                    </td>
-                    <td className="hidden px-3 py-2 text-right tabular-nums @3xl:table-cell">
-                      {value(incident.traces)}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          {pages.hasNextPage && (
-            <Button
-              variant="outline"
-              size="sm"
-              className="w-fit"
-              disabled={pages.isFetchingNextPage}
-              onClick={() => void pages.fetchNextPage()}
-            >
-              {pages.isFetchingNextPage ? "Reading…" : `The next ${PAGE} incidents`}
-            </Button>
-          )}
-        </>
-      )}
+                        Unusual minutes
+                      </th>
+                      <th
+                        scope="col"
+                        className="hidden px-3 py-2 text-right font-normal @3xl:table-cell"
+                      >
+                        Unusual requests
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {incidents.map((incident) => (
+                      <tr key={incident.incident_id} className="border-b last:border-0">
+                        <td className="px-3 py-2 whitespace-nowrap">
+                          <Link
+                            to={`/incidents/${incident.incident_id}`}
+                            state={{ back }}
+                            className="underline underline-offset-4"
+                          >
+                            {moment(new Date(incident.started_at))}
+                          </Link>
+                          <Folded>
+                            <span className="capitalize">{incident.status}</span>, unusual for{" "}
+                            {duration(unusualFor(incident))}
+                          </Folded>
+                        </td>
+                        <td className="px-3 py-2">
+                          <Status
+                            level={SEVERITY[incident.severity] ?? "warning"}
+                            label={incident.severity}
+                            className="capitalize"
+                          />
+                        </td>
+                        <td className={cn("px-3 py-2 capitalize", FOLDS)}>{incident.status}</td>
+                        <td className={cn("px-3 py-2 whitespace-nowrap tabular-nums", FOLDS)}>
+                          {duration(unusualFor(incident))}
+                        </td>
+                        <td className="px-3 py-2">
+                          <span className="flex flex-wrap gap-x-3 gap-y-1">
+                            {incident.services.map((service) => (
+                              <ServiceName key={service} service={service} />
+                            ))}
+                          </span>
+                        </td>
+                        <td className="hidden px-3 py-2 text-right tabular-nums @3xl:table-cell">
+                          {value(incident.windows)}
+                        </td>
+                        <td className="hidden px-3 py-2 text-right tabular-nums @3xl:table-cell">
+                          {value(incident.traces)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              {pages.hasNextPage && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="w-fit"
+                  aria-busy={pages.isFetchingNextPage}
+                  onClick={() => {
+                    if (!pages.isFetchingNextPage) void pages.fetchNextPage();
+                  }}
+                >
+                  {pages.isFetchingNextPage ? "Reading…" : `The next ${PAGE} incidents`}
+                </Button>
+              )}
+            </>
+          )
+        }
+      </Answer>
     </section>
   );
 }

@@ -1,13 +1,14 @@
-import { keepPreviousData, skipToken, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, skipToken, useQuery, type UseQueryResult } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { answer } from "@/api/client";
+import type { components } from "@/api/schema";
 import { useApi } from "@/api/context";
 import { ChartFigure } from "@/charts/chart-figure";
 import { clock, moment, value as written } from "@/charts/format";
 import { TimeChart } from "@/charts/time-chart";
 import { TimeTable } from "@/charts/time-table";
-import { Refused, Waiting } from "@/components/states";
+import { Answer } from "@/components/states";
 import { SEVERITY, Status } from "@/components/status";
 import { Button } from "@/components/ui/button";
 import {
@@ -19,6 +20,10 @@ import {
   spanTo,
   volumeChart,
 } from "./overview-data";
+
+type Health = components["schemas"]["Health"];
+type OpenIncidents = components["schemas"]["IncidentPage"];
+type Scores = components["schemas"]["Scores"];
 
 /**
  * How the shop is doing (PLAN 7.2): the newest minute the detector scored, the open
@@ -49,26 +54,50 @@ export function Overview() {
     placeholderData: keepPreviousData,
   });
 
-  if (health.isPending) return <Waiting>Reading the latest minute…</Waiting>;
-  if (health.isError) return <Refused error={health.error} />;
-
-  const { minute, services, latest_log_at: latestLog } = health.data;
-  const alerting = services.filter((s) => s.alert);
-  const incidents = open.data?.items ?? [];
-
+  const minute = health.data?.minute;
   return (
     <section className="flex flex-col gap-6">
       <header>
         <h1 className="text-xl font-semibold">Overview</h1>
         <p className="text-sm text-muted-foreground">
-          {minute === null
-            ? "The detector has not scored a minute yet."
-            : `The newest minute the detector scored began ${moment(new Date(minute.start_at))}.`}
+          {minute === undefined
+            ? "How the shop is doing, as the detector scored its newest minute."
+            : minute === null
+              ? "The detector has not scored a minute yet."
+              : `The newest minute the detector scored began ${moment(new Date(minute.start_at))}.`}
         </p>
       </header>
+      <Answer query={health} waiting="Reading the latest minute…">
+        {(data) => (
+          <Now health={data} open={open.data} range={range} onRange={setRange} scores={scores} />
+        )}
+      </Answer>
+    </section>
+  );
+}
 
+/** The newest minute's tiles, the open incidents, and the charts of the span. */
+function Now({
+  health,
+  open,
+  range,
+  onRange,
+  scores,
+}: {
+  health: Health;
+  open: OpenIncidents | undefined;
+  range: number;
+  onRange: (ms: number) => void;
+  scores: UseQueryResult<Scores>;
+}) {
+  const { minute, services, latest_log_at: latestLog } = health;
+  const alerting = services.filter((s) => s.alert);
+  const incidents = open?.items ?? [];
+
+  return (
+    <>
       {minute !== null && (
-        <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <ul className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
           <Tile
             label="Services alerting"
             value={`${alerting.length} of ${services.length}`}
@@ -85,7 +114,7 @@ export function Overview() {
           />
           <Tile
             label="Open incidents"
-            value={open.data?.next != null ? `${incidents.length}+` : String(incidents.length)}
+            value={open?.next != null ? `${incidents.length}+` : String(incidents.length)}
             detail={
               incidents[0] === undefined ? (
                 <Status level="good" label="None open" />
@@ -151,26 +180,22 @@ export function Overview() {
                 size="sm"
                 variant={range === r.ms ? "secondary" : "ghost"}
                 aria-pressed={range === r.ms}
-                onClick={() => setRange(r.ms)}
+                onClick={() => onRange(r.ms)}
               >
                 {r.label}
               </Button>
             ))}
           </div>
-          {scores.isError ? (
-            <Refused error={scores.error} />
-          ) : scores.data === undefined ? (
-            <Waiting>Reading the scores…</Waiting>
-          ) : (
-            <Charts scores={scores.data} busy={scores.isFetching} />
-          )}
+          <Answer query={scores} waiting="Reading the scores…">
+            {(data) => <Charts scores={data} busy={scores.isFetching} />}
+          </Answer>
         </>
       )}
-    </section>
+    </>
   );
 }
 
-function Charts({ scores, busy }: { scores: Parameters<typeof volumeChart>[0]; busy: boolean }) {
+function Charts({ scores, busy }: { scores: Scores; busy: boolean }) {
   const domain = domainOf(scores);
   const stepMs = scores.step_s * 1000;
   const volume = volumeChart(scores);
@@ -237,9 +262,9 @@ function Charts({ scores, busy }: { scores: Parameters<typeof volumeChart>[0]; b
 
 function Tile({ label, value, detail }: { label: string; value: string; detail: ReactNode }) {
   return (
-    <li className="flex flex-col gap-1 rounded-xl border bg-card p-4">
+    <li className="flex min-w-0 flex-col gap-1 rounded-xl border bg-card p-3 sm:p-4">
       <p className="text-sm text-muted-foreground">{label}</p>
-      <p className="text-2xl font-semibold">{value}</p>
+      <p className="text-xl font-semibold sm:text-2xl">{value}</p>
       <div className="text-sm">{detail}</div>
     </li>
   );
