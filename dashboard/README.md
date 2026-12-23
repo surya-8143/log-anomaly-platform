@@ -11,6 +11,14 @@ task dashboard:dev    # the dashboard on http://localhost:5173
 
 Vite's dev server forwards `/api`, the WebSocket too, to the API, so the page and the API share one website: the refresh cookie comes back, and no CORS is needed. Press **Try the demo**, or sign in as the admin.
 
+The production build runs in Docker ([ADR 0072](../docs/adr/0072-dashboard-nginx-image.md)):
+
+```sh
+task up PROFILES=pipeline,api   # the API's container, and the dashboard on http://localhost:8160
+```
+
+`Dockerfile` builds `dist/` in Node and serves it with nginx as its own user; `nginx.conf` gives the page at each of its paths, forwards `/api` and the live feed to platform-api, and sets the Content-Security-Policy (only this website's scripts, styles and connections).
+
 ## How it is put together
 
 | Path                  | What                                                                                                                                      |

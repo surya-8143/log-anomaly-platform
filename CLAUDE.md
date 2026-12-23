@@ -114,7 +114,7 @@ Platform API (Phase 6, ADR 0047-0054, 0056-0060): `services/platform-api`, with 
 | `task api:cover`                | Which lines platform-api's tests run, with branches; fails below 85 % as CI does (HTML in `services/platform-api/coverage/`)                                     |
 | `task api:openapi`              | Write the API's OpenAPI document, `contracts/openapi.json`, from its code, then the dashboard's types from it (commit both; `task lint` checks them)             |
 
-Dashboard (Phase 7, ADR 0062-0071): `dashboard/`, a React app (Vite, TypeScript, Tailwind v4, shadcn/ui, TanStack Query, React Router). `task dashboard:dev` serves it on http://localhost:5173 and forwards `/api`, the WebSocket too, to the API on 127.0.0.1:8150 (run `task api:serve` beside it), so the page and the API share one website.
+Dashboard (Phase 7, ADR 0062-0072): `dashboard/`, a React app (Vite, TypeScript, Tailwind v4, shadcn/ui, TanStack Query, React Router). `task dashboard:dev` serves it on http://localhost:5173 and forwards `/api`, the WebSocket too, to the API on 127.0.0.1:8150 (run `task api:serve` beside it), so the page and the API share one website. Its production build is an nginx image (`dashboard/Dockerfile`, `dashboard/nginx.conf`, ADR 0072): `task up PROFILES=pipeline,api` serves it on http://localhost:8160, forwarding `/api` the same way to the `platform-api` container.
 
 | Command                | What it does                                                                                                  |
 | ---------------------- | ------------------------------------------------------------------------------------------------------------- |
@@ -151,17 +151,17 @@ ML (`logad`, run from the repo root). `task ml:repro` runs the whole pipeline (`
 
 ## Repo layout
 
-| Path                  | Contents                                                                            |
-| --------------------- | ----------------------------------------------------------------------------------- |
-| `libs/py-common/`     | Shared Python code: settings, logging, Kafka client, models from contracts          |
-| `libs/log-templates/` | Log messages to templates (masking + Drain3), for `ml/` and the ingestor (ADR 0025) |
-| `services/`           | `shop-*` (the monitored demo shop) and the platform services                        |
-| `dashboard/`          | React app (ADR 0063, 0064): pages, charts, and the typed client of the API          |
-| `loadtest/`           | k6 scripts in TypeScript (run by k6, not Node): the shop's traffic                  |
-| `ml/`                 | `logad` package: parsing, sessionizing, features, models, evaluation, ONNX          |
-| `contracts/`          | JSON Schemas of the messages (ADR 0027), and the API's `openapi.json` (ADR 0060)    |
-| `deploy/`             | Configs mounted into Compose containers (and their tests); later Helm, k3d          |
-| `docs/`               | Plan, ADRs, results, runbooks                                                       |
+| Path                  | Contents                                                                                          |
+| --------------------- | ------------------------------------------------------------------------------------------------- |
+| `libs/py-common/`     | Shared Python code: settings, logging, Kafka client, models from contracts                        |
+| `libs/log-templates/` | Log messages to templates (masking + Drain3), for `ml/` and the ingestor (ADR 0025)               |
+| `services/`           | `shop-*` (the monitored demo shop) and the platform services                                      |
+| `dashboard/`          | React app (ADR 0063, 0064, 0072): pages, charts, the typed client of the API, and its nginx image |
+| `loadtest/`           | k6 scripts in TypeScript (run by k6, not Node): the shop's traffic                                |
+| `ml/`                 | `logad` package: parsing, sessionizing, features, models, evaluation, ONNX                        |
+| `contracts/`          | JSON Schemas of the messages (ADR 0027), and the API's `openapi.json` (ADR 0060)                  |
+| `deploy/`             | Configs mounted into Compose containers (and their tests); later Helm, k3d                        |
+| `docs/`               | Plan, ADRs, results, runbooks                                                                     |
 
 ## Tooling
 
@@ -200,5 +200,6 @@ ML (`logad`, run from the repo root). `task ml:repro` runs the whole pipeline (`
 - The dashboard's frame (ADR 0069): the theme is picked by the same rule in `public/theme.js` (before the code loads) and `src/theme.ts`: change both. Each route names its page in `handle.title`, which titles the tab. A page that throws, or whose code cannot be fetched, shows `PageError` inside the frame.
 - The dashboard's states (ADR 0070): a query's part of a page goes through `Answer` (`components/states.tsx`), never `isPending ? … : isError ? …`: a refresh that fails keeps its data (TanStack Query v5 sets `error` and keeps `data`), and borrowed `placeholderData` with an error is refused. Retries follow `retryAtOnce` in `QUERY_DEFAULTS` (`api/queries.ts`: no 4xx, no 503), not a page's own rule. A button that loads more is never disabled while it reads (the focus would drop). On a phone, a table folds its secondary columns (`Table`'s `folded`, `FOLDS` on their cells, `Folded` in the first cell). Live Logs' lines are reached with the arrow keys, not Tab. Look at a page at 390 px with its requests held and refused, and run headless Edge with `--disable-extensions`.
 - The dashboard's component tests (ADR 0071): `*.test.tsx` run in jsdom (Vitest's `components` project), `*.test.ts` in Node (`unit`); `npm test` in `dashboard/` runs both. Find elements by role and name (`getByRole("button", { name: … })`), never by class or test ID. The API is faked at the network by MSW 3 (`server.use(http.get(at("/api/…"), …))`, `msw/ws` for the live feed through `liveFeed()`), so the real client runs; a request no handler answers fails the test, so answer every request a page sends. Use the helpers in `src/test/`: `renderAt(path)` (the real routes in a memory router, signed in), `renderWith(ui)`, fixtures from `data.ts` typed by `Schemas`. jsdom has no layout: `setup.ts` fakes `ResizeObserver`, `matchMedia`, `scrollTo` and `scrollIntoView`, and a virtualized list needs its sizes set (`live-logs.test.tsx`); layout itself is checked in the browser (ADR 0070). A test password is made at run time (`crypto.randomUUID()`), never written in the test (gitleaks).
+- The dashboard's image (ADR 0072): nginx runs as its own user (`nginx`, port 8080, its files under `/tmp`; Compose makes the container read-only). Its Content-Security-Policy allows only the website's own scripts, styles and connections: no inline `<script>`, no library that injects a `<style>`, nothing from another origin, unless `nginx.conf` and the ADR change together. A missing `/assets/` file is a 404, never the page (an old tab's `PageError`). The API's answers keep their own headers; when the API does not answer, nginx gives a problem 502. platform-api's `FORWARDED_ALLOW_IPS` lets it count sign-ins per browser from nginx's `X-Forwarded-For`, which nginx sets itself. After a change to the page's loading or the configuration, run the image and open it in headless Edge, with the console checked for CSP refusals.
 - The chaos ground truth (ADR 0043, 0066, 0067, 0068) has two copies of one rule: `logad chaos-eval` (`DEFAULT_MARGIN_S`, `Signal.meets`, `_minute_meets`) and platform-api's `ground_truth.py` (`FAULT_MARGIN`, `meets_fault`, `anomaly_meets_fault`), which an incident's faults, the drift chart's normal minutes and a fault's detection (`detection.py`, the Chaos Lab's verdict) use. The dashboard has no copy: it shows the API's. Change both together; each has tests on the rule's edges. Run Prettier from the repo root: run from `dashboard/`, it reformats the generated `src/api/schema.d.ts` (`task lint` then fails).
 - At the end of a phase, tick its checkboxes in `docs/PLAN.md`.

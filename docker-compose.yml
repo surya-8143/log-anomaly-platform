@@ -13,6 +13,9 @@
 #             models, anomalies to Kafka and platform-db; and the incident correlator
 #             (ADR 0041), anomalies into incidents. Needs the pipeline and MLflow:
 #             task up PROFILES=shop,pipeline,ml,detector
+#   api       platform-api (ADR 0047) on http://127.0.0.1:8150, and the dashboard's
+#             production build (ADR 0072) on http://localhost:8160. Needs the pipeline:
+#             task up PROFILES=pipeline,api
 #
 # Settings come from .env (made from .env.example by `task setup`).
 name: log-anomaly-platform
@@ -670,6 +673,11 @@ services:
       # Redpanda the feed waits and every other route works: no depends_on.
       KAFKA_BROKERS: redpanda:9092
       HOST: 0.0.0.0
+      # The dashboard's nginx forwards each browser's address in X-Forwarded-For, which it
+      # sets itself (ADR 0072), so sign-ins are counted per browser, not all as nginx's
+      # (ADR 0058). Any sender is trusted: only nginx and this machine reach the API (its
+      # port is published on 127.0.0.1 only).
+      FORWARDED_ALLOW_IPS: "*"
       LOG_LEVEL: ${PIPELINE_LOG_LEVEL:-info}
     ports:
       - "127.0.0.1:8150:8150" # this machine only; OpenAPI page /api/docs (ADR 0062)
@@ -692,6 +700,36 @@ services:
     # About 80 MB of Python, plus at most 2 argon2 checks at once (64 MiB each).
     mem_limit: 320m
     memswap_limit: 320m # no swap (see shop-payments)
+    restart: unless-stopped
+
+  # The dashboard's production build (ADR 0072): nginx serves dashboard/dist and forwards
+  # /api, the WebSocket too, to platform-api, so the page and the API share one website.
+  # No depends_on: it starts without the API, whose requests answer 502 until it is up.
+  dashboard:
+    build:
+      context: .
+      dockerfile: dashboard/Dockerfile
+    image: log-anomaly-platform/dashboard:local
+    profiles: [api]
+    ports:
+      - "127.0.0.1:8160:8080" # http://localhost:8160, this machine only
+    # It writes nothing but nginx's own files in /tmp, and needs no privilege: its port
+    # is above 1024.
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, http://127.0.0.1:8080/healthz]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+      start_interval: 1s
+    # One nginx worker and the page's files: a few MB.
+    mem_limit: 64m
+    memswap_limit: 64m # no swap (see shop-payments)
     restart: unless-stopped
 
 volumes:

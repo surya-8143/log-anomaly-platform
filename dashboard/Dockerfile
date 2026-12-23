@@ -1,0 +1,29 @@
+# The dashboard's image (ADR 0072): Node builds dist/ as `task dashboard:build` does (the
+# type check, then Vite), and nginx serves it as its ordinary user, forwarding /api to
+# platform-api (nginx.conf).
+# Built from the repo root: docker build -f dashboard/Dockerfile .
+
+FROM node:24.24.0-alpine AS build
+WORKDIR /src
+# The npm workspace: its lockfile, and the package.json of the dashboard and of the
+# message contracts, whose types it imports.
+COPY package.json package-lock.json ./
+COPY contracts/package.json contracts/
+COPY dashboard/package.json dashboard/
+# The dashboard's packages and the root's tools (TypeScript); no install scripts run.
+RUN --mount=type=cache,target=/root/.npm \
+    npm ci --workspace dashboard --include-workspace-root \
+        --ignore-scripts --no-audit --no-fund
+COPY contracts/ts contracts/ts
+COPY dashboard dashboard
+RUN npm run build --workspace dashboard
+
+FROM nginx:1.30.9-alpine
+# The image's own site and pages go; nginx.conf replaces its main configuration.
+RUN rm /etc/nginx/conf.d/default.conf /usr/share/nginx/html/*
+COPY dashboard/nginx.conf /etc/nginx/nginx.conf
+COPY --from=build /src/dashboard/dist /usr/share/nginx/html
+# The image's ordinary user, not root. It listens on 8080 (the base image's EXPOSE 80 stays,
+# unused: nothing listens there).
+USER nginx
+EXPOSE 8080

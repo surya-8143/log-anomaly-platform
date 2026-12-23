@@ -182,10 +182,29 @@ jobs:
           print('demo signed in, access token for', answer['expires_in'], 's')"
           docker stats --no-stream --format '{{.Name}}: {{.MemUsage}}' | grep platform-api
 
-      - name: Show the platform API's logs
+      - name: Build the dashboard's image
+        run: docker compose --profile pipeline --profile api build dashboard
+
+      - name: Serve the dashboard, and the API through it
+        # nginx (ADR 0072): the page at any of its paths, a missing file as a 404 (never the
+        # page), its security headers, and /api forwarded to platform-api.
+        run: |
+          docker compose --profile pipeline --profile api up -d --wait --no-build dashboard
+          curl -fsS http://127.0.0.1:8160/healthz
+          curl -fsS http://127.0.0.1:8160/incidents | grep -q '<div id="root"></div>'
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8160/assets/gone.js)" = 404
+          curl -fsSI http://127.0.0.1:8160/ | grep -i "^content-security-policy: default-src 'self'; script-src 'self';"
+          curl -fsS -X POST http://127.0.0.1:8160/api/auth/demo | python3 -c "
+          import json, sys
+          answer = json.load(sys.stdin)
+          assert answer['user'] == {'username': 'demo', 'role': 'viewer'}, answer['user']
+          print('demo signed in through nginx')"
+          docker stats --no-stream --format '{{.Name}}: {{.MemUsage}}' | grep dashboard
+
+      - name: Show the platform API's and the dashboard's logs
         if: always()
         run: |
-          docker compose --profile pipeline --profile api logs api-migrate platform-api
+          docker compose --profile pipeline --profile api logs api-migrate platform-api dashboard
           docker compose --profile pipeline --profile api down --volumes
 
   # The platform end to end (ADR 0045): the whole stack in Compose as its own project, a
