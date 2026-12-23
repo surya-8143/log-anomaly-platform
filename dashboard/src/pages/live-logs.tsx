@@ -17,13 +17,14 @@ import { ApiError, answer } from "@/api/client";
 import { useApi } from "@/api/context";
 import { inOrder } from "@/charts/colors";
 import { precise } from "@/charts/format";
+import { LiveState } from "@/components/live-state";
 import { LogLevel } from "@/components/log-level";
 import { ServiceName } from "@/components/service-name";
 import { Status } from "@/components/status";
 import { TraceLink } from "@/components/trace-link";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import type { Frame, LiveStatus } from "@/live/socket";
+import type { Frame } from "@/live/socket";
 import { useLive } from "@/live/use-live";
 import {
   EMPTY,
@@ -213,30 +214,6 @@ export function LiveLogs() {
       </p>
     </section>
   );
-}
-
-function LiveState({ status, paused }: { status: LiveStatus; paused: boolean }) {
-  if (status === "live" && paused) {
-    return (
-      <span className="inline-flex items-center gap-1.5 text-sm">
-        <Pause className="size-4" aria-hidden /> Paused
-      </span>
-    );
-  }
-  switch (status) {
-    case "live":
-      return <Status level="good" label="Live" className="text-sm" />;
-    case "connecting":
-      return (
-        <span className="inline-flex items-center gap-1.5 text-sm text-muted-foreground">
-          <LoaderCircle className="size-4 animate-spin" aria-hidden /> Connecting…
-        </span>
-      );
-    case "reconnecting":
-      return <Status level="warning" label="Reconnecting…" className="text-sm" />;
-    case "signed-out":
-      return <Status level="serious" label="Signed out" className="text-sm" />;
-  }
 }
 
 function Filters({

@@ -7,8 +7,17 @@
  */
 import { scaleTime } from "d3-scale";
 import { useId, useMemo, useState, type KeyboardEvent } from "react";
-import { precise, ticksWritten } from "./format";
-import { barOf, inTimeOrder, isMoment, rise, type Lane, type Placed } from "./timeline";
+import { precise, ticksWritten, underAMinute } from "./format";
+import {
+  barOf,
+  inTimeOrder,
+  isMoment,
+  rise,
+  labelFits,
+  tickCount,
+  type Lane,
+  type Placed,
+} from "./timeline";
 import { useWidth } from "./use-width";
 
 const MARGIN = { top: 8, bottom: 28, right: 16 };
@@ -38,7 +47,8 @@ export function TimelineChart({
   const x = scaleTime()
     .domain([new Date(domain[0]), new Date(domain[1])])
     .range([0, plotWidth]);
-  const xTicks = x.ticks(Math.max(2, Math.floor(plotWidth / 64)));
+  const rough = x.ticks(tickCount(plotWidth, false));
+  const xTicks = underAMinute(rough) ? x.ticks(tickCount(plotWidth, true)) : rough;
   const written = ticksWritten(xTicks);
   const xOf = (t: number) => x(new Date(t));
   const middle = (lane: number) => lane * LANE + LANE / 2;
@@ -132,7 +142,7 @@ export function TimelineChart({
                   textAnchor="middle"
                   className="fill-muted-foreground text-[11px] tabular-nums"
                 >
-                  {written(tick)}
+                  {labelFits(x(tick), written(tick), plotWidth) ? written(tick) : null}
                 </text>
               </g>
             ))}

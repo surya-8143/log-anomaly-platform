@@ -2,7 +2,6 @@ import { createBrowserRouter } from "react-router";
 import { Layout } from "@/components/layout";
 import { Waiting } from "@/components/states";
 import { NotFound } from "@/pages/not-found";
-import { Placeholder } from "@/pages/placeholder";
 
 /**
  * The address bar's paths (navigation.ts), drawn inside the sidebar's layout. Each page's
@@ -43,7 +42,10 @@ export const router = createBrowserRouter([
         path: "models",
         lazy: () => import("@/pages/models").then((page) => ({ Component: page.Models })),
       },
-      { path: "chaos", element: <Placeholder title="Chaos Lab" /> },
+      {
+        path: "chaos",
+        lazy: () => import("@/pages/chaos-lab").then((page) => ({ Component: page.ChaosLab })),
+      },
       { path: "*", element: <NotFound /> },
     ],
   },

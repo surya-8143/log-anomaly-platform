@@ -13,18 +13,18 @@ Vite's dev server forwards `/api`, the WebSocket too, to the API, so the page an
 
 ## How it is put together
 
-| Path                  | What                                                                                             |
-| --------------------- | ------------------------------------------------------------------------------------------------ |
-| `src/api/schema.d.ts` | The API's types, written by openapi-typescript from `contracts/openapi.json`: never edit it      |
-| `src/api/client.ts`   | `createApi()`: openapi-fetch checked against those types; `answer()` gives data or an `ApiError` |
-| `src/api/session.ts`  | Who is signed in; the access token in memory; one refresh on a 401                               |
-| `src/navigation.ts`   | The pages, in the sidebar's order (never under `/api`)                                           |
-| `src/router.tsx`      | The address bar's paths; each page's code is fetched when it is first opened                     |
-| `src/pages/`          | The pages: Overview, Live Logs, a trace's lines, Incidents, Templates and Models (task 7.2)      |
-| `src/charts/`         | Time charts and timelines drawn in SVG with d3's scales, each with its table (ADR 0064, 0066)    |
-| `src/components/`     | What pages share: a service's name, a status, a page's parts (`Part`, `Fact`, `Table`)           |
-| `src/live/`           | The live feed: `useLive` keeps a WebSocket to `/api/ws/live` open (ADR 0065)                     |
-| `src/components/ui/`  | shadcn/ui components, from its registry                                                          |
+| Path                  | What                                                                                                       |
+| --------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `src/api/schema.d.ts` | The API's types, written by openapi-typescript from `contracts/openapi.json`: never edit it                |
+| `src/api/client.ts`   | `createApi()`: openapi-fetch checked against those types; `answer()` gives data or an `ApiError`           |
+| `src/api/session.ts`  | Who is signed in; the access token in memory; one refresh on a 401                                         |
+| `src/navigation.ts`   | The pages, in the sidebar's order (never under `/api`)                                                     |
+| `src/router.tsx`      | The address bar's paths; each page's code is fetched when it is first opened                               |
+| `src/pages/`          | The pages: Overview, Live Logs, a trace's lines, Incidents, Templates, Models and the Chaos Lab (task 7.2) |
+| `src/charts/`         | Time charts and timelines drawn in SVG with d3's scales, each with its table (ADR 0064, 0066)              |
+| `src/components/`     | What pages share: a service's name, a status, a page's parts (`Part`, `Fact`, `Table`)                     |
+| `src/live/`           | The live feed: `useLive` keeps a WebSocket to `/api/ws/live` open (ADR 0065)                               |
+| `src/components/ui/`  | shadcn/ui components, from its registry                                                                    |
 
 ## Change it
 
