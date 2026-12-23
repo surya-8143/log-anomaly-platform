@@ -12,6 +12,7 @@ INSUFFICIENT_PRIVILEGE = "42501"  # Postgres's SQLSTATE for "permission denied",
 
 OTHERS = [
     "public.log_events",
+    "public.log_counts",
     "public.log_templates",
     "public.parser_state",
     "detector.window_scores",

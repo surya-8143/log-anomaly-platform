@@ -44,7 +44,7 @@ Trace and incident IDs come from the stored data. A route that needs an ID nobod
   - platform-db used 218 % of one core at 10 requests a second, and about 600 % from 25 on; platform-api used one core at most. The database is the limit, not the API's own code.
   - From 50 a second on, every route took 8 to 13 s, and k6 could start at most 32 requests a second: its 200 open requests were all waiting. The slow queries hold the database, and the quick ones wait behind them.
   - k6 itself used at most 186 of its 256 MB, with 200 requests waiting.
-- **Why those three routes are slow,** from reading their queries (an `EXPLAIN` would confirm it):
+- **Why those three routes are slow,** from reading their queries. `EXPLAIN` confirmed it, and [ADR 0077](0077-line-counts-per-minute.md) fixed them:
   - `templates` counts each template's lines over the last day, on every request: about 946,000 lines here. A day of the shop's own traffic is about 864,000, so this is not only the flood's.
   - An incident's page counts its lines by template, and looks for sample and error lines, over the incident's whole span. This incident covered most of the flood.
   - The rare word matches thousands of lines, which are fetched and sorted to give the newest 200.

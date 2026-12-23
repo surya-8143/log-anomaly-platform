@@ -2,6 +2,7 @@
 
 import threading
 from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from sqlalchemy.exc import DataError, IntegrityError
@@ -10,9 +11,12 @@ from ingestor_testing import DAY_NS, SHOP_PAYMENTS, T0, Database, message, recor
 from log_ingestor.events import LogEvent, decode
 from log_ingestor.store import Store
 
+MINUTE_NS = 60_000_000_000
+MINUTE_0 = datetime(2026, 12, 16, 9, 0, tzinfo=UTC)  # T0
 
-def events(*records: dict[str, object]) -> list[LogEvent]:
-    return decode(message("shop-orders", *records)).events
+
+def events(*records: dict[str, object], service: str = "shop-orders") -> list[LogEvent]:
+    return decode(message(service, *records)).events
 
 
 def test_a_batch_is_stored_with_its_templates_and_state(store: Store, database: Database) -> None:
@@ -42,6 +46,51 @@ def test_a_batch_read_again_stores_nothing_twice(store: Store, database: Databas
     more = [(event, 1) for event in events(record("order paid", time_ns=T0))]
     assert store.save_batch(batch[:2] + more, {1: "x"}, None) == 1
     assert database.scalar("SELECT count(*) FROM log_events") == 5
+
+
+def test_every_stored_line_is_counted_once_in_its_minute(store: Store, database: Database) -> None:
+    first, last, next_minute = events(
+        record("a", time_ns=T0),  # the minute's first moment
+        record("b", time_ns=T0 + MINUTE_NS - 1_000),  # its last microsecond
+        record("c", time_ns=T0 + MINUTE_NS),  # the next minute's first
+    )
+    [payment] = events(record("d", time_ns=T0 + 1_000), service="shop-payments")
+    batch = [(first, 1), (last, 1), (next_minute, 2), (payment, 1)]
+    store.save_batch(batch, {1: "x", 2: "y"}, None)
+
+    # Read again, half old and half new: only the new line counts.
+    [new] = events(record("e", time_ns=T0 + 2_000))
+    assert store.save_batch([*batch[:2], (new, 1)], {1: "x"}, None) == 1
+
+    assert database.counts() == [
+        {"minute": MINUTE_0, "service": "shop-orders", "template_id": 1, "lines": 3},
+        {"minute": MINUTE_0, "service": "shop-payments", "template_id": 1, "lines": 1},
+        {
+            "minute": MINUTE_0 + timedelta(minutes=1),
+            "service": "shop-orders",
+            "template_id": 2,
+            "lines": 1,
+        },
+    ]
+    assert database.counts() == database.lines_by_minute()
+
+
+def test_lines_stored_without_their_counts_are_counted_again(
+    store: Store, database: Database
+) -> None:
+    store.save_batch([(event, 1) for event in events(record("a"), record("b"))], {1: "x"}, None)
+    store.save_batch([(e, 2) for e in events(record("c", time_ns=T0 + MINUTE_NS))], {2: "y"}, None)
+    # As if an older ingestor, which does not count, had stored the first minute's lines.
+    database.execute("DELETE FROM log_counts WHERE minute = '2026-12-16 09:00+00'")  # MINUTE_0
+
+    assert store.check_counts() == (3, 1)
+    assert database.counts() == database.lines_by_minute()
+
+    # Counts that agree are left alone; lines stored later are counted as they come.
+    assert store.check_counts() is None
+    store.save_batch([(event, 1) for event in events(record("d"))], {1: "x"}, None)
+    assert store.check_counts() is None
+    assert database.counts() == database.lines_by_minute()
 
 
 def test_each_day_gets_its_own_partition(store: Store, database: Database) -> None:
@@ -88,6 +137,7 @@ def test_a_failed_batch_leaves_nothing_behind(store: Store, database: Database) 
         store.save_batch([(good, 1), (too_long, 1)], {1: "x"}, b"state")
 
     assert database.scalar("SELECT count(*) FROM log_events") == 0
+    assert database.scalar("SELECT count(*) FROM log_counts") == 0
     assert database.scalar("SELECT count(*) FROM log_templates") == 0
     assert store.load_parser_state() is None
     # The day's partition was rolled back with the rest, and is made again next time.
@@ -121,10 +171,18 @@ def test_the_parser_state_is_replaced_and_kept_when_unchanged(store: Store) -> N
 
 
 def test_a_big_batch_is_stored_in_chunks(store: Store, database: Database) -> None:
-    batch = [(event, 1) for event in events(*(record(f"n {i}", i=i) for i in range(2_500)))]
+    # Each line in a minute of its own, so that its counts come in chunks too.
+    batch = [
+        (event, 1)
+        for event in events(
+            *(record(f"n {i}", time_ns=T0 + i * MINUTE_NS, i=i) for i in range(2_500))
+        )
+    ]
 
     assert store.save_batch(batch, {1: "n <NUM>"}, None) == 2_500
     assert database.scalar("SELECT count(*) FROM log_events") == 2_500
+    assert len(database.counts()) == 2_500
+    assert database.counts() == database.lines_by_minute()
 
 
 def test_a_second_ingestor_waits_for_the_first(database: Database) -> None:

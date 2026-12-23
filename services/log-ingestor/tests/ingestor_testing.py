@@ -133,6 +133,20 @@ class Database:
         finally:
             engine.dispose()
 
+    def counts(self) -> list[dict[str, Any]]:
+        """log_counts, in the order of its key."""
+        return self.rows(
+            "SELECT minute, service, template_id, lines FROM log_counts ORDER BY 1, 2, 3"
+        )
+
+    def lines_by_minute(self) -> list[dict[str, Any]]:
+        """What log_counts must hold: log_events' lines counted by UTC minute, service and
+        template."""
+        return self.rows(
+            "SELECT date_trunc('minute', time, 'UTC') AS minute, service, template_id,"
+            " count(*) AS lines FROM log_events GROUP BY 1, 2, 3 ORDER BY 1, 2, 3"
+        )
+
     def partitions(self) -> list[str]:
         """The partitions of log_events, by name."""
         return [
@@ -150,7 +164,7 @@ class Database:
             with engine.begin() as connection:
                 for name in self.partitions():
                     connection.execute(text(f"DROP TABLE {name}"))
-                connection.execute(text("TRUNCATE log_templates, parser_state"))
+                connection.execute(text("TRUNCATE log_templates, parser_state, log_counts"))
         finally:
             engine.dispose()
 

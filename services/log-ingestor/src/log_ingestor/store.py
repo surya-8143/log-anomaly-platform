@@ -3,9 +3,14 @@
 `log_events` is split into one partition per UTC day, so old days can be dropped whole
 instead of deleted row by row (retention.py, ADR 0028). Partitions are created as days
 appear. Only the ingestor, which holds the writer lock, creates or drops them.
+
+`log_counts` holds how many lines each UTC minute has, by service and template (ADR 0077),
+so that readers can count a day's lines without reading each one. It is written in the
+same transaction as the lines it counts, and a day's minutes are dropped with the day.
 """
 
 import re
+from collections import Counter
 from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager, suppress
 from datetime import UTC, date, datetime, timedelta
@@ -28,6 +33,7 @@ from sqlalchemy import (
     Table,
     Text,
     create_engine,
+    delete,
     func,
     select,
     text,
@@ -66,6 +72,15 @@ log_events = Table(
     Index(None, "service", "time"),
     Index(None, "template_id", "time"),
     Index(None, "trace_id", postgresql_where=text("trace_id IS NOT NULL")),
+    # Only the error and fatal lines (ADR 0077): an incident's error lines are found here
+    # instead of among all its services' lines. A query uses it only if it names the same
+    # severities as constants, not as bound values (the platform API's incidents.py).
+    Index(
+        "ix_log_events_errors",
+        "service",
+        "time",
+        postgresql_where=text("severity IN ('error', 'fatal')"),
+    ),
     postgresql_partition_by="RANGE (time)",
 )
 
@@ -88,6 +103,19 @@ log_templates = Table(
     Column("template", Text, nullable=False),
     Column("first_seen", DateTime(timezone=True), server_default=func.now(), nullable=False),
     Column("updated_at", DateTime(timezone=True), server_default=func.now(), nullable=False),
+)
+
+# How many lines each UTC minute has, by service and template (ADR 0077): the lines
+# really stored, so a line read twice counts once. Only the ingestor writes it.
+log_counts = Table(
+    "log_counts",
+    metadata,
+    Column("minute", DateTime(timezone=True), nullable=False),
+    Column("service", String(64), nullable=False),
+    Column("template_id", Integer, nullable=False),
+    Column("lines", Integer, nullable=False),
+    PrimaryKeyConstraint("minute", "service", "template_id"),
+    Index(None, "template_id", "minute"),
 )
 
 # Drain3's state (compressed JSON): one row. Only the ingestor writes it.
@@ -117,6 +145,11 @@ def partition_name(day: date) -> str:
     return f"log_events_{day:%Y%m%d}"
 
 
+def minute_of(time: datetime) -> datetime:
+    """The UTC minute a line's time is in: its row of log_counts."""
+    return time.astimezone(UTC).replace(second=0, microsecond=0)
+
+
 class Store:
     """The ingestor's database: what it needs at start, and one transaction per batch."""
 
@@ -142,6 +175,31 @@ class Store:
                     connection.scalar(select(func.pg_advisory_unlock(WRITER_LOCK)))
                     connection.commit()
 
+    def check_counts(self) -> tuple[int, int] | None:
+        """Counts every stored line again into log_counts if the counts' total is not the
+        number of lines: at the first start after the migration that made log_counts, or
+        after an older ingestor (which does not count) stored lines. Returns the lines and
+        the total counted before, or None if they agreed.
+
+        The migration cannot count them: in Compose it runs while the older ingestor is
+        still writing. Call it with the writer lock held, so that nothing writes lines or
+        counts meanwhile."""
+        with self.engine.begin() as connection:
+            lines = connection.scalar(select(func.count()).select_from(log_events)) or 0
+            before = connection.scalar(select(func.sum(log_counts.c.lines))) or 0
+            if lines == before:
+                return None
+            minute = func.date_trunc("minute", log_events.c.time, "UTC")
+            key = (minute, log_events.c.service, log_events.c.template_id)
+            connection.execute(delete(log_counts))
+            connection.execute(
+                insert(log_counts).from_select(
+                    ["minute", "service", "template_id", "lines"],
+                    select(*key, func.count()).group_by(*key),
+                )
+            )
+        return lines, before
+
     def load_parser_state(self) -> bytes | None:
         with self.engine.connect() as connection:
             state = connection.scalar(select(parser_state.c.state).where(parser_state.c.id == 1))
@@ -153,22 +211,25 @@ class Store:
         templates: dict[int, str],
         state: bytes | None,
     ) -> int:
-        """Stores a batch in one transaction: its events with their template IDs, the
-        templates' current texts, and the parser's state if it changed. Events already
-        stored (a batch read again) are skipped. Returns how many events were new."""
+        """Stores a batch in one transaction: its events with their template IDs, their
+        counts in log_counts, the templates' current texts, and the parser's state if it
+        changed. Events already stored (a batch read again) are skipped, and not counted.
+        Returns how many events were new."""
         new_days = {event.time.date() for event, _ in events} - self._partitions
         with self.engine.begin() as connection:
             _create_partitions(connection, new_days)
-            stored = 0
+            stored: Counter[tuple[datetime, str, int]] = Counter()
             for chunk in _chunks(events, 1_000):  # Postgres takes at most 65,535 values
                 rows = [_row(event, template_id) for event, template_id in chunk]
                 statement = (
                     insert(log_events)
                     .values(rows)
                     .on_conflict_do_nothing(index_elements=["time", "event_id"])
-                    .returning(log_events.c.event_id)
+                    .returning(log_events.c.time, log_events.c.service, log_events.c.template_id)
                 )
-                stored += len(connection.execute(statement).all())
+                for time, service, template_id in connection.execute(statement):
+                    stored[minute_of(time), service, template_id] += 1
+            _count(connection, stored)
             if templates:
                 upsert = insert(log_templates).values(
                     [{"template_id": tid, "template": text} for tid, text in templates.items()]
@@ -190,7 +251,7 @@ class Store:
                 )
         # Only now that the transaction committed do the new partitions surely exist.
         self._partitions |= new_days
-        return stored
+        return stored.total()
 
     def days(self) -> dict[date, int]:
         """The days stored, oldest first, each with its size in bytes (indexes included).
@@ -205,8 +266,9 @@ class Store:
         return dict(sorted(days.items()))
 
     def drop_day(self, day: date, lock_timeout_s: float = 2.0) -> bool:
-        """Drops a day's partition, with its rows and indexes. Returns False, leaving it,
-        if readers kept log_events busy for longer than `lock_timeout_s`.
+        """Drops a day's partition, with its rows and indexes, and its minutes' counts.
+        Returns False, leaving both, if readers kept log_events busy for longer than
+        `lock_timeout_s`.
 
         Dropping a partition needs log_events to itself for a moment. Without a timeout, a
         long query would make the drop wait, and every query after it would wait too."""
@@ -217,6 +279,13 @@ class Store:
                 )
                 # DDL takes no bound parameters; the name is made from a date.
                 connection.execute(text(f"DROP TABLE IF EXISTS {partition_name(day)}"))
+                start = datetime(day.year, day.month, day.day, tzinfo=UTC)
+                connection.execute(
+                    delete(log_counts).where(
+                        log_counts.c.minute >= start,
+                        log_counts.c.minute < start + timedelta(days=1),
+                    )
+                )
         except OperationalError as exc:
             if isinstance(exc.orig, LockNotAvailable):
                 return False
@@ -237,6 +306,23 @@ def _create_partitions(connection: Connection, days: set[date]) -> None:
             text(
                 f"CREATE TABLE IF NOT EXISTS {partition_name(day)} PARTITION OF log_events "
                 f"FOR VALUES FROM ('{start.isoformat()}') TO ('{end.isoformat()}')"
+            )
+        )
+
+
+def _count(connection: Connection, stored: Counter[tuple[datetime, str, int]]) -> None:
+    """Adds the stored lines to their minutes' counts, in the order of the key."""
+    for chunk in _chunks(sorted(stored.items()), 1_000):
+        upsert = insert(log_counts).values(
+            [
+                {"minute": minute, "service": service, "template_id": template_id, "lines": n}
+                for (minute, service, template_id), n in chunk
+            ]
+        )
+        connection.execute(
+            upsert.on_conflict_do_update(
+                index_elements=["minute", "service", "template_id"],
+                set_={"lines": log_counts.c.lines + upsert.excluded.lines},
             )
         )
 

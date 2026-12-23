@@ -42,6 +42,7 @@ def test_every_column_the_api_reads_is_its_services_column(table: Table) -> None
 def test_the_api_describes_every_table_it_reads() -> None:
     assert {table.fullname for table in OURS} == {
         "log_events",
+        "log_counts",
         "log_templates",
         "detector.window_scores",
         "detector.anomalies",

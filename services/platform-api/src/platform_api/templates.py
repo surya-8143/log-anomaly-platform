@@ -3,8 +3,8 @@ parser learned, in the order it learned them (by ID), with when each first appea
 how many lines it had in a span: the 24 hours up to the newest log line unless asked,
 at most 7 days.
 
-A page's counts come from the (template_id, time) index of log_events, one index range
-per template, so they cost the same however many days are stored.
+A page's counts come from log-ingestor's counts per minute (counting.py, ADR 0077), so
+they cost about the same however many lines the span has.
 """
 
 from datetime import datetime, timedelta
@@ -15,6 +15,7 @@ from sqlalchemy import func, select
 
 from platform_api.auth import Needs, signed_in
 from platform_api.config import PREFIX
+from platform_api.counting import lines_by_template
 from platform_api.reading import (
     DEFAULT_LIMIT,
     Cursor,
@@ -63,28 +64,22 @@ def list_templates(
         # The end of the newest line's minute: the span holds that line.
         end = needs.now() if newest is None else _next_minute(newest)
         since, until = span(since, until, end=end, default=DEFAULT_SPAN, longest=LONGEST_SPAN)
-        lines = (
-            select(func.count())
-            .select_from(log_events)
-            .where(
-                log_events.c.template_id == log_templates.c.template_id,
-                log_events.c.time >= since,
-                log_events.c.time < until,
-            )
-            .correlate(log_templates)
-            .scalar_subquery()
-            .label("lines")
-        )
-        query = select(log_templates, lines).order_by(log_templates.c.template_id).limit(limit + 1)
+        query = select(log_templates).order_by(log_templates.c.template_id).limit(limit + 1)
         if cursor is not None:
             (template_id,) = decode(cursor, _AFTER)
             query = query.where(log_templates.c.template_id > template_id)
         rows = connection.execute(query).mappings().all()
-    found, after = page(rows, limit, lambda row: (row["template_id"],))
+        found, after = page(rows, limit, lambda row: (row["template_id"],))
+        ids = [row["template_id"] for row in found]
+        counted = lines_by_template(since, until, template_ids=ids)
+        lines: dict[int, int] = dict(connection.execute(counted).tuples().all()) if ids else {}
     return TemplatePage(
         since=since,
         until=until,
-        items=[Template.model_validate(dict(row)) for row in found],
+        items=[
+            Template.model_validate({**row, "lines": lines.get(row["template_id"], 0)})
+            for row in found
+        ],
         next=after,
     )
 
