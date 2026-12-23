@@ -31,4 +31,12 @@ export default defineConfig([
       globals: globals.browser,
     },
   },
+  {
+    // Classic scripts the page loads as they are, such as the theme's (ADR 0069).
+    files: ["dashboard/public/**/*.js"],
+    languageOptions: {
+      sourceType: "script",
+      globals: globals.browser,
+    },
+  },
 ]);
