@@ -1,0 +1,14 @@
+{
+  "name": "e2e",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The platform end to end in a browser (task 8.1, ADR 0073): Playwright drives the dashboard through a chaos run. deploy/tests/test_e2e.py starts the stack and runs it.",
+  "type": "module",
+  "scripts": {
+    "e2e": "playwright test",
+    "typecheck": "node ../node_modules/typescript/bin/tsc -p tsconfig.json"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.1"
+  }
+}

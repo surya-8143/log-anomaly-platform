@@ -20,6 +20,7 @@ Requires: [uv](https://docs.astral.sh/uv/), [Task](https://taskfile.dev/), Node 
 task setup   # install dependencies and git hooks
 task lint    # run every linter
 task test    # run the tests
+task test:e2e  # the whole stack end to end, in a browser too (about 20 minutes, Docker)
 ```
 
 ## Docs

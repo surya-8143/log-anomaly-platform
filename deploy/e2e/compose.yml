@@ -6,7 +6,7 @@
 #
 #   docker compose --project-name log-anomaly-e2e --env-file deploy/e2e/e2e.env
 #     --file docker-compose.yml --file deploy/e2e/compose.yml
-#     --profile shop --profile pipeline --profile chaos --profile detector ...
+#     --profile shop --profile pipeline --profile chaos --profile detector --profile api ...
 #
 # Paths here are relative to the repo root (the first file's folder).
 services:
@@ -30,11 +30,18 @@ services:
     ports: !reset []
   correlator:
     ports: !reset []
+  # The browser reaches the API through the dashboard's nginx, as on the laptop.
+  platform-api:
+    ports: !reset []
 
-  # The test reads platform-db on a free port that Docker picks (`docker compose port`).
+  # The test reads platform-db, and Playwright the dashboard (ADR 0073), on a free port
+  # that Docker picks (`docker compose port`).
   platform-db:
     ports: !override
       - "127.0.0.1::5432"
+  dashboard:
+    ports: !override
+      - "127.0.0.1::8080"
 
   # The detector runs the copy of the deployed models in the repo (ADR 0044) instead of
   # MLflow's champion, so the result does not depend on what this machine has registered,
