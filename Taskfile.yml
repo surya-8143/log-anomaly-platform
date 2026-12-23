@@ -123,7 +123,7 @@ tasks:
       - uv run pytest -m e2e -rP deploy/tests/test_e2e.py -k dashboard
 
   perf:
-    desc: "The load tests (ADR 0074): in their own Compose project (log-anomaly-perf), k6 sends log lines at rising rates and finds where log-ingestor and the detector stop keeping up; writes docs/results/performance.md; about 25 minutes, needs Docker; run `task down` first"
+    desc: "The load tests (ADR 0074, 0076): in their own Compose project (log-anomaly-perf), k6 sends log lines at rising rates and finds where log-ingestor and the detector stop keeping up, then asks the API the dashboard's reads at rising rates (p95 per route); writes docs/results/performance.md; about 25 minutes, needs Docker; run `task down` first"
     cmds:
       # -rP prints each step's numbers.
       - uv run pytest -m perf -rP deploy/tests/test_perf.py

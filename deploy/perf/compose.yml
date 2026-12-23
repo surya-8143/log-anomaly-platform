@@ -5,7 +5,7 @@
 #
 #   docker compose --project-name log-anomaly-perf --env-file deploy/e2e/e2e.env
 #     --file docker-compose.yml --file deploy/e2e/compose.yml --file deploy/perf/compose.yml
-#     --profile pipeline --profile detector --profile perf ...
+#     --profile pipeline --profile detector --profile api --profile perf ...
 #
 # Paths here are relative to the repo root (the first file's folder).
 services:
@@ -27,3 +27,10 @@ services:
     mem_limit: 256m
     memswap_limit: 256m # no swap (see shop-payments)
     restart: "no"
+
+  # The API's latency test (loadtest/src/api.ts, ADR 0076) asks as one demo viewer, far
+  # past the 300 requests a minute one user may send (ADR 0058). The limiter still counts
+  # every request; here it never refuses one.
+  platform-api:
+    environment:
+      REQUESTS_PER_MINUTE: "1000000"

@@ -1,13 +1,15 @@
 """The pipeline under load (task 8.2, ADR 0074): the rate of log lines where log-ingestor
-and the detector stop keeping up, measured on this machine.
+and the detector stop keeping up, then the API's latency on what they stored (ADR 0076),
+measured on this machine.
 
 The stack runs as its own Compose project, log-anomaly-perf: the end-to-end test's
 isolation (ADR 0045: no fixed ports, none of .env's settings, no Discord) and
 deploy/perf/compose.yml's k6. k6 (loadtest/src/ingest.ts) sends the recorded busy minute's
 traces into logs.raw through Redpanda's HTTP Proxy at rising rates, and reads the
-services' metrics while it does; this test samples `docker stats` beside it. It turns
-both into one row a step, and writes them to docs/results/performance.json and
-docs/results/performance.md.
+services' metrics while it does; this test samples `docker stats` beside it. Then
+platform-api starts, and k6 (loadtest/src/api.ts) asks it the dashboard's reads at rising
+rates, as the demo viewer. Each run is one row a step, written to
+docs/results/performance.json and docs/results/performance.md.
 
 It takes about 25 minutes and much of Docker's memory, so pytest leaves it out unless
 asked (`-m perf`): `task perf` runs it, on the laptop only (its numbers describe the
@@ -23,7 +25,7 @@ import subprocess
 import threading
 import time
 from collections.abc import Iterator
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, datetime
 from typing import Any
 
@@ -31,7 +33,9 @@ import pytest
 
 from deploy_testing import ROOT
 from stack_testing import (
+    ADMIN,
     COMPOSE_FILE,
+    COUNTS_SQL,
     TEST_FILE,
     Project,
     Stack,
@@ -43,11 +47,16 @@ PROJECT = "log-anomaly-perf"
 PERF = Project(
     PROJECT,
     files=(COMPOSE_FILE, TEST_FILE, ROOT / "deploy" / "perf" / "compose.yml"),
-    profiles=("pipeline", "detector", "perf"),
+    profiles=("pipeline", "detector", "api", "perf"),
 )
 # What the test starts; Compose adds what they depend on. No shop, no Collector: k6 is
 # the only source of lines.
 SERVICES = ("log-ingestor", "detector", "correlator")
+# Started after the lines are in, so that the API's live feed does not read them while
+# the pipeline is measured. chaos-migrate first, as a job (`up --wait` takes a container
+# that exits, even with 0, for a failure): it makes the chaos tables, which the drift
+# chart and an incident's page read (empty here: no faults).
+API_JOB, API_SERVICE = "chaos-migrate", "platform-api"
 RESULTS = ROOT / "loadtest" / "results"  # k6's summaries (gitignored)
 MEASURED = ROOT / "docs" / "results" / "performance.json"
 REPORT = ROOT / "docs" / "results" / "performance.md"
@@ -58,6 +67,11 @@ K6_TIMEOUT_S = 40 * 60  # 6 steps of 2 minutes, up to 10 minutes to catch up, an
 STATS_EVERY_S = 15.0
 # The services whose CPU and memory the page shows, in this order.
 WATCHED = ("redpanda", "log-ingestor", "detector", "platform-db", "correlator", "k6")
+API_WATCHED = ("platform-api", "platform-db", "k6")
+# A rate is fast enough for the API while every route's p95 is within this, and no
+# request failed or could not start (ADR 0076).
+P95_TARGET_MS = 300.0
+API_SETTLE_S = 10  # the start of an API step, left out of its CPU and memory
 
 
 @dataclass(frozen=True)
@@ -93,14 +107,75 @@ def keeps_up(offered: float, lag_growth: float) -> bool:
     return lag_growth <= LAG_SHARE * offered
 
 
+@dataclass(frozen=True)
+class ApiStep:
+    """One step of the API's latency test: requests a second, times in milliseconds."""
+
+    rate: int  # asked for, all routes together
+    sent: float  # requests started
+    failed: int  # answers other than 200, and requests with no answer
+    dropped: int  # requests k6 could not start in time
+    p95_ms: float  # of every request of the step
+    p95_by_route_ms: dict[str, float]  # the routes that were asked
+    failed_by_route: dict[str, int]
+    cpu: dict[str, float] = field(default_factory=dict)
+    memory_mb: dict[str, float] = field(default_factory=dict)
+
+    @property
+    def fast_enough(self) -> bool:
+        """Every route's p95 within the target, and nothing failed or dropped."""
+        return (
+            bool(self.p95_by_route_ms)
+            and self.failed == 0
+            and self.dropped == 0
+            and max(self.p95_by_route_ms.values()) <= P95_TARGET_MS
+        )
+
+
+def api_steps_of(measured: dict[str, Any]) -> list[ApiStep]:
+    """The steps, from what api.ts's handleSummary wrote. A route with no requests (it
+    needs an ID the stored data did not have) is left out: k6 gives it zeros."""
+    metrics = measured["summary"]["metrics"]
+    step_s = float(measured["stepS"])
+    steps = []
+    for rate in measured["rates"]:
+        tag = f"step:{rate}"
+        asked = [
+            route
+            for route in measured["routes"]
+            if (stat_of(metrics, "http_reqs", f"{tag},name:{route}", "count") or 0) > 0
+        ]
+        p95 = {
+            route: stat_of(metrics, "http_req_duration", f"{tag},name:{route}", "p(95)") or 0.0
+            for route in asked
+        }
+        failed = {
+            route: int(stat_of(metrics, "api_failed", f"{tag},name:{route}", "count") or 0)
+            for route in p95
+        }
+        steps.append(
+            ApiStep(
+                rate=int(rate),
+                sent=(stat_of(metrics, "http_reqs", tag, "count") or 0.0) / step_s,
+                failed=int(stat_of(metrics, "api_failed", tag, "count") or 0),
+                dropped=int(
+                    stat_of(metrics, "dropped_iterations", f"scenario:api_{rate}", "count") or 0
+                ),
+                p95_ms=stat_of(metrics, "http_req_duration", tag, "p(95)") or 0.0,
+                p95_by_route_ms=p95,
+                failed_by_route=failed,
+            )
+        )
+    return steps
+
+
 def steps_of(measured: dict[str, Any]) -> list[Step]:
     """The steps, from what ingest.ts's handleSummary wrote."""
     metrics = measured["summary"]["metrics"]
     step_s = float(measured["stepS"])
 
     def value(name: str, selector: str, stat: str) -> float:
-        found = metrics.get(f"{name}{{{selector}}}", {}).get("values", {}).get(stat)
-        return float(found) if found is not None else 0.0
+        return stat_of(metrics, name, selector, stat) or 0.0
 
     steps = []
     for rate in measured["rates"]:
@@ -126,6 +201,12 @@ def steps_of(measured: dict[str, Any]) -> list[Step]:
             )
         )
     return steps
+
+
+def stat_of(metrics: dict[str, Any], name: str, selector: str, stat: str) -> float | None:
+    """One value of a k6 summary's submetric (`name{selector}`), if it has it."""
+    found = metrics.get(f"{name}{{{selector}}}", {}).get("values", {}).get(stat)
+    return float(found) if found is not None else None
 
 
 def drain_of(measured: dict[str, Any]) -> dict[str, float]:
@@ -176,8 +257,10 @@ def usage_of(line: str, at_s: float) -> Usage | None:
     )
 
 
-def with_usage(steps: list[Step], usage: list[Usage], step_s: float, settle_s: float) -> list[Step]:
-    """Each step with the CPU and memory its settled part used."""
+def with_usage[S: (Step, ApiStep)](
+    steps: list[S], usage: list[Usage], step_s: float, settle_s: float
+) -> list[S]:
+    """Each step with the CPU (averaged) and memory (the most) its settled part used."""
     placed = []
     for i, step in enumerate(steps):
         inside = [u for u in usage if i * step_s + settle_s <= u.at_s < (i + 1) * step_s]
@@ -187,7 +270,7 @@ def with_usage(steps: list[Step], usage: list[Usage], step_s: float, settle_s: f
             cpu.setdefault(u.service, []).append(u.cpu)
             memory[u.service] = max(memory.get(u.service, 0.0), u.memory_mb)
         averages = {name: sum(values) / len(values) for name, values in cpu.items()}
-        placed.append(Step(**(asdict(step) | {"cpu": averages, "memory_mb": memory})))
+        placed.append(replace(step, cpu=averages, memory_mb=memory))
     return placed
 
 
@@ -222,8 +305,9 @@ class StatsSampler:
                     self.usage.append(found)
 
 
-def capacity(steps: list[Step], kept: str) -> Step | None:
-    """The highest step a consumer kept up with (`kept`: a Step property's name), if any."""
+def capacity[S: (Step, ApiStep)](steps: list[S], kept: str) -> S | None:
+    """The highest step that held (`kept`: a property's name, such as a consumer keeping
+    up or the API being fast enough), if any."""
     held = [step for step in steps if getattr(step, kept)]
     return max(held, key=lambda step: step.rate) if held else None
 
@@ -243,7 +327,8 @@ def render(measured: dict[str, Any]) -> str:
         "# Performance",
         "",
         "Measured by `task perf` (`deploy/tests/test_perf.py`, [ADR 0074]"
-        f"(../adr/0074-load-tests.md)) on {measured['date']}, on {machine['os']} with"
+        "(../adr/0074-load-tests.md), [ADR 0076](../adr/0076-api-latency-test.md)) on"
+        f" {measured['date']}, on {machine['os']} with"
         f" {machine['cpus']} CPUs and {machine['memory_gb']:.1f} GB for Docker, and"
         f" {machine['other_containers']} other containers running. The numbers describe"
         " this machine, not the code alone.",
@@ -293,8 +378,92 @@ def render(measured: dict[str, Any]) -> str:
     for step in steps:
         cells = [_usage(step, name) for name in WATCHED]
         lines.append(f"| {number(step.rate)} | " + " | ".join(cells) + " |")
+    if "api" in measured:
+        lines += ["", *api_section(measured["api"])]
     lines.append("")
     return "\n".join(lines)
+
+
+def api_section(api: dict[str, Any]) -> list[str]:
+    """The page's part on the API's latency."""
+    steps = [ApiStep(**step) for step in api["steps"]]
+    held = api["held"]
+    routes = [r for r in api["routes"] if any(r in s.p95_by_route_ms for s in steps)]
+    first = steps[0]
+    slowest = max(first.p95_by_route_ms, key=lambda route: first.p95_by_route_ms[route])
+    best = capacity(steps, "fast_enough")
+    fast = (
+        f"was fast enough up to **{number(best.rate)}** requests a second"
+        if best
+        else "was **not fast enough at any rate**"
+    )
+    lines = [
+        "## API latency",
+        "",
+        f"After the ingestion test, platform-db held {_count(held['events'], 'log line')},"
+        f" {_count(held['minutes'], 'scored minute')},"
+        f" {_count(held['anomalies'], 'anomaly', 'anomalies')} and"
+        f" {_count(held['incidents'], 'incident')}. k6 signed in once as the demo viewer"
+        f" and asked the dashboard's reads in turn ({len(routes)} routes, each with the API's"
+        f" defaults and the same share of the requests), at each rate for {api['step_s']} s."
+        " It started each request on time, whether or not earlier ones had been answered,"
+        " as many dashboards would. A rate is fast enough while every route's p95 is at most"
+        f" {P95_TARGET_MS:.0f} ms and no request failed or was dropped.",
+        "",
+        f"- **platform-api** {fast}. At {number(first.rate)} a second,"
+        f" its slowest route was `{slowest}`, with a p95 of"
+        f" {first.p95_by_route_ms[slowest]:,.0f} ms.",
+        *_waiting(steps),
+        "",
+        "Each route's p95 in ms, by rate (requests a second, all routes together); over"
+        f" {P95_TARGET_MS:.0f} ms in bold:",
+        "",
+        "| Route | " + " | ".join(number(s.rate) for s in steps) + " |",
+        "| --- | " + " | ".join("---:" for _ in steps) + " |",
+    ]
+    for route in routes:
+        cells = [_ms(s.p95_by_route_ms.get(route)) for s in steps]
+        lines.append(f"| `{route}` | " + " | ".join(cells) + " |")
+    lines += [
+        "| All | " + " | ".join(_ms(s.p95_ms) for s in steps) + " |",
+        "| Started a second | " + " | ".join(number(s.sent) for s in steps) + " |",
+        "| Failed | " + " | ".join(number(s.failed) for s in steps) + " |",
+        "| Dropped | " + " | ".join(number(s.dropped) for s in steps) + " |",
+        "| Fast enough | " + " | ".join(_yes(s.fast_enough) for s in steps) + " |",
+        "",
+        "CPU, in % of one core (averaged over each step but its first"
+        f" {API_SETTLE_S} s), and the most memory each used:",
+        "",
+        "| Asked | " + " | ".join(API_WATCHED) + " |",
+        "| ---: | " + " | ".join("---:" for _ in API_WATCHED) + " |",
+    ]
+    for step in steps:
+        cells = [_usage(step, name) for name in API_WATCHED]
+        lines.append(f"| {number(step.rate)} | " + " | ".join(cells) + " |")
+    return lines
+
+
+def _count(n: float, one: str, many: str | None = None) -> str:
+    return f"{number(n)} {one if n == 1 else (many or one + 's')}"
+
+
+def _waiting(steps: list[ApiStep]) -> list[str]:
+    """A line on the most requests k6 could start, if it ever had to drop some."""
+    if not any(step.dropped for step in steps):
+        return []
+    most = max(steps, key=lambda step: step.sent)
+    return [
+        f"- k6 could start at most {number(most.sent)} requests a second (asked for"
+        f" {number(most.rate)}). Past that, all its 200 open requests were waiting for answers,"
+        " and it dropped the rest."
+    ]
+
+
+def _ms(value: float | None) -> str:
+    if value is None:
+        return "-"
+    text = f"{value:,.0f}"
+    return f"**{text}**" if value > P95_TARGET_MS else text
 
 
 def _rate(step: Step | None) -> str:
@@ -317,7 +486,7 @@ def _caught_up(seconds: float, left: float = 0) -> str:
     )
 
 
-def _usage(step: Step, name: str) -> str:
+def _usage(step: Step | ApiStep, name: str) -> str:
     if name not in step.cpu:
         return "-"
     return f"{step.cpu[name]:.0f} % ({step.memory_mb.get(name, 0):.0f} MB)"
@@ -347,8 +516,8 @@ def machine() -> dict[str, Any]:
 
 def check_isolated(stack: Stack) -> None:
     """Before anything starts: the project is the test's own, nothing is published on a
-    fixed port, no Discord webhook got in, and the detector needs no MLflow. No value is
-    ever shown."""
+    fixed port, no Discord webhook got in, the detector needs no MLflow, and the API's
+    secrets are the run's own. No value is ever shown."""
     config = json.loads(stack.compose("config", "--format", "json"))
     services = config["services"]
     environments = {name: service.get("environment") or {} for name, service in services.items()}
@@ -363,6 +532,17 @@ def check_isolated(stack: Stack) -> None:
         problems.append("the detector would load MLflow's champion, not the repo's copy")
     if "mlflow" in services:
         problems.append("MLflow would run")
+    api = environments["platform-api"]
+    if api.get("JWT_SECRET") != stack.env["JWT_SECRET"]:
+        problems.append("a JWT_SECRET other than the test's own got in")
+    if api.get("FAULT_TOKEN") != stack.env["FAULT_TOKEN"]:
+        problems.append("a FAULT_TOKEN other than the test's own got in")
+    admin = environments["api-migrate"]
+    if (admin.get("API_ADMIN_USERNAME"), admin.get("API_ADMIN_PASSWORD")) != (
+        ADMIN,
+        stack.env["API_ADMIN_PASSWORD"],
+    ):
+        problems.append("an admin account other than the test's own got in")
     expected = PERF.settings()["PLATFORM_DB_PASSWORD"]
     if environments["platform-db"].get("POSTGRES_PASSWORD") != expected:
         problems.append("platform-db's password is not e2e.env's")
@@ -531,6 +711,114 @@ def test_the_page_says_what_kept_up() -> None:
     assert "Requests Redpanda refused: 0." in page
 
 
+def test_an_api_step_is_read_from_k6s_summary() -> None:
+    metrics = {
+        "http_reqs{step:50}": {"values": {"count": 3000}},
+        "api_failed{step:50}": {"values": {"count": 2}},
+        "dropped_iterations{scenario:api_50}": {"values": {"count": 1}},
+        "http_req_duration{step:50}": {"values": {"p(95)": 40.5}},
+        "http_reqs{step:50,name:health}": {"values": {"count": 1500}},
+        "http_req_duration{step:50,name:health}": {"values": {"p(95)": 8.0}},
+        "http_reqs{step:50,name:logs}": {"values": {"count": 1500}},
+        "http_req_duration{step:50,name:logs}": {"values": {"p(95)": 120.0}},
+        "api_failed{step:50,name:logs}": {"values": {"count": 2}},
+        # Never asked (no incident was found): k6 still reports zeros.
+        "http_reqs{step:50,name:incident}": {"values": {"count": 0}},
+        "http_req_duration{step:50,name:incident}": {"values": {"p(95)": 0}},
+    }
+    measured = {
+        "rates": [50],
+        "stepS": 60,
+        "routes": ["health", "logs", "incident"],
+        "summary": {"metrics": metrics},
+    }
+
+    (step,) = api_steps_of(measured)
+
+    assert step == ApiStep(
+        rate=50,
+        sent=50.0,
+        failed=2,
+        dropped=1,
+        p95_ms=40.5,
+        p95_by_route_ms={"health": 8.0, "logs": 120.0},  # no incident was asked: none found
+        failed_by_route={"health": 0, "logs": 2},
+    )
+
+
+API_STEP = ApiStep(
+    rate=25,
+    sent=25.0,
+    failed=0,
+    dropped=0,
+    p95_ms=50.0,
+    p95_by_route_ms={"health": 10.0, "logs": 300.0},
+    failed_by_route={"health": 0, "logs": 0},
+)
+
+
+def test_a_rate_is_fast_enough_while_every_route_is_within_the_target() -> None:
+    assert API_STEP.fast_enough  # 300 ms is still within it
+    assert not replace(API_STEP, p95_by_route_ms={"health": 10.0, "logs": 301.0}).fast_enough
+    assert not replace(API_STEP, failed=1).fast_enough
+    assert not replace(API_STEP, dropped=1).fast_enough
+    assert not replace(API_STEP, p95_by_route_ms={}).fast_enough  # nothing was asked
+    later = replace(API_STEP, rate=50)
+    assert capacity([later, API_STEP, replace(API_STEP, rate=100, failed=3)], "fast_enough") == (
+        later
+    )
+
+
+def test_the_page_shows_each_routes_p95_by_rate() -> None:
+    slow = replace(
+        API_STEP,
+        rate=100,
+        sent=97.5,
+        dropped=3,
+        p95_ms=900.0,
+        p95_by_route_ms={"health": 20.0, "logs": 1234.0},
+        cpu={"platform-api": 101.0},
+        memory_mb={"platform-api": 150.0},
+    )
+    measured: dict[str, Any] = {
+        "date": "2026-12-23",
+        "machine": {"os": "Windows 11", "cpus": 10, "memory_gb": 7.8, "other_containers": 0},
+        "ingest": {
+            "lines_per_send": 150.0,
+            "step_s": 120,
+            "settle_s": 20,
+            "drain": {"ingestor_s": 3.0, "detector_s": 3.0, "detector_left": 0.0},
+            "steps": [asdict(STEP)],
+        },
+        "api": {
+            "step_s": 60,
+            "routes": ["health", "logs", "incident"],
+            "held": {"events": 945_000, "minutes": 40, "anomalies": 120, "incidents": 1},
+            "steps": [asdict(API_STEP), asdict(slow)],
+        },
+    }
+
+    page = render(measured)
+
+    assert "945,000 log lines, 40 scored minutes, 120 anomalies and 1 incident." in page
+    assert "- k6 could start at most 98 requests a second (asked for 100)." in page
+    assert "(2 routes, each" in page  # no incident was asked
+    assert "**platform-api** was fast enough up to **25** requests a second." in page
+    assert "its slowest route was `logs`, with a p95 of 300 ms." in page
+    assert "| Route | 25 | 100 |" in page
+    assert "| `logs` | 300 | **1,234** |" in page
+    assert "| `incident`" not in page
+    assert "| Started a second | 25 | 98 |" in page
+    assert "| Dropped | 0 | 3 |" in page
+    assert "| Fast enough | yes | **no** |" in page
+    assert "| 100 | 101 % (150 MB) | - | - |" in page
+    never = replace(API_STEP, failed=1)
+    measured["api"]["steps"] = [asdict(never)]
+    page = render(measured)
+    assert "**platform-api** was **not fast enough at any rate**. At 25" in page
+    assert "k6 could start at most" not in page  # it never had to drop a request
+
+
 @pytest.fixture(scope="module")
 def perf_stack(docker: None) -> Iterator[Stack]:
     """The stack, built and started, then removed with its volumes."""
@@ -554,8 +842,9 @@ def k6(stack: Stack, script: str) -> tuple[dict[str, Any], list[Usage]]:
     out = RESULTS / f"{script.removesuffix('.ts')}.json"
     RESULTS.mkdir(exist_ok=True)
     out.unlink(missing_ok=True)
-    # PERF_RATES and PERF_STEP_S, when set, shorten a run (to try the test itself).
-    settings = [f"--env={name}" for name in ("PERF_RATES", "PERF_STEP_S") if name in os.environ]
+    # When set, these shorten a run (to try the test itself).
+    tries = ("PERF_RATES", "PERF_STEP_S", "PERF_API_RATES", "PERF_API_STEP_S")
+    settings = [f"--env={name}" for name in tries if name in os.environ]
     with StatsSampler() as stats:
         result = stack.run(
             "run", "--rm", "-T", *settings, "k6", "run", "--quiet", f"/scripts/src/{script}",
@@ -571,12 +860,15 @@ def k6(stack: Stack, script: str) -> tuple[dict[str, Any], list[Usage]]:
     return found, stats.usage
 
 
-@pytest.mark.perf
-def test_the_pipelines_capacity(perf_stack: Stack) -> None:
+@pytest.fixture(scope="module")
+def flooded(perf_stack: Stack) -> dict[str, Any]:
+    """The ingestion test, run once: what it measured. platform-db holds its lines after."""
     measured_by = machine()
     run, usage = k6(perf_stack, "ingest.ts")
     steps = with_usage(steps_of(run), usage, float(run["stepS"]), float(run["settleS"]))
-    measured = {
+    for step in steps:
+        print(step)
+    return {
         "date": datetime.now(UTC).date().isoformat(),
         "machine": measured_by,
         "ingest": {
@@ -587,10 +879,17 @@ def test_the_pipelines_capacity(perf_stack: Stack) -> None:
             "steps": [asdict(step) for step in steps],
         },
     }
+
+
+def write(measured: dict[str, Any]) -> None:
     MEASURED.write_text(json.dumps(measured, indent=2) + "\n", encoding="utf-8", newline="\n")
     REPORT.write_text(render(measured), encoding="utf-8", newline="\n")
-    for step in steps:
-        print(step)
+
+
+@pytest.mark.perf
+def test_the_pipelines_capacity(flooded: dict[str, Any]) -> None:
+    write(flooded)
+    steps = [Step(**step) for step in flooded["ingest"]["steps"]]
 
     # The measurement means something only if every request of the first step reached
     # Redpanda and both consumers kept up with it.
@@ -598,3 +897,36 @@ def test_the_pipelines_capacity(perf_stack: Stack) -> None:
     assert first.failed == 0, f"Redpanda refused {first.failed} sends at {first.rate} lines/s"
     assert first.ingestor_keeps_up, first
     assert first.detector_keeps_up, first
+
+
+@pytest.mark.perf
+def test_the_apis_latency(perf_stack: Stack, flooded: dict[str, Any]) -> None:
+    ((events, minutes, anomalies, incidents, _),) = perf_stack.query(COUNTS_SQL)
+    perf_stack.compose("run", "--rm", "--build", API_JOB, timeout_s=900)
+    perf_stack.compose(
+        "up", "--detach", "--build", "--wait", "--wait-timeout", "300", API_SERVICE,
+        timeout_s=1200,
+    )  # fmt: skip
+    run, usage = k6(perf_stack, "api.ts")
+    steps = with_usage(api_steps_of(run), usage, float(run["stepS"]), API_SETTLE_S)
+    for step in steps:
+        print(step)
+    held = {"events": events, "minutes": minutes, "anomalies": anomalies, "incidents": incidents}
+    write(
+        flooded
+        | {
+            "api": {
+                "step_s": run["stepS"],
+                "routes": run["routes"],
+                "held": held,
+                "steps": [asdict(step) for step in steps],
+            }
+        }
+    )
+
+    # The measurement means something only if the API answered every request of the
+    # lowest rate, on every route, and there were lines to read.
+    first = steps[0]
+    assert events > 0, "platform-db held no log lines"
+    assert (first.failed, first.dropped) == (0, 0), first
+    assert set(first.p95_by_route_ms) >= set(run["routes"]) - {"incident", "logs_of_a_trace"}
