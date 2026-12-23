@@ -2,7 +2,7 @@
 
 > Real-time log anomaly detection with self-trained ML models: a mini "Datadog with ML".
 
-**Status:** 🚧 in development (Phase 2: deep models). Results so far: the [HDFS benchmark](docs/results/hdfs-benchmark.md). See the [plan](docs/PLAN.md).
+**Status:** 🚧 in development. Phases 0-7 are done: the models, the demo shop, the log pipeline, live detection with chaos evaluation, the platform API and the React dashboard. Next is Phase 8, cross-system testing. Results so far: the [HDFS benchmark](docs/results/hdfs-benchmark.md) and the [chaos evaluation](docs/results/chaos-eval.md) (23 of 24 faults detected, median 35 s). See the [plan](docs/PLAN.md).
 
 ## What it does
 
