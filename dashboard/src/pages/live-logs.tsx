@@ -12,7 +12,7 @@ import {
   type ReactNode,
   type Ref,
 } from "react";
-import { Link, useLocation, useSearchParams } from "react-router";
+import { useSearchParams } from "react-router";
 import { ApiError, answer } from "@/api/client";
 import { useApi } from "@/api/context";
 import { inOrder } from "@/charts/colors";
@@ -20,6 +20,7 @@ import { precise } from "@/charts/format";
 import { LogLevel } from "@/components/log-level";
 import { ServiceName } from "@/components/service-name";
 import { Status } from "@/components/status";
+import { TraceLink } from "@/components/trace-link";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { Frame, LiveStatus } from "@/live/socket";
@@ -425,31 +426,6 @@ function Row({
       </div>
       {open && <Details line={line} />}
     </div>
-  );
-}
-
-/** A link to a trace's page, which links back to this view, its filter kept. */
-function TraceLink({
-  traceId,
-  className,
-  label,
-  children,
-}: {
-  traceId: string;
-  className: string;
-  label?: string;
-  children: ReactNode;
-}) {
-  const { search } = useLocation();
-  return (
-    <Link
-      to={`/traces/${traceId}`}
-      state={{ back: `/logs${search}` }}
-      className={className}
-      aria-label={label}
-    >
-      {children}
-    </Link>
   );
 }
 

@@ -43,6 +43,8 @@ log = logging.getLogger(__name__)
 #: The plan's target for the median time-to-detect (docs/PLAN.md, own-system metrics).
 TARGET_MEDIAN_S = 60.0
 #: How long after a fault was healed its symptoms still count as the fault (ADR 0043).
+#: platform-api matches an incident's faults by the same rule (FAULT_MARGIN and _meets in
+#: platform_api/incidents.py, ADR 0066): a change here changes it there too.
 DEFAULT_MARGIN_S = 120
 #: The schemas the evaluation reads, and who writes each.
 NEEDED = {

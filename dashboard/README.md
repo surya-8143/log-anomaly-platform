@@ -20,8 +20,8 @@ Vite's dev server forwards `/api`, the WebSocket too, to the API, so the page an
 | `src/api/session.ts`  | Who is signed in; the access token in memory; one refresh on a 401                               |
 | `src/navigation.ts`   | The pages, in the sidebar's order (never under `/api`)                                           |
 | `src/router.tsx`      | The address bar's paths; each page's code is fetched when it is first opened                     |
-| `src/pages/`          | The pages: the Overview, Live Logs and a trace's lines so far (task 7.2)                         |
-| `src/charts/`         | Time charts drawn in SVG with d3-scale and d3-shape, each with its table (ADR 0064)              |
+| `src/pages/`          | The pages: the Overview, Live Logs, a trace's lines and the Incidents so far (task 7.2)          |
+| `src/charts/`         | Time charts and timelines drawn in SVG with d3's scales, each with its table (ADR 0064, 0066)    |
 | `src/live/`           | The live feed: `useLive` keeps a WebSocket to `/api/ws/live` open (ADR 0065)                     |
 | `src/components/ui/`  | shadcn/ui components, from its registry                                                          |
 

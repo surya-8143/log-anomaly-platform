@@ -1,16 +1,19 @@
 import { createBrowserRouter } from "react-router";
 import { Layout } from "@/components/layout";
+import { Waiting } from "@/components/states";
 import { NotFound } from "@/pages/not-found";
 import { Placeholder } from "@/pages/placeholder";
 
 /**
  * The address bar's paths (navigation.ts), drawn inside the sidebar's layout. Each page's
  * code is fetched the first time it is opened (ADR 0065): the charts' d3 and the list's
- * virtualizer are not needed before.
+ * virtualizer are not needed before. Until the first page's code has come, the page shows
+ * that it is loading (React Router's HydrateFallback).
  */
 export const router = createBrowserRouter([
   {
     element: <Layout />,
+    HydrateFallback: Loading,
     children: [
       {
         index: true,
@@ -24,8 +27,14 @@ export const router = createBrowserRouter([
         path: "traces/:traceId",
         lazy: () => import("@/pages/trace").then((page) => ({ Component: page.Trace })),
       },
-      { path: "incidents", element: <Placeholder title="Incidents" /> },
-      { path: "incidents/:incidentId", element: <Placeholder title="Incident" /> },
+      {
+        path: "incidents",
+        lazy: () => import("@/pages/incidents").then((page) => ({ Component: page.Incidents })),
+      },
+      {
+        path: "incidents/:incidentId",
+        lazy: () => import("@/pages/incident").then((page) => ({ Component: page.IncidentPage })),
+      },
       { path: "templates", element: <Placeholder title="Templates" /> },
       { path: "models", element: <Placeholder title="Models" /> },
       { path: "chaos", element: <Placeholder title="Chaos Lab" /> },
@@ -33,3 +42,11 @@ export const router = createBrowserRouter([
     ],
   },
 ]);
+
+function Loading() {
+  return (
+    <div className="p-6">
+      <Waiting>Loading the page…</Waiting>
+    </div>
+  );
+}

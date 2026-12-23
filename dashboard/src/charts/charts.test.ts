@@ -1,6 +1,17 @@
 import { describe, expect, it } from "vitest";
 import { colorOf, inOrder } from "./colors";
-import { axisNumber, bin, clock, offset, precise, span, tick, value } from "./format";
+import {
+  axisNumber,
+  bin,
+  clock,
+  duration,
+  offset,
+  precise,
+  span,
+  tick,
+  ticksWritten,
+  value,
+} from "./format";
 import {
   apart,
   last,
@@ -128,6 +139,39 @@ describe("times", () => {
       "1.25 s",
     ]);
     expect(offset(12.5)).toBe("+12.5 ms");
+  });
+});
+
+describe("lengths of time", () => {
+  it("are written in seconds under a minute, then in the two largest units", () => {
+    expect(
+      [
+        0, 420, 47_340, 59_940, 59_960, 60_000, 270_000, 300_400, 3_900_000, 3_600_000, 183_600_000,
+      ].map(duration),
+    ).toEqual([
+      "0 s",
+      "0.4 s",
+      "47.3 s",
+      "59.9 s",
+      "1 min",
+      "1 min",
+      "4 min 30 s",
+      "5 min",
+      "1 h 5 min",
+      "1 h",
+      "2 d 3 h",
+    ]);
+    expect(duration(-47_340)).toBe("−47.3 s");
+  });
+
+  it("put the seconds on a time axis only when its ticks are under a minute apart", () => {
+    const at = (m: number, s = 0) => new Date(2026, 11, 22, 16, m, s);
+    const close = [at(0), at(0, 30), at(1)];
+    const apart = [at(0), at(1), at(2)];
+
+    expect(ticksWritten(close)(at(0, 30))).toMatch(/16\D00\D30$/);
+    expect(ticksWritten(apart)(at(1))).toMatch(/^16\D01$/);
+    expect(ticksWritten([at(0)])(at(0))).toMatch(/^16\D00$/);
   });
 });
 

@@ -87,3 +87,29 @@ export function bin(startMs: number, stepMs: number): string {
   if (stepMs <= 60_000) return `${day}, ${CLOCK.format(start)}`;
   return `${day}, ${CLOCK.format(start)}–${CLOCK.format(new Date(startMs + stepMs))}`;
 }
+
+/**
+ * A length of time, as the page writes how long something lasted or took: "0.4 s",
+ * "47.3 s", "4 min 30 s", "1 h 5 min", "2 d 3 h". A negative one has a minus sign.
+ */
+export function duration(ms: number): string {
+  if (ms < 0) return `−${duration(-ms)}`;
+  const tenths = Math.round(ms / 100);
+  if (tenths < 600) return `${S.format(tenths / 10)} s`;
+  const seconds = Math.round(ms / 1_000);
+  const [big, small, bigUnit, smallUnit] =
+    seconds < 3_600
+      ? [Math.floor(seconds / 60), seconds % 60, "min", "s"]
+      : seconds < 86_400
+        ? [Math.floor(seconds / 3_600), Math.floor((seconds % 3_600) / 60), "h", "min"]
+        : [Math.floor(seconds / 86_400), Math.floor((seconds % 86_400) / 3_600), "d", "h"];
+  return small === 0 ? `${big} ${bigUnit}` : `${big} ${bigUnit} ${small} ${smallUnit}`;
+}
+
+/** How a time axis writes its ticks: to the second when they are under a minute apart. */
+export function ticksWritten(ticks: readonly Date[]): (date: Date) => string {
+  const close = ticks.some(
+    (t, i) => i > 0 && t.getTime() - (ticks[i - 1]?.getTime() ?? 0) < 60_000,
+  );
+  return close ? clock : tick;
+}
