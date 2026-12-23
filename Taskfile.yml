@@ -112,10 +112,15 @@ tasks:
         cmd: cd "{{.ITEM | toSlash}}" && go test ./...
 
   test:e2e:
-    desc: "The end-to-end test (ADR 0045): the whole stack as its own Compose project (log-anomaly-e2e), a database outage, the incident it must open; about 8 minutes, needs Docker"
+    desc: "The end-to-end tests (ADR 0045, 0073): the whole stack as its own Compose project (log-anomaly-e2e), a database outage and the incident it must open, then the same through the dashboard in a browser (Playwright); about 20 minutes, needs Docker and npm ci"
     cmds:
-      # -rP prints how long the fault took to open its incident.
+      # -rP prints how long each fault took to be detected, and to resolve in the browser.
       - uv run pytest -m e2e -rP deploy/tests/test_e2e.py
+
+  test:e2e:ui:
+    desc: "The browser's end-to-end test alone (ADR 0073): Playwright signs in to the dashboard of its own stack, starts a database outage in the Chaos Lab, sees it detected and its incident resolved; about 15 minutes, needs Docker and npm ci"
+    cmds:
+      - uv run pytest -m e2e -rP deploy/tests/test_e2e.py -k dashboard
 
   # ---------------------------------------------------------------- Demo shop
   # Ports 8100-8102 on the laptop (ADR 0015): 3000 and 8001 are often taken.

@@ -1,7 +1,8 @@
 # Runs on every pull request and on pushes to main.
 # Jobs: lint (ruff, mypy, ESLint, tsc, Prettier, golangci-lint), test (pytest, Vitest, go test),
 # test-py313 (the ml tests on Kaggle's Python), images (the services' Dockerfiles build) and
-# e2e (the whole stack in Compose: a fault must open an incident).
+# e2e (the whole stack in Compose: a fault must open an incident, and the dashboard must show
+# it detected and resolved, in a browser).
 # Phase 9 adds path filters, coverage and image builds.
 name: ci
 
@@ -208,17 +209,24 @@ jobs:
           docker compose --profile pipeline --profile api down --volumes
 
   # The platform end to end (ADR 0045): the whole stack in Compose as its own project, a
-  # database outage injected, and the incident it must open in platform-db. The test
-  # builds the images itself, as on the laptop.
+  # database outage injected, and the incident it must open in platform-db; then the same
+  # through the dashboard, in a browser driven by Playwright (ADR 0073). The test builds
+  # the images itself, as on the laptop.
   e2e:
     name: e2e
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v7
 
       - name: Set up uv
         uses: astral-sh/setup-uv@v10.4.2
+
+      - name: Set up Node
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
 
       - name: Install Task
         uses: go-task/setup-task@v2
@@ -229,5 +237,27 @@ jobs:
       - name: Install Python dependencies (exactly as locked)
         run: uv sync --all-packages --locked
 
-      - name: End-to-end test
+      # Playwright, without its own browsers: it drives the runner's Google Chrome.
+      - name: Install JS dependencies (exactly as locked)
+        run: npm ci
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+
+      - name: The browser Playwright drives
+        run: google-chrome --version
+
+      - name: End-to-end tests
         run: task test:e2e
+
+      # The browser test's trace and screenshot, and its report, when it failed. The admin
+      # password the trace may hold went with the test's stack.
+      - name: Keep Playwright's results
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright
+          path: |
+            e2e/test-results/
+            e2e/playwright-report/
+          retention-days: 7
+          if-no-files-found: ignore

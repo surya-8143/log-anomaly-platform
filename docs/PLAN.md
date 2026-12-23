@@ -362,7 +362,10 @@ log-anomaly-platform/
 
 ### Phase 8: Cross-system testing
 
-- [ ] 8.1 Playwright end-to-end test (`e2e/`): log in → run a chaos scenario → the incident appears within budget → it resolves after the fault ends.
+- [x] 8.1 Playwright end-to-end test (`e2e/`): log in → run a chaos scenario → the incident appears within budget → it resolves after the fault ends.
+  - [ADR 0073](adr/0073-playwright-end-to-end.md): `e2e/tests/chaos-run.spec.ts` signs in as the admin by the form, starts a database outage in the Chaos Lab, needs "Detected" within 120 s, opens its incident (the fault as its ground truth, major or critical), and needs it resolved within 15 minutes, after the fault healed. Playwright drives the installed browser (Edge on the laptop, Chrome in CI) and downloads none.
+  - `deploy/tests/test_e2e.py` runs it in the Compose test's own stack (ADR 0045), which now has the `api` profile: the dashboard on a port Docker picks, the API through its nginx only. The admin password and JWT secret are made for each run, never `.env`'s. It waits until no incident is open, then checks that the API recorded one start by the admin. `task test:e2e:ui` runs it alone; `task test:e2e` and CI's `e2e` job run both tests.
+  - First run, on the laptop next to the everyday stack (2026-12-23): detected 27 s after Start (the incident's first sign 26.5 s after the injection), resolved 412 s after the fault healed; 13 minutes in all. The resolve budget was 10 minutes at first: database outages have resolved up to 636 s after healing (the storefront's alerts in quiet minutes), so it is 15.
 - [ ] 8.2 k6 load tests: the ingestion rate where consumer lag starts to grow, and API p95 latency. Results go to `docs/results/performance.md`.
 - [ ] 8.3 Contract tests for all message schemas, and an OpenAPI breaking-change check (oasdiff).
 - [ ] 8.4 Coverage gates (Python 85%, TS 80%, Go 80%) and `docs/testing.md` describing the test pyramid.
