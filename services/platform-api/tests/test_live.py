@@ -64,8 +64,11 @@ def admin_token(client: TestClient) -> str:
 
 @contextmanager
 def signed_in(client: TestClient, token: str | None = None) -> Iterator[WebSocketTestSession]:
+    # The token first: the API gives a dashboard LIVE_SIGN_IN_S (0.5 s here) from the
+    # moment it connects, and a sign-in over HTTP can take longer on a busy CI runner.
+    token = token or demo_token(client)
     with client.websocket_connect("/api/ws/live") as socket:
-        socket.send_json({"type": "auth", "token": token or demo_token(client)})
+        socket.send_json({"type": "auth", "token": token})
         ready = frame(socket)
         assert ready["type"] == "ready", ready
         yield socket
@@ -267,8 +270,9 @@ def test_a_message_it_cannot_read_is_answered_and_the_socket_stays(
 
 def test_too_many_dashboards_are_told_to_come_back(client: TestClient) -> None:
     with signed_in(client):
+        token = demo_token(client)  # before connecting, as signed_in gets it
         with signed_in(client), client.websocket_connect("/api/ws/live") as third:
-            third.send_json({"type": "auth", "token": demo_token(client)})
+            third.send_json({"type": "auth", "token": token})
             assert closed(third) == (1013, "too many dashboards: try again later")
 
         with signed_in(client):  # the second left: there is room again
