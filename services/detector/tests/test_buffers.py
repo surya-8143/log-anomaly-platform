@@ -79,6 +79,8 @@ def test_hours_of_traffic_leave_as_much_held_as_the_first_hour() -> None:
     assert now.trace_lines == 3 * now.traces
     assert now.remembered <= defaults.remember_traces // EVERY + 1
     assert now.waiting == 0
+    # One queue entry each: no stale ones pile up (no ID comes back, none is skipped).
+    assert now.queued == now.traces + now.remembered
     # Nothing was lost on the way: each line is in a scored window or still held.
     scored = sum(w.lines for w in windows(found))
     stats = detector.stats
@@ -120,7 +122,7 @@ def test_every_line_is_counted_once_and_nothing_is_held_once_all_is_final(
     scored = sum(w.lines for w in windows(found))
     assert stats.lines == len(order)
     assert stats.lines == stats.warmup_lines + stats.late_lines + stats.duplicates + scored
-    assert detector.held() == Held(0, 0, 0, 0, 0, 0)
+    assert detector.held() == Held(0, 0, 0, 0, 0, 0, 0)
 
 
 # ---------------------------------------------------------------- at the edges

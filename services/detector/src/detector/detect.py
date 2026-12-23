@@ -36,10 +36,22 @@ As in training (ADR 0033, 0034), some data is not judged:
 Lines are delivered at least once: a line seen twice (the same event ID) counts once. A
 line that comes after its window has closed, or after its trace was judged, is counted
 as late and left out.
+
+**What becomes due is found in queues** (ADR 0075), never by looking at every open
+trace and remembered ID after each line, which made a line's cost grow with the traffic
+of the last 10 minutes. Each queue is a heap of (time, trace ID): when an open trace is
+due, and when a remembered ID may be forgotten. Every open trace and remembered ID has
+one entry, at or before its real time, so nothing due is missed and the verdicts are
+the same as looking at everything. An entry may be early, as a trace's last line can
+move later after it was queued: one that comes up is checked against the trace as it
+is now, and queued again at its real time if it is not due yet. The only stale entries
+are those of traces dropped in the warm-up; each comes up before its ID can be
+forgotten (``remember_traces`` covers ``trace_idle``), so an ID never has two.
 """
 
 from __future__ import annotations
 
+import heapq
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -138,6 +150,12 @@ class Held:
     trace_lines: int  # the lines in them
     remembered: int  # IDs of judged or skipped traces, kept for `remember_traces`
     waiting: int  # lines kept until every source is heard from
+    queued: int  # entries in the queues of when traces are due and forgotten
+
+
+#: A queue (heap) of (time, trace ID): when an open trace is due, or an ID may be
+#: forgotten. One entry per trace, at or before its real time (ADR 0075).
+_Queue = list[tuple[datetime, str]]
 
 
 @dataclass
@@ -206,6 +224,9 @@ class Detector:
         self._traces: dict[str, _OpenTrace] = {}
         self._judged: dict[str, datetime] = {}  # trace ID -> its last line
         self._skipped: dict[str, datetime] = {}  # trace ID -> its last line seen
+        self._due: _Queue = []  # open traces, by their last line plus trace_idle
+        self._judged_queue: _Queue = []  # judged traces' IDs, by their last line
+        self._skipped_queue: _Queue = []  # skipped traces' IDs, by their last line seen
 
     # ---------------------------------------------------------------- models
 
@@ -317,12 +338,14 @@ class Detector:
         if line.trace_id is None:
             return
         # A trace with a line in the warm-up is judged by none of its lines.
-        trace = self._traces.pop(line.trace_id, None)
+        trace = self._traces.pop(line.trace_id, None)  # its entry in `_due` goes stale
         if trace is not None or line.trace_id not in self._skipped:
             self.stats.traces_skipped += 1
         seen = [line.time, self._skipped.get(line.trace_id, line.time)]
         if trace is not None:
             seen.append(trace.last)
+        if line.trace_id not in self._skipped:
+            heapq.heappush(self._skipped_queue, (max(seen), line.trace_id))
         self._skipped[line.trace_id] = max(seen)
 
     def _take(self, line: Line, clock: _Clock) -> None:
@@ -352,6 +375,7 @@ class Detector:
             trace = _OpenTrace(first=line.time, last=line.time)
             trace.add(line)
             self._traces[trace_id] = trace
+            heapq.heappush(self._due, (line.time + self.settings.trace_idle, trace_id))
 
     # ---------------------------------------------------------------- what becomes final
 
@@ -367,18 +391,30 @@ class Detector:
         while clock.closed_before < closing:
             yield from self._close(clock.closed_before)
             clock.closed_before += self.window
-        idle = self.settings.trace_idle
-        done = [tid for tid, t in self._traces.items() if t.last + idle <= watermark]
-        for trace_id in sorted(done, key=lambda tid: (self._traces[tid].first, tid)):
+        for trace_id in sorted(self._done(watermark), key=lambda t: (self._traces[t].first, t)):
             trace = self._traces.pop(trace_id)
             self._judged[trace_id] = trace.last
+            heapq.heappush(self._judged_queue, (trace.last, trace_id))
             anomaly = self._judge(trace_id, trace)
             if anomaly is not None:
                 yield anomaly
         forget = watermark - self.settings.remember_traces
-        for remembered in (self._judged, self._skipped):
-            for trace_id in [tid for tid, last in remembered.items() if last < forget]:
-                del remembered[trace_id]
+        _forget(self._judged, self._judged_queue, forget)
+        _forget(self._skipped, self._skipped_queue, forget)
+
+    def _done(self, watermark: datetime) -> list[str]:
+        """The open traces whose last line is `trace_idle` or more before `watermark`."""
+        idle, due, done = self.settings.trace_idle, self._due, []
+        while due and due[0][0] <= watermark:
+            _, trace_id = heapq.heappop(due)
+            trace = self._traces.get(trace_id)
+            if trace is None:
+                continue  # dropped in the warm-up: the entry was stale
+            if trace.last + idle <= watermark:
+                done.append(trace_id)
+            else:  # a later line came: queued again at its real time
+                heapq.heappush(due, (trace.last + idle, trace_id))
+        return done
 
     def _close(self, start: datetime) -> Iterator[WindowScore]:
         window = self._windows.pop(start, None)
@@ -440,4 +476,16 @@ class Detector:
             trace_lines=sum(len(t.lines) for t in self._traces.values()),
             remembered=len(self._judged) + len(self._skipped),
             waiting=len(self._waiting),
+            queued=len(self._due) + len(self._judged_queue) + len(self._skipped_queue),
         )
+
+
+def _forget(remembered: dict[str, datetime], queue: _Queue, before: datetime) -> None:
+    """Lets go of every remembered ID whose last line is before `before`."""
+    while queue and queue[0][0] < before:
+        _, trace_id = heapq.heappop(queue)
+        last = remembered[trace_id]  # an ID's only entry: it is still remembered
+        if last < before:
+            del remembered[trace_id]
+        else:  # a later line came: queued again at its real time
+            heapq.heappush(queue, (last, trace_id))
