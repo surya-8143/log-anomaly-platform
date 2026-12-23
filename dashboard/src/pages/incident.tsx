@@ -1,6 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft } from "lucide-react";
-import type { ReactNode } from "react";
 import { Link, useLocation, useParams } from "react-router";
 import { ApiError, answer } from "@/api/client";
 import { useApi } from "@/api/context";
@@ -9,6 +8,7 @@ import { clock, duration, moment, precise, value } from "@/charts/format";
 import { spanOf } from "@/charts/timeline";
 import { TimelineChart, TimelineTable } from "@/charts/timeline-chart";
 import { LogLevel } from "@/components/log-level";
+import { Fact, Part, Table } from "@/components/page-parts";
 import { ServiceName } from "@/components/service-name";
 import { Refused, Waiting } from "@/components/states";
 import { SEVERITY, Status } from "@/components/status";
@@ -354,46 +354,6 @@ function LogTable({ lines, traceLinks }: { lines: readonly LogLine[]; traceLinks
             </tr>
           ))}
         </tbody>
-      </table>
-    </div>
-  );
-}
-
-function Part({ title, about, children }: { title: string; about?: string; children: ReactNode }) {
-  return (
-    <section className="flex flex-col gap-3">
-      <div>
-        <h2 className="font-medium">{title}</h2>
-        {about !== undefined && <p className="text-sm text-muted-foreground">{about}</p>}
-      </div>
-      {children}
-    </section>
-  );
-}
-
-function Fact({ term, children }: { term: string; children: ReactNode }) {
-  return (
-    <div className="flex flex-col gap-0.5">
-      <dt className="text-muted-foreground">{term}</dt>
-      <dd className="tabular-nums">{children}</dd>
-    </div>
-  );
-}
-
-function Table({ head, children }: { head: readonly string[]; children: ReactNode }) {
-  return (
-    <div className="overflow-x-auto rounded-xl border bg-card">
-      <table className="w-full text-left text-sm">
-        <thead className="text-xs text-muted-foreground">
-          <tr className="border-b">
-            {head.map((name) => (
-              <th key={name} scope="col" className="px-3 py-2 font-normal whitespace-nowrap">
-                {name}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>{children}</tbody>
       </table>
     </div>
   );

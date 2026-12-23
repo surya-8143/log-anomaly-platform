@@ -1,18 +1,20 @@
 /**
  * A time chart drawn in SVG with d3's scales and line shapes (ADR 0064), to the dataviz
- * rules: 2px lines; hairline grid; a reference (a threshold) dashed, in the secondary ink,
+ * rules: 2px lines, a dot where a value has none beside it; hairline grid; a reference (a threshold) dashed, in the secondary ink,
  * under the data, named with its number at its end; end dots ringed in the surface colour;
  * names at the line ends only where they sit apart; a legend for two series or more; a
  * crosshair that snaps to the nearest bin, with one tooltip for every series, on hover and
  * from the keyboard. Every value is also in the chart's table (TimeTable).
  */
-import { scaleLinear, scaleSymlog, scaleTime } from "d3-scale";
+import { scaleLinear, scaleLog, scaleSymlog, scaleTime } from "d3-scale";
 import { curveLinear, curveStepAfter, line } from "d3-shape";
 import { useMemo, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { axisNumber, bin, tick as timeTick, value as written } from "./format";
 import {
   apart,
+  decades,
   last,
+  lonely,
   nearest,
   powersOfTen,
   spaced,
@@ -29,6 +31,7 @@ export interface Series {
   name: string; // as the legend, the end label and the tooltip write it
   color: string;
   points: readonly Point[];
+  curve?: "linear" | "step"; // step: a count that holds until the next point
 }
 
 /** A line to read the series against, such as a threshold. */
@@ -46,7 +49,10 @@ export interface TimeChartProps {
   height?: number; // the plot's; the axis band comes on top of it
   // "log" for values that span powers of ten, as anomaly scores do (a quiet minute near 1,
   // an outage past 1,000): symlog, so 0 stays 0, with a tick at each power of ten.
-  scale?: "linear" | "log";
+  // "ratio" for shares of a line (ADR 0067), 0.03 to 600: a true log scale, a tick at each
+  // power of ten from the smallest share's; 0 is drawn at the bottom.
+  scale?: "linear" | "log" | "ratio";
+  format?: (value: number) => string; // the values' and the value axis's, if not the default
 }
 
 const MARGIN = { top: 12, bottom: 28, left: 48, right: 16 };
@@ -62,6 +68,7 @@ export function TimeChart({
   stepMs,
   height = 160,
   scale = "linear",
+  format = written,
 }: TimeChartProps) {
   const [box, width] = useWidth<HTMLDivElement>();
   const [at, setAt] = useState<number | null>(null); // the index, into `all`, under the crosshair
@@ -73,14 +80,24 @@ export function TimeChart({
 
   const highest = top(lists);
   const logTicks = powersOfTen(highest);
+  const ratioTicks = decades(lists);
   const y =
     scale === "log"
       ? scaleSymlog()
           .domain([0, logTicks.at(-1) ?? 1])
           .range([height, 0])
-      : scaleLinear().domain([0, highest]).nice(4).range([height, 0]);
-  const yTicks = spaced(scale === "log" ? logTicks : y.ticks(4), y, LABEL_GAP);
-  const yWritten = axisNumber(yTicks.at(-1) ?? 1);
+      : scale === "ratio"
+        ? scaleLog()
+            .domain([ratioTicks[0] ?? 0.1, ratioTicks.at(-1) ?? 1])
+            .range([height, 0])
+            .clamp(true)
+        : scaleLinear().domain([0, highest]).nice(4).range([height, 0]);
+  const yTicks = spaced(
+    scale === "log" ? logTicks : scale === "ratio" ? ratioTicks : y.ticks(4),
+    y,
+    LABEL_GAP,
+  );
+  const yWritten = scale === "ratio" ? format : axisNumber(yTicks.at(-1) ?? 1);
 
   // The reference is always named at its end; the series only where every end sits apart.
   const referenceEnd = reference ? last(reference.points) : undefined;
@@ -103,11 +120,12 @@ export function TimeChart({
     .range([0, plotWidth]);
   const xTicks = x.ticks(Math.max(2, Math.floor(plotWidth / 110)));
 
-  const path = line<Point>()
-    .defined((p) => p.v !== null)
-    .x((p) => x(new Date(p.t)))
-    .y((p) => y(p.v ?? 0))
-    .curve(curveLinear);
+  const pathOf = (s: Series) =>
+    line<Point>()
+      .defined((p) => p.v !== null)
+      .x((p) => x(new Date(p.t)))
+      .y((p) => y(p.v ?? 0))
+      .curve(s.curve === "step" ? curveStepAfter : curveLinear)(s.points);
   // A threshold holds until it changes, and runs the plot's full width.
   const referencePath =
     reference === undefined
@@ -170,14 +188,14 @@ export function TimeChart({
         {width > 0 && (
           <svg width={width} height={height + MARGIN.top + MARGIN.bottom} aria-hidden>
             <g transform={`translate(${MARGIN.left},${MARGIN.top})`}>
-              {yTicks.map((tick) => (
+              {yTicks.map((tick, i) => (
                 <g key={tick}>
                   <line
                     x1={0}
                     x2={plotWidth}
                     y1={y(tick)}
                     y2={y(tick)}
-                    stroke={tick === 0 ? "var(--chart-axis)" : "var(--chart-grid)"}
+                    stroke={i === 0 ? "var(--chart-axis)" : "var(--chart-grid)"}
                   />
                   <text
                     x={-8}
@@ -213,7 +231,7 @@ export function TimeChart({
               {series.map((s) => (
                 <path
                   key={s.id}
-                  d={path(s.points) ?? ""}
+                  d={pathOf(s) ?? ""}
                   fill="none"
                   stroke={s.color}
                   strokeWidth={2}
@@ -221,6 +239,17 @@ export function TimeChart({
                   strokeLinecap="round"
                 />
               ))}
+              {series.flatMap((s) =>
+                lonely(s.points).map((p) => (
+                  <circle
+                    key={`${s.id}-${p.t}`}
+                    cx={x(new Date(p.t))}
+                    cy={y(p.v ?? 0)}
+                    r={3}
+                    fill={s.color}
+                  />
+                )),
+              )}
               {ends.map((end) => {
                 const at = last(end.series.points);
                 return at === undefined ? null : (
@@ -244,8 +273,8 @@ export function TimeChart({
                   className="fill-foreground text-[11px] tabular-nums"
                 >
                   {series.length > 1
-                    ? `${end.series.name} ${written(end.value)}`
-                    : written(end.value)}
+                    ? `${end.series.name} ${format(end.value)}`
+                    : format(end.value)}
                 </text>
               ))}
               {reference !== undefined && referenceY !== undefined && referenceEnd?.v != null && (
@@ -255,7 +284,7 @@ export function TimeChart({
                   dy="0.32em"
                   className="fill-muted-foreground text-[11px] tabular-nums"
                 >
-                  {`${reference.name} ${written(referenceEnd.v)}`}
+                  {`${reference.name} ${format(referenceEnd.v)}`}
                 </text>
               )}
               {crosshair !== undefined && t !== undefined && (
@@ -314,7 +343,7 @@ export function TimeChart({
                   <li key={s.id} className="flex items-center gap-2">
                     <LineKey color={s.color} />
                     <span className="font-semibold tabular-nums">
-                      {v === null ? "no data" : written(v)}
+                      {v === null ? "no data" : format(v)}
                     </span>
                     <span className="text-muted-foreground">{s.name}</span>
                   </li>
@@ -324,7 +353,7 @@ export function TimeChart({
                 <li className="flex items-center gap-2">
                   <LineKey color="var(--chart-reference)" dashed />
                   <span className="font-semibold tabular-nums">
-                    {written(valueAt(reference.points, t) ?? referenceEnd?.v ?? 0)}
+                    {format(valueAt(reference.points, t) ?? referenceEnd?.v ?? 0)}
                   </span>
                   <span className="text-muted-foreground">{reference.name}</span>
                 </li>

@@ -35,8 +35,14 @@ export const router = createBrowserRouter([
         path: "incidents/:incidentId",
         lazy: () => import("@/pages/incident").then((page) => ({ Component: page.IncidentPage })),
       },
-      { path: "templates", element: <Placeholder title="Templates" /> },
-      { path: "models", element: <Placeholder title="Models" /> },
+      {
+        path: "templates",
+        lazy: () => import("@/pages/templates").then((page) => ({ Component: page.Templates })),
+      },
+      {
+        path: "models",
+        lazy: () => import("@/pages/models").then((page) => ({ Component: page.Models })),
+      },
       { path: "chaos", element: <Placeholder title="Chaos Lab" /> },
       { path: "*", element: <NotFound /> },
     ],

@@ -8,11 +8,13 @@ export function TimeTable({
   series,
   reference,
   stepMs,
+  format = written,
 }: {
   caption: string;
   series: readonly Series[];
   reference?: Reference | undefined;
   stepMs: number;
+  format?: (value: number) => string;
 }) {
   const all = times([...series.map((s) => s.points), ...(reference ? [reference.points] : [])]);
   return (
@@ -46,7 +48,7 @@ export function TimeTable({
                 const v = valueAt(s.points, t);
                 return (
                   <td key={s.id} className="py-1 pr-4 text-right">
-                    {v === null ? "–" : written(v)}
+                    {v === null ? "–" : format(v)}
                   </td>
                 );
               })}
@@ -54,7 +56,7 @@ export function TimeTable({
                 <td className="py-1 text-right">
                   {(() => {
                     const v = valueAt(reference.points, t);
-                    return v === null ? "–" : written(v);
+                    return v === null ? "–" : format(v);
                   })()}
                 </td>
               )}

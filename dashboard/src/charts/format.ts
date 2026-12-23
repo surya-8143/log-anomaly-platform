@@ -20,6 +20,13 @@ export function axisNumber(top: number): (value: number) => string {
   return top >= 10_000 ? (value) => COMPACT.format(value) : (value) => FULL.format(value);
 }
 
+const SHARE = new Intl.NumberFormat("en-US", { maximumSignificantDigits: 2 });
+
+/** A share of a line (score ÷ threshold): "0.25×", "1.5×", "660×"; two figures are enough. */
+export function share(value: number): string {
+  return `${SHARE.format(value)}×`;
+}
+
 /** A value as the tooltip, an end label or the table writes it. */
 export function value(value: number): string {
   return Math.abs(value) >= 10_000 ? COMPACT.format(value) : FULL.format(value);
