@@ -26,3 +26,20 @@ export const PAGES: readonly Page[] = [
   { path: "/models", title: "Models", icon: Brain },
   { path: "/chaos", title: "Chaos Lab", icon: FlaskConical },
 ];
+
+export const APP = "Log anomaly platform";
+
+/**
+ * The tab's title: the page's (the last of the open routes' `handle.title`), then the app's,
+ * so that tabs and the history tell pages apart.
+ */
+export function documentTitle(titles: readonly (string | undefined)[]): string {
+  const page = titles.findLast((title) => title !== undefined);
+  return page === undefined ? APP : `${page} · ${APP}`;
+}
+
+/** The title an open route gives in its `handle`, if any. */
+export function titleIn(handle: unknown): string | undefined {
+  if (typeof handle !== "object" || handle === null || !("title" in handle)) return undefined;
+  return typeof handle.title === "string" ? handle.title : undefined;
+}

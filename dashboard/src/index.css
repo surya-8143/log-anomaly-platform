@@ -1,5 +1,6 @@
 /* Tailwind v4, and shadcn/ui's neutral theme as CSS variables (ADR 0063). The dark values
-   apply under an element with the class `dark`; switching themes comes in task 7.3. */
+   apply under an element with the class `dark`, which `public/theme.js` and `src/theme.ts`
+   put on <html> (ADR 0069). */
 @import "tailwindcss";
 
 @custom-variant dark (&:is(.dark *));

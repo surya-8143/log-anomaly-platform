@@ -1,11 +1,12 @@
 import { useMutation } from "@tanstack/react-query";
-import type { FormEvent } from "react";
+import { useEffect, type FormEvent } from "react";
 import { ApiError, answer } from "@/api/client";
 import { useApi } from "@/api/context";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { documentTitle } from "@/navigation";
 
 /** "Try the demo" (a viewer, no password, ADR 0049), or the admin's username and password. */
 export function SignIn() {
@@ -20,6 +21,10 @@ export function SignIn() {
     onSuccess: (signedIn) => session.signedIn(signedIn),
   });
   const error = demo.error ?? login.error;
+
+  useEffect(() => {
+    document.title = documentTitle(["Sign in"]);
+  }, []);
 
   function signInAsAdmin(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
