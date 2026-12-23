@@ -59,6 +59,7 @@ ROUTES = [
     Route("GET", "/api/chaos/scenarios", SIGNED_IN, 200),
     Route("GET", "/api/chaos/faults", SIGNED_IN, 200),
     Route("POST", "/api/chaos/faults", SIGNED_IN, 201, body={"scenario": "db_outage"}),
+    Route("GET", "/api/chaos/faults/{fault_id}", SIGNED_IN, 404, url="/api/chaos/faults/999"),
     # The fake chaos-controller stops any fault it is asked to.
     Route(
         "POST", "/api/chaos/faults/{fault_id}/stop", ADMINS, 200, url="/api/chaos/faults/999/stop"
