@@ -111,6 +111,13 @@ tasks:
       - for: { var: GO_MODULES }
         cmd: cd "{{.ITEM | toSlash}}" && go test ./...
 
+  test:contract:
+    desc: "The contract tests (ADR 0027, 0078): each message's schema and examples, every writer and reader in contracts/parties.json against them, and the table against the code; no Docker needed"
+    cmds:
+      - uv run pytest -m contract libs services
+      - npm test -w contracts
+      - npm test -w dashboard -- src/live/contract.test.ts src/pages/live-logs.test.tsx
+
   test:e2e:
     desc: "The end-to-end tests (ADR 0045, 0073): the whole stack as its own Compose project (log-anomaly-e2e), a database outage and the incident it must open, then the same through the dashboard in a browser (Playwright); about 20 minutes, needs Docker and npm ci"
     cmds:

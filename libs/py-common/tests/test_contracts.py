@@ -15,6 +15,8 @@ from pydantic import BaseModel, ValidationError
 import py_common.contracts
 from contracts_testing import Example, errors, examples, schema, topics, undeclared_fields
 
+pytestmark = pytest.mark.contract
+
 
 def model(topic: str) -> type[BaseModel]:
     """The model generated from a topic's schema (its class is the schema's title)."""
