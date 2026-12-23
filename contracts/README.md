@@ -12,6 +12,19 @@ The shapes of the platform's messages, one JSON Schema per Kafka topic: the sour
 
 The HTTP API's contract is [openapi.json](openapi.json), platform-api's OpenAPI document (ADR 0060). It goes the other way: generated from the API's code (`task api:openapi`), never edited by hand. The dashboard's typed client is generated from it (Phase 7).
 
+A change to it must not break the API's clients (ADR 0079): `task api:breaking` compares it with `origin/main` (CI: with the pull request's base) using oasdiff. To remove a route or a field, deprecate it first, with a sunset date at least 7 days ahead, and remove it on or after that date:
+
+```python
+@router.get("/api/old", deprecated=True, openapi_extra={"x-sunset": "2027-01-31"})
+colour: str = Field(deprecated=True, json_schema_extra={"x-sunset": "2027-01-31"})
+```
+
+A break accepted as it is gets a line in [openapi-accepted.md](openapi-accepted.md), added by the pull request that makes it: the date, the method and the path, the change in the report's words, and why. For example:
+
+```markdown
+- 2027-01-04 GET /api/things removed the required property `colour` from the response with the `200` status (#120: no client reads it)
+```
+
 ## Read a message
 
 Python:
@@ -73,10 +86,11 @@ To add a reader or a writer:
 
 ## Commands
 
-| Command                   | What it does                                                                                             |
-| ------------------------- | -------------------------------------------------------------------------------------------------------- |
-| `task contracts:generate` | Write the Python models and TypeScript types from the schemas                                            |
-| `task lint:contracts`     | Fail if the generated code is older than the schemas, or `openapi.json` than the API's code (CI runs it) |
-| `task api:openapi`        | Write `openapi.json` from platform-api's code                                                            |
-| `npm test -w contracts`   | The TypeScript reader tests (also part of `task test`)                                                   |
-| `task test:contract`      | Every contract test: the schemas and examples, each party's test and the table; no Docker needed         |
+| Command                   | What it does                                                                                              |
+| ------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `task contracts:generate` | Write the Python models and TypeScript types from the schemas                                             |
+| `task lint:contracts`     | Fail if the generated code is older than the schemas, or `openapi.json` than the API's code (CI runs it)  |
+| `task api:openapi`        | Write `openapi.json` from platform-api's code                                                             |
+| `task api:breaking`       | Fail if `openapi.json` breaks the API's clients, compared with `origin/main` (oasdiff in Docker)          |
+| `npm test -w contracts`   | The TypeScript reader tests (also part of `task test`)                                                    |
+| `task test:contract`      | Every contract test: the schemas and examples, each party's test, the table and the OpenAPI check's rules |
