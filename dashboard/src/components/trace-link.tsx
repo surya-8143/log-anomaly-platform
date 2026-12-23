@@ -6,11 +6,13 @@ export function TraceLink({
   traceId,
   className,
   label,
+  tabIndex,
   children,
 }: {
   traceId: string;
   className: string;
   label?: string;
+  tabIndex?: number;
   children: ReactNode;
 }) {
   const { pathname, search } = useLocation();
@@ -20,6 +22,7 @@ export function TraceLink({
       state={{ back: `${pathname}${search}` }}
       className={className}
       aria-label={label}
+      tabIndex={tabIndex}
     >
       {children}
     </Link>

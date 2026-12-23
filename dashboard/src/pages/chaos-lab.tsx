@@ -9,11 +9,12 @@ import { duration, moment, precise, value } from "@/charts/format";
 import { spanOf } from "@/charts/timeline";
 import { TimelineChart, TimelineTable } from "@/charts/timeline-chart";
 import { LiveState } from "@/components/live-state";
-import { Fact, Part, Table } from "@/components/page-parts";
-import { Refused, Waiting } from "@/components/states";
+import { FACTS, FOLDS, Fact, Folded, Part, Table } from "@/components/page-parts";
+import { Answer, Refused } from "@/components/states";
 import { SEVERITY, Status } from "@/components/status";
 import { Button } from "@/components/ui/button";
 import { useLive } from "@/live/use-live";
+import { cn } from "@/lib/utils";
 import {
   MAX_SIGNS,
   RECENT,
@@ -24,6 +25,7 @@ import {
   inPlace,
   keepLive,
   labLanes,
+  foldedOf,
   lasted,
   later,
   liveSignOf,
@@ -89,15 +91,15 @@ export function ChaosLab() {
       <Start faults={recent} onStarted={(fault) => setParams({ fault: String(fault.id) })} />
 
       <Part title="Recent faults" about={`The newest ${RECENT}, from chaos-controller's records.`}>
-        {faults.isPending ? (
-          <Waiting>Reading the faults…</Waiting>
-        ) : faults.isError ? (
-          <Refused error={faults.error} />
-        ) : recent.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No fault yet: start one above.</p>
-        ) : (
-          <RecentFaults faults={recent} watched={watched} />
-        )}
+        <Answer query={faults} waiting="Reading the faults…">
+          {() =>
+            recent.length === 0 ? (
+              <p className="text-sm text-muted-foreground">No fault yet: start one above.</p>
+            ) : (
+              <RecentFaults faults={recent} watched={watched} />
+            )
+          }
+        </Answer>
       </Part>
     </section>
   );
@@ -116,7 +118,6 @@ function Start({
   const scenarios = useQuery({
     queryKey: ["chaos", "scenarios"],
     queryFn: () => answer(api.GET("/api/chaos/scenarios")),
-    retry: (count, error) => !(error instanceof ApiError && error.status === 503) && count < 3,
   });
   const waiting = scenarios.data?.next_start_at != null;
   const now = useNow(waiting ? 1_000 : null);
@@ -140,38 +141,38 @@ function Start({
       title="Start a fault"
       about="Each scenario breaks one part of the shop for its own length, then heals it."
     >
-      {scenarios.isPending ? (
-        <Waiting>Reading the scenarios…</Waiting>
-      ) : scenarios.isError ? (
-        scenarios.error instanceof ApiError && scenarios.error.status === 503 ? (
-          <p role="alert" className="text-sm text-destructive">
-            chaos-controller cannot be reached: no fault can be started now.
-          </p>
-        ) : (
-          <Refused error={scenarios.error} />
-        )
-      ) : (
-        <>
-          <ul className="grid grid-cols-[repeat(auto-fill,minmax(16rem,1fr))] gap-3">
-            {scenarios.data.items.map((scenario) => (
-              <ScenarioCard
-                key={scenario.name}
-                scenario={scenario}
-                disabled={blocked !== null || start.isPending}
-                starting={start.isPending && start.variables === scenario.name}
-                onStart={() => start.mutate(scenario.name)}
-              />
-            ))}
-          </ul>
-          <div role="status" className="text-sm">
-            {start.isError ? (
-              <Refused error={start.error} />
-            ) : blocked !== null ? (
-              <p className="text-muted-foreground">{blocked}</p>
-            ) : null}
-          </div>
-        </>
-      )}
+      <Answer
+        query={scenarios}
+        waiting="Reading the scenarios…"
+        words={(error) =>
+          error instanceof ApiError && error.status === 503
+            ? "chaos-controller cannot be reached: no fault can be started now."
+            : undefined
+        }
+      >
+        {(data) => (
+          <>
+            <ul className="grid grid-cols-[repeat(auto-fill,minmax(16rem,1fr))] gap-3">
+              {data.items.map((scenario) => (
+                <ScenarioCard
+                  key={scenario.name}
+                  scenario={scenario}
+                  disabled={blocked !== null || start.isPending}
+                  starting={start.isPending && start.variables === scenario.name}
+                  onStart={() => start.mutate(scenario.name)}
+                />
+              ))}
+            </ul>
+            <div role="status" className="text-sm">
+              {start.isError ? (
+                <Refused error={start.error} />
+              ) : blocked !== null ? (
+                <p className="text-muted-foreground">{blocked}</p>
+              ) : null}
+            </div>
+          </>
+        )}
+      </Answer>
     </Part>
   );
 }
@@ -222,7 +223,6 @@ function Watch({ faultId, onClose }: { faultId: number; onClose: () => void }) {
     queryFn: () =>
       answer(api.GET("/api/chaos/faults/{fault_id}", { params: { path: { fault_id: faultId } } })),
     refetchInterval: (q) => pollEvery(q.state.data),
-    retry: (count, error) => !(error instanceof ApiError && error.status === 404) && count < 3,
   });
   const detail = query.data;
   const stretch = detail === undefined ? null : stretchOf(detail);
@@ -312,28 +312,28 @@ function Watch({ faultId, onClose }: { faultId: number; onClose: () => void }) {
         </div>
       </div>
       {stop.isError && <Refused error={stop.error} />}
-      {query.isPending ? (
-        <Waiting>Reading the fault…</Waiting>
-      ) : query.isError ? (
-        query.error instanceof ApiError && query.error.status === 404 ? (
-          <p role="alert" className="text-sm text-destructive">
-            No fault has the ID {faultId}.
-          </p>
-        ) : (
-          <Refused error={query.error} />
-        )
-      ) : (
-        <Watched
-          detail={query.data}
-          receivedAt={query.dataUpdatedAt}
-          stretch={stretch}
-          signs={
-            stretch === null ? [] : signsIn((read.data?.items ?? []).map(signOf), live, stretch)
-          }
-          more={read.data?.next != null}
-          judgedUntil={later(query.data.judged_until, judged)}
-        />
-      )}
+      <Answer
+        query={query}
+        waiting="Reading the fault…"
+        words={(error) =>
+          error instanceof ApiError && error.status === 404
+            ? `No fault has the ID ${faultId}.`
+            : undefined
+        }
+      >
+        {(data) => (
+          <Watched
+            detail={data}
+            receivedAt={query.dataUpdatedAt}
+            stretch={stretch}
+            signs={
+              stretch === null ? [] : signsIn((read.data?.items ?? []).map(signOf), live, stretch)
+            }
+            more={read.data?.next != null}
+            judgedUntil={later(data.judged_until, judged)}
+          />
+        )}
+      </Answer>
     </section>
   );
 }
@@ -376,7 +376,7 @@ function Watched({
         </div>
       </div>
 
-      <dl className="grid grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] gap-x-6 gap-y-3 text-sm">
+      <dl className={FACTS}>
         <Fact term="Asked for">{moment(new Date(detail.requested_at))}</Fact>
         <Fact term="Injected">
           {detail.started_at === null ? "Not yet" : precise(new Date(detail.started_at))}
@@ -475,7 +475,10 @@ function Stopwatch({ detail, offset }: { detail: FaultDetail; offset: number }) 
 // ------------------------------------------------------------------ the recent faults
 function RecentFaults({ faults, watched }: { faults: readonly Fault[]; watched: number | null }) {
   return (
-    <Table head={["Fault", "Scenario", "Started", "In place for", "Status", "Started by", ""]}>
+    <Table
+      head={["Fault", "Scenario", "Started", "In place for", "Status", "Started by", ""]}
+      folded={[2, 3, 4, 5]}
+    >
       {faults.map((fault) => (
         <tr
           key={fault.id}
@@ -483,11 +486,16 @@ function RecentFaults({ faults, watched }: { faults: readonly Fault[]; watched: 
           aria-current={fault.id === watched ? "true" : undefined}
         >
           <td className="px-3 py-2 tabular-nums">{fault.id}</td>
-          <td className="px-3 py-2">{titleOf(fault.scenario)}</td>
-          <td className="px-3 py-2 whitespace-nowrap">{moment(new Date(fault.requested_at))}</td>
-          <td className="px-3 py-2 whitespace-nowrap">{lasted(fault)}</td>
-          <td className="px-3 py-2 capitalize">{fault.status}</td>
-          <td className="px-3 py-2">{startedBy(fault)}</td>
+          <td className="px-3 py-2">
+            {titleOf(fault.scenario)}
+            <Folded>{foldedOf(fault)}</Folded>
+          </td>
+          <td className={cn("px-3 py-2 whitespace-nowrap", FOLDS)}>
+            {moment(new Date(fault.requested_at))}
+          </td>
+          <td className={cn("px-3 py-2 whitespace-nowrap", FOLDS)}>{lasted(fault)}</td>
+          <td className={cn("px-3 py-2 capitalize", FOLDS)}>{fault.status}</td>
+          <td className={cn("px-3 py-2", FOLDS)}>{startedBy(fault)}</td>
           <td className="px-3 py-2">
             {fault.id === watched ? (
               <span className="text-muted-foreground">Watching</span>

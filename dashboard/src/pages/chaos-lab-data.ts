@@ -15,7 +15,7 @@ import { colorOf, inOrder } from "@/charts/colors";
 import { clock, duration, moment, precise, span, value } from "@/charts/format";
 import type { Lane, TimelineItem } from "@/charts/timeline";
 import type { Level } from "@/components/status";
-import { faultItems } from "./incidents-data";
+import { faultItems, startedBy } from "./incidents-data";
 import { shortName } from "./overview-data";
 
 export type Scenario = components["schemas"]["Scenario"];
@@ -178,6 +178,17 @@ export function lasted(fault: Fault): string {
   if (fault.started_at === null) return "Never injected";
   if (fault.ended_at === null) return "In place";
   return duration(Date.parse(fault.ended_at) - Date.parse(fault.started_at));
+}
+
+/** A fault's row folded into a line, for a narrow table: when, how long, its status, by whom. */
+export function foldedOf(fault: Fault): string {
+  const length =
+    fault.started_at === null
+      ? "never injected"
+      : fault.ended_at === null
+        ? "in place now"
+        : `in place for ${lasted(fault)}`;
+  return `${moment(new Date(fault.requested_at))}, ${length}; ${fault.status}, by ${startedBy(fault)}`;
 }
 
 // ------------------------------------------------------------------ its signs

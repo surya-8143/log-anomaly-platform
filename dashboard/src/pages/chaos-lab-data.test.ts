@@ -11,6 +11,7 @@ import {
   inPlace,
   keepLive,
   labLanes,
+  foldedOf,
   lasted,
   later,
   liveSignOf,
@@ -247,6 +248,17 @@ describe("the watched fault", () => {
     expect(lasted(fault(1))).toBe("1 min");
     expect(lasted(fault(1, { ended_at: null }))).toBe("In place");
     expect(lasted(fault(1, { started_at: null, ended_at: null }))).toBe("Never injected");
+  });
+
+  it("folds a fault's row into a line", () => {
+    const at = moment(new Date(fault(1).requested_at));
+    expect(foldedOf(fault(1))).toBe(`${at}, in place for 1 min; ended, by the demo`);
+    expect(
+      foldedOf(fault(1, { ended_at: null, status: "running", started_by: null, campaign_id: 4 })),
+    ).toBe(`${at}, in place now; running, by campaign 4`);
+    expect(
+      foldedOf(fault(1, { started_at: null, ended_at: null, status: "failed", started_by: null })),
+    ).toBe(`${at}, never injected; failed, by chaos-controller's own API`);
   });
 });
 

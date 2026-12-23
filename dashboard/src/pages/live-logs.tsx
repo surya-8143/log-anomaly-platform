@@ -9,6 +9,7 @@ import {
   useMemo,
   useReducer,
   useRef,
+  type KeyboardEvent,
   type ReactNode,
   type Ref,
 } from "react";
@@ -32,6 +33,8 @@ import {
   SEVERITIES,
   channelsOf,
   filterOf,
+  isMoveKey,
+  moveTo,
   newest,
   paramsOf,
   queryOf,
@@ -210,7 +213,11 @@ export function LiveLogs() {
       />
       <p className="text-xs text-muted-foreground">
         {COUNT.format(visible.length)} of the {COUNT.format(stream.lines.length)} lines kept here;
-        the newest {COUNT.format(MAX_LINES)} are kept.
+        the newest {COUNT.format(MAX_LINES)} are kept.{" "}
+        <span id="lines-keys">
+          In the list, ↑ and ↓ move between the lines, Home and End to the first and the last, and
+          Enter opens one.
+        </span>
       </p>
     </section>
   );
@@ -306,6 +313,44 @@ function Lines({
       virtual.scrollToIndex(visible.length - 1, { align: "end" });
   }, [following, visible, virtual]);
 
+  // One Tab stop for the list: the arrow keys move between its lines (ADR 0070).
+  const wanted = useRef<number | null>(null);
+  const focusWanted = useCallback(() => {
+    const i = wanted.current;
+    if (i === null) return;
+    const row = box.current?.querySelector<HTMLElement>(
+      `[data-index="${i}"] button[aria-expanded]`,
+    );
+    if (row) {
+      row.focus({ preventScroll: true });
+      wanted.current = null;
+    }
+  }, []);
+  useLayoutEffect(focusWanted); // a line out of view is drawn after the scroll
+  const move = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key === "Escape" && event.target !== box.current) {
+      box.current?.focus();
+      return;
+    }
+    if (!isMoveKey(event.key) || event.altKey || event.ctrlKey || event.metaKey) return;
+    const row = (event.target as HTMLElement).closest<HTMLElement>("[data-index]");
+    const at = row === null || event.target === box.current ? null : Number(row.dataset["index"]);
+    const top = box.current?.scrollTop ?? 0;
+    const bottom = top + (box.current?.clientHeight ?? 0);
+    const drawn = virtual.getVirtualItems();
+    const inView = {
+      first: drawn.find((item) => item.end > top)?.index ?? 0,
+      last: drawn.findLast((item) => item.start < bottom)?.index ?? visible.length - 1,
+    };
+    const next = moveTo(event.key, at, visible.length, inView);
+    event.preventDefault(); // not the list's own scroll
+    if (next === null) return;
+    if (following) onRead(); // the line would scroll away under the new ones
+    wanted.current = next;
+    virtual.scrollToIndex(next, { align: "auto" });
+    focusWanted();
+  };
+
   const scrolled = () => {
     const el = box.current;
     if (el === null) return;
@@ -320,9 +365,11 @@ function Lines({
     <div
       ref={box}
       onScroll={scrolled}
+      onKeyDown={move}
       role="log"
       aria-live="off"
       aria-label="Log lines, oldest first"
+      aria-describedby="lines-keys"
       tabIndex={0}
       className="@container h-[calc(100vh-13rem)] min-h-72 overflow-auto rounded-xl border bg-card font-mono text-xs focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
     >
@@ -377,25 +424,27 @@ function Row({
       className="absolute top-0 left-0 w-full border-b px-3"
       style={{ transform: `translateY(${start}px)` }}
     >
-      <div className="flex h-8 items-center gap-3">
+      <div className="flex min-h-8 items-stretch gap-3">
         <button
           type="button"
+          tabIndex={-1}
           aria-expanded={open}
           onClick={onToggle}
-          className="grid min-w-0 flex-1 grid-cols-[6.5rem_5.5rem_3.5rem_minmax(0,1fr)] items-center gap-2 rounded-sm @3xl:grid-cols-[6.5rem_7.5rem_4.5rem_minmax(0,1fr)] @3xl:gap-3 text-left outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+          className="grid min-w-0 flex-1 grid-cols-[6.5rem_5.5rem_minmax(0,1fr)] content-center items-center gap-x-2 gap-y-0.5 rounded-sm py-1.5 text-left outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 @md:grid-cols-[6.5rem_5.5rem_3.5rem_minmax(0,1fr)] @md:py-0 @3xl:grid-cols-[6.5rem_7.5rem_4.5rem_minmax(0,1fr)] @3xl:gap-x-3"
         >
           <time dateTime={line.time} className="text-muted-foreground tabular-nums">
             {precise(new Date(line.time))}
           </time>
           <ServiceName service={line.service} />
           <LogLevel severity={line.severity} />
-          <span className="truncate">{line.message}</span>
+          <span className="col-span-full truncate @md:col-span-1">{line.message}</span>
         </button>
         {line.trace_id !== null && (
           <TraceLink
             traceId={line.trace_id}
-            className="hidden shrink-0 text-muted-foreground underline-offset-2 hover:text-foreground hover:underline @xl:inline"
+            className="hidden shrink-0 self-center text-muted-foreground underline-offset-2 hover:text-foreground hover:underline @xl:inline"
             label={`The trace ${line.trace_id}: its lines in every service`}
+            tabIndex={-1} // the keyboard's way is the opened line's link
           >
             trace {line.trace_id.slice(0, 8)}
           </TraceLink>

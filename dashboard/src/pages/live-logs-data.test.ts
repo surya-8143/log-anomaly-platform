@@ -6,7 +6,9 @@ import {
   channelsOf,
   filterOf,
   instant,
+  isMoveKey,
   merge,
+  moveTo,
   newest,
   paramsOf,
   queryOf,
@@ -202,5 +204,44 @@ describe("the stream", () => {
     expect(stream.lines).toEqual([]);
     expect(stream.held).toEqual([]);
     expect(stream.paused).toBeNull();
+  });
+});
+
+describe("moving between the lines with the keyboard", () => {
+  const view = { first: 4, last: 9 };
+
+  it("goes from the list to the first or the last line in view", () => {
+    expect(moveTo("ArrowDown", null, 20, view)).toBe(4);
+    expect(moveTo("ArrowUp", null, 20, view)).toBe(9);
+  });
+
+  it("goes a line down or up from a line", () => {
+    expect(moveTo("ArrowDown", 7, 20, view)).toBe(8);
+    expect(moveTo("ArrowUp", 7, 20, view)).toBe(6);
+  });
+
+  it("goes to the first and the last line", () => {
+    expect(moveTo("Home", 7, 20, view)).toBe(0);
+    expect(moveTo("End", 7, 20, view)).toBe(19);
+    expect(moveTo("Home", null, 20, view)).toBe(0);
+    expect(moveTo("End", null, 20, view)).toBe(19);
+  });
+
+  it("goes nowhere past either end, or in no lines", () => {
+    expect(moveTo("ArrowDown", 19, 20, view)).toBeNull();
+    expect(moveTo("ArrowUp", 0, 20, view)).toBeNull();
+    expect(moveTo("End", 19, 20, view)).toBeNull();
+    expect(moveTo("Home", 0, 20, view)).toBeNull();
+    expect(moveTo("ArrowDown", null, 0, view)).toBeNull();
+  });
+
+  it("stays inside the lines when the view is past them", () => {
+    expect(moveTo("ArrowUp", null, 3, view)).toBe(2);
+    expect(moveTo("ArrowDown", null, 3, view)).toBe(2);
+  });
+
+  it("knows its keys", () => {
+    expect(["ArrowDown", "ArrowUp", "Home", "End"].every(isMoveKey)).toBe(true);
+    expect(["Enter", " ", "Tab", "PageDown", "ArrowLeft"].some(isMoveKey)).toBe(false);
   });
 });

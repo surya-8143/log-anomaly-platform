@@ -205,3 +205,37 @@ export function newest(stream: Stream): string | null {
   if (held === undefined) return shown.line.time;
   return (held.at > shown.at ? held : shown).line.time;
 }
+
+/** The keys that move between the lines, as a list box's do (ADR 0070). */
+export type MoveKey = "ArrowDown" | "ArrowUp" | "Home" | "End";
+
+export function isMoveKey(key: string): key is MoveKey {
+  return key === "ArrowDown" || key === "ArrowUp" || key === "Home" || key === "End";
+}
+
+/**
+ * The line a key moves to, of `count`: from the line `at`, or from the list itself (null),
+ * where Down goes to the first line in view and Up to the last. Null: nowhere to go.
+ */
+export function moveTo(
+  key: MoveKey,
+  at: number | null,
+  count: number,
+  inView: { first: number; last: number },
+): number | null {
+  if (count === 0) return null;
+  const next =
+    key === "Home"
+      ? 0
+      : key === "End"
+        ? count - 1
+        : at === null
+          ? key === "ArrowDown"
+            ? inView.first
+            : inView.last
+          : key === "ArrowDown"
+            ? at + 1
+            : at - 1;
+  const clamped = Math.min(Math.max(next, 0), count - 1);
+  return clamped === at ? null : clamped;
+}

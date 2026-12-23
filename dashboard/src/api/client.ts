@@ -23,6 +23,23 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * Whether asking again in a second may answer otherwise: no answer, or a failure (5xx). Not a
+ * refusal (4xx), and not a 503, the API saying that a service it asks (MLflow,
+ * chaos-controller) is down, which takes longer than a retry to change (ADR 0070).
+ */
+export function retryAtOnce(error: Error): boolean {
+  return !(error instanceof ApiError && (error.status < 500 || error.status === 503));
+}
+
+/**
+ * Whether the reader's "Try again" may help: anything but a refusal of the request itself.
+ * A 429 may (the limit counts a minute), and a 503 may, once the service it names is up.
+ */
+export function worthAgain(error: Error): boolean {
+  return !(error instanceof ApiError && error.status < 500 && error.status !== 429);
+}
+
 /** The data of an answer, or an ApiError: what TanStack Query's functions return or throw. */
 export async function answer<T>(
   pending: Promise<{ data?: T; error?: unknown; response: Response }>,
