@@ -33,6 +33,7 @@ The services' charts are plain folders in the umbrella's `charts/`. Only the lib
 - **Three probes.** A service has two minutes to start. After that it is restarted if it does not answer at all.
 - **A database that is down does not take a service away.** The usual advice is to stop sending requests to a pod whose database is unreachable. Here that would hide the fault: the orders service could no longer answer with an error or log it, and those lines are what the detector reads. So the database is checked only at the start.
 - **One copy of each shop service,** without a PodDisruptionBudget. A fault is switched on inside one process, and the carts are in another's memory. With one copy, a budget would only block maintenance.
+- **Five seconds to say goodbye.** A pod that is replaced goes on answering while the others learn that it is going. Otherwise every update would show up as failed requests, which the detector would report.
 - **Migrations run in the pod before the service,** with their own settings. A Helm hook would run them before the database exists, which is installed by the same chart.
 
 ### Secrets stay out
@@ -45,7 +46,15 @@ The charts name a Secret and the keys in it. Whoever installs them creates it. I
 
 ## What was checked
 
-Not run on a cluster yet: that comes before this is merged.
+The charts ran on k3d (Kubernetes 1.35) on the laptop, in a namespace that enforces the `restricted` standard, with a throwaway Postgres and Toxiproxy beside them:
+
+- **They start.** The three services were ready 10 seconds after their pods were created, and a purchase went through all of them.
+- **The network rules hold.** Every call that a chart names worked. All others were refused, among them the storefront calling the payments service or the database, a pod that no chart names, Kubernetes itself, and the internet.
+- **An outage stays visible.** With the database cut off, the orders pod stayed in service, answered with errors and logged them. Purchases worked again as soon as the database was back.
+- **An update loses no request.** Orders and payments were replaced three times under constant purchases, and none failed. Without the 5 seconds that a pod keeps answering after it is told to stop, 5 failed in two rounds.
+- **A user's name is refused.** An image from before ADR 0087 did not start: "image has non-numeric user (correlator), cannot verify user is non-root".
+
+The cluster took about 1 GB of memory, the shop included.
 
 25 mistakes were planted in the charts and in Compose, one at a time, such as a writable file system, a caller that is not let in, or a setting that only Compose has. The tests caught all of them.
 
