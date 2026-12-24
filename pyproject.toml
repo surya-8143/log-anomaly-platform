@@ -85,6 +85,7 @@ known-first-party = [
     "platform_api",
     "contracts_testing",
     "breaking",
+    "cover",
     "orders_testing",
     "ingestor_testing",
     "chaos_testing",
@@ -111,13 +112,14 @@ pretty = true
 # These ship type information but leave a few functions unannotated; calls into them are
 # allowed: nbformat's read/writes, and PyTorch's Tensor.backward.
 untyped_calls_exclude = ["nbformat", "torch._tensor.Tensor.backward"]
-# contracts/breaking.py, for its tests (ADR 0079). Test helpers shared between projects:
+# contracts/breaking.py and scripts/cover.py, for their tests (ADR 0079, 0080). Test helpers shared between projects:
 # the contract tests' (each writer's tests use them),
 # log-ingestor's Postgres (logad's export tests read a platform-db made with it), the
 # correlator's anomalies (logad's chaos evaluation tests make incidents from them), and
 # chaos-controller served in a thread (platform-api's contract test calls it).
 mypy_path = [
     "contracts",
+    "scripts",
     "libs/py-common/tests",
     "services/log-ingestor/tests",
     "services/correlator/tests",
@@ -149,14 +151,17 @@ addopts = [
     "-m", "not e2e and not perf",
 ]
 markers = [
+    "unit: needs nothing outside its process (given by the root conftest.py, docs/testing.md)",
+    "integration: needs Docker: real Postgres, Redpanda, Toxiproxy, MLflow (given likewise)",
     "contract: who writes and reads each message keeps its contract (`task test:contract`, ADR 0078)",
     "e2e: the whole stack in Compose, about 20 minutes (deploy/tests/test_e2e.py, ADR 0045)",
     "perf: the pipeline under load, about 25 minutes (deploy/tests/test_perf.py, ADR 0074)",
 ]
-testpaths = ["libs", "services", "ml", "deploy", "contracts"]
+testpaths = ["libs", "services", "ml", "deploy", "contracts", "scripts"]
 # Test helper modules imported by name (importlib mode puts no test folder on the path).
 pythonpath = [
     "contracts",  # breaking.py, for its tests
+    "scripts",  # cover.py, likewise
     "libs/py-common/tests",
     "services/shop-orders/tests",
     "services/log-ingestor/tests",
@@ -167,9 +172,27 @@ pythonpath = [
     "deploy/tests",
 ]
 
-# ---------------------------------------------------------------- coverage (task shop:cover)
+# ---------------------------------------------------------------- coverage (task test:cover)
 [tool.coverage.run]
 branch = true # count both ways of each if, not just lines
+# What the gates measure (ADR 0080, scripts/cover.py): a new package goes here, or
+# scripts/tests/test_cover.py fails. Folders, not package names: Alembic loads
+# migrations/env.py under another module name, and a file no test imports counts as well.
+source = [
+    "libs/log-templates/src/log_templates",
+    "libs/py-common/src/py_common",
+    "services/chaos-controller/src/chaos_controller",
+    "services/correlator/src/correlator",
+    "services/detector/src/detector",
+    "services/log-ingestor/src/log_ingestor",
+    "services/platform-api/src/platform_api",
+    "services/shop-orders/src/shop_orders",
+    "ml/src/logad",
+    "contracts",
+    "scripts",
+]
+# Its one job, `--check`, is run by every `task lint` on the real schemas.
+omit = ["contracts/generate.py"]
 
 [tool.coverage.report]
 show_missing = true

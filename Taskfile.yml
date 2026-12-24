@@ -67,6 +67,7 @@ tasks:
       - uv run mypy conftest.py
       - uv run mypy deploy/
       - uv run mypy contracts/
+      - uv run mypy scripts/
 
   lint:js:
     desc: "JS/TS: ESLint, the TypeScript type check, and Prettier for JS, TS, JSON, YAML and Markdown"
@@ -111,6 +112,31 @@ tasks:
       - for: { var: GO_MODULES }
         cmd: cd "{{.ITEM | toSlash}}" && go test ./...
 
+  # The layers (docs/testing.md), from the quickest: each test is in one (conftest.py).
+  test:unit:
+    desc: "The unit tests: Python's that need no Docker, and every Vitest and Go test; about 7 minutes"
+    cmds:
+      - uv run pytest -m unit
+      - npm test --workspaces --if-present
+      - for: { var: GO_MODULES }
+        cmd: cd "{{.ITEM | toSlash}}" && go test ./...
+
+  test:integration:
+    desc: "The integration tests: Python's with real Postgres, Redpanda, Toxiproxy and MLflow in Docker (Testcontainers); about 11 minutes"
+    cmds:
+      - uv run pytest -m integration
+
+  test:cover:
+    desc: "Every test but the end-to-end ones, layer by layer, with coverage, then each component against its floor: Python 85 %, TypeScript and Go 80 % (ADR 0080; what CI runs); about 20 minutes. `task test:cover -- detector` runs one component and shows what its tests leave out (HTML in its coverage/)"
+    cmds:
+      - uv run python scripts/cover.py run {{.CLI_ARGS}}
+
+  test:all:
+    desc: "Everything, from the quickest to the slowest (docs/testing.md): unit, integration and contract tests, the coverage gates, then the end-to-end tests; about 40 minutes, needs Docker"
+    cmds:
+      - task: test:cover
+      - task: test:e2e
+
   test:contract:
     desc: "The contract tests (ADR 0027, 0078, 0079): each message's schema and examples, every writer and reader in contracts/parties.json against them, the table against the code, and the OpenAPI breaking-change check's rules (oasdiff, in Docker)"
     cmds:
@@ -138,22 +164,9 @@ tasks:
   # ---------------------------------------------------------------- Demo shop
   # Ports 8100-8102 on the laptop (ADR 0015): 3000 and 8001 are often taken.
   shop:cover:
-    desc: Which lines the shop's tests run, per service (ADR 0022); HTML in each service's coverage/ folder
+    desc: Which lines the shop's tests run, per service (ADR 0022, 0080); HTML in each service's coverage/ folder
     cmds:
-      - cd services/shop-storefront && npx vitest run --coverage
-      # A folder path, not the package name: Alembic loads migrations/env.py under
-      # another module name, and coverage would not count it.
-      - >-
-        mkdir -p services/shop-orders/coverage &&
-        COVERAGE_FILE=services/shop-orders/coverage/.coverage
-        uv run pytest services/shop-orders
-        --cov=services/shop-orders/src/shop_orders
-        --cov-report=term --cov-report=html:services/shop-orders/coverage
-      - >-
-        cd services/shop-payments && mkdir -p coverage
-        && go test -coverprofile=coverage/cover.out ./...
-        && go tool cover -func=coverage/cover.out
-        && go tool cover -html=coverage/cover.out -o coverage/index.html
+      - uv run python scripts/cover.py run shop-storefront shop-orders shop-payments
 
   shop:storefront:
     desc: Run shop-storefront on http://127.0.0.1:8100, restarting on changes (Node 24)
@@ -358,11 +371,9 @@ tasks:
         && uv run platform-api serve
 
   api:cover:
-    desc: "Which lines platform-api's tests run, with branches; fails below 85 % as CI does (ADR 0061); HTML in services/platform-api/coverage/"
+    desc: "Which lines platform-api's tests run, with branches; fails below 85 % as CI does (ADR 0061, 0080); HTML in services/platform-api/coverage/"
     cmds:
-      - >-
-        uv run pytest services/platform-api --cov=platform_api --cov-branch --cov-fail-under=85
-        --cov-report=term-missing:skip-covered --cov-report=html:services/platform-api/coverage
+      - uv run python scripts/cover.py run platform-api
 
   api:openapi:
     desc: "Write platform-api's OpenAPI document, contracts/openapi.json, from its code, then the dashboard's API types from it (ADR 0060, 0063; task lint checks both are up to date)"

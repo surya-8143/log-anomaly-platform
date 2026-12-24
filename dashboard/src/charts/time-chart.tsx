@@ -329,9 +329,10 @@ export function TimeChart({
             style={{
               width: TOOLTIP,
               top: MARGIN.top,
+              // Beside the crosshair, on the side with room; on a phone, neither has it.
               left:
                 MARGIN.left + crosshair + 12 + TOOLTIP > width
-                  ? MARGIN.left + crosshair - 12 - TOOLTIP
+                  ? Math.max(0, MARGIN.left + crosshair - 12 - TOOLTIP)
                   : MARGIN.left + crosshair + 12,
             }}
           >

@@ -57,6 +57,20 @@ describe("the Incidents page", () => {
     expect(screen.getByRole("button", { name: "open" })).toHaveAttribute("aria-pressed", "true");
   });
 
+  it("filters by severity and service together, and Show all lets everything through", async () => {
+    const asked = incidents(page([incident(1)]));
+    const { router, user } = await renderAt("/incidents");
+    await screen.findByRole("table");
+    expect(screen.queryByRole("button", { name: "Show all" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "critical" }));
+    await user.click(await screen.findByRole("button", { name: "orders" }));
+    expect(router.state.location.search).toBe("?severity=critical&service=shop-orders");
+    await expect.poll(() => asked.at(-1)?.get("service")).toBe("shop-orders");
+    expect(asked.at(-1)?.get("severity")).toBe("critical");
+    await user.click(screen.getByRole("button", { name: "Show all" }));
+    expect(router.state.location.search).toBe("");
+  });
+
   it("says when there is none, and when none matches the filter", async () => {
     incidents(page([]));
     await renderAt("/incidents");

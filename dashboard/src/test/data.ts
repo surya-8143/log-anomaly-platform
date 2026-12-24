@@ -59,6 +59,35 @@ export function health(fields: Partial<Schemas["Health"]> = {}): Schemas["Health
   };
 }
 
+export function logLine(n: number, fields: Partial<Schemas["LogLine"]> = {}): Schemas["LogLine"] {
+  return {
+    time: at(n / 60),
+    event_id: `e${n}`,
+    service: "shop-storefront",
+    severity: "info",
+    template_id: 1,
+    message: `request ${n} completed`,
+    attributes: {},
+    trace_id: null,
+    span_id: null,
+    ...fields,
+  };
+}
+
+export function template(
+  n: number,
+  fields: Partial<Schemas["Template"]> = {},
+): Schemas["Template"] {
+  return {
+    template_id: n,
+    template: `pattern ${n} <*>`,
+    first_seen: at(-1440 + n),
+    updated_at: at(-1440 + n),
+    lines: 100,
+    ...fields,
+  };
+}
+
 /** A problem (RFC 9457), as the API refuses. */
 export function problem(status: number, detail: string): Schemas["Problem"] {
   const titles: Record<number, string> = {

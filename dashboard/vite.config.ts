@@ -36,6 +36,17 @@ export default defineConfig({
     env: { TZ: "Asia/Kolkata" },
     // And their date locale is CI's, en-US, wherever they run (src/test/locale.ts).
     setupFiles: ["src/test/locale.ts"],
+    // Measured by `task test:cover -- dashboard`, against the floor in scripts/cover.py
+    // (ADR 0080).
+    coverage: {
+      provider: "v8",
+      include: ["src/**/*.{ts,tsx}"],
+      // Tests and their helpers, the generated types, and the page's entry, which only a
+      // browser runs (the end-to-end test does, ADR 0073).
+      exclude: ["src/**/*.test.{ts,tsx}", "src/test/**", "src/**/*.d.ts", "src/main.tsx"],
+      reporter: ["text", "html", "json-summary"],
+      reportsDirectory: "coverage",
+    },
     projects: [
       // What is worked out (*.test.ts), in Node.
       { extends: true, test: { name: "unit", include: ["src/**/*.test.ts"] } },
