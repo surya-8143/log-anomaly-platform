@@ -15,8 +15,8 @@ RUN --mount=type=cache,target=/root/.npm \
 COPY services/shop-storefront services/shop-storefront
 RUN npm run build --workspace shop-storefront
 
-FROM node:24.24.0-alpine
-ENV NODE_ENV=production
+# The packages it runs with.
+FROM node:24.24.0-alpine AS packages
 WORKDIR /app
 COPY package.json package-lock.json ./
 COPY services/shop-storefront/package.json services/shop-storefront/
@@ -24,6 +24,17 @@ COPY loadtest/package.json loadtest/
 RUN --mount=type=cache,target=/root/.npm \
     npm ci --workspace shop-storefront --omit=dev \
         --ignore-scripts --no-audit --no-fund
+
+FROM node:24.24.0-alpine
+# What Alpine has fixed since this base image was built (ADR 0084), and no package manager:
+# only node runs here, and npm's own packages have vulnerabilities too.
+RUN apk upgrade --no-cache \
+    && rm -r /usr/local/lib/node_modules /opt/yarn-* \
+        /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack \
+        /usr/local/bin/yarn /usr/local/bin/yarnpkg
+ENV NODE_ENV=production
+WORKDIR /app
+COPY --from=packages /app ./
 COPY --from=build /src/services/shop-storefront/dist services/shop-storefront/dist
 # The image's ordinary user, not root.
 USER node

@@ -144,6 +144,28 @@ tasks:
     cmds:
       - uv run python scripts/affected.py --base {{.BASE}}
 
+  security:
+    desc: "Every security scan that CI runs but CodeQL (ADR 0084), about 2 minutes: secrets in the git history, unsafe settings, known vulnerabilities in the images built here. Needs Docker"
+    cmds:
+      - task: security:secrets
+      - task: security:config
+      - task: security:images
+
+  security:secrets:
+    desc: "Fail if a password or key is anywhere in the git history (gitleaks in Docker, ADR 0084)"
+    cmds:
+      - uv run python scripts/scan.py secrets
+
+  security:config:
+    desc: "Fail on unsafe settings, high or critical, in Dockerfiles, Kubernetes and Terraform files (Trivy in Docker, ADR 0084)"
+    cmds:
+      - uv run python scripts/scan.py config
+
+  security:images:
+    desc: 'Fail if an image built here has a high or critical vulnerability with a fix (Trivy, ADR 0084). Keeps a 1.9 GB list in .cache/trivy. A finding in a Linux package usually needs a fresh build: docker compose --profile "*" build --pull --no-cache <service>'
+    cmds:
+      - uv run python scripts/scan.py images
+
   test:contract:
     desc: "The contract tests (ADR 0027, 0078, 0079): each message's schema and examples, every writer and reader in contracts/parties.json against them, the table against the code, and the OpenAPI breaking-change check's rules (oasdiff, in Docker)"
     cmds:

@@ -43,15 +43,21 @@ updates:
     commit-message:
       prefix: chore(deps)
 
-  # Base images. Python stays on 3.12 (as in .python-version); a new Postgres
-  # major version needs a data migration, so both are moved by hand.
+  # Base images. Python stays on 3.12 (as in .python-version), Node on its major version (as
+  # in .nvmrc); a new Postgres major version needs a data migration. All three are moved by
+  # hand. The scanners' images are pinned in scripts/scan.py, by hand too (ADR 0084).
   - package-ecosystem: docker
-    directory: /deploy/mlflow
+    directories: [/dashboard, /deploy/mlflow, /services/*]
     schedule:
       interval: weekly
+    groups:
+      base-images:
+        patterns: ["*"]
     ignore:
       - dependency-name: python
         update-types: [version-update:semver-major, version-update:semver-minor]
+      - dependency-name: node
+        update-types: [version-update:semver-major]
     commit-message:
       prefix: chore(deps)
 

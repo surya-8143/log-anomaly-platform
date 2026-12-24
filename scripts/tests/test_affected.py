@@ -110,6 +110,8 @@ def test_several_files_affect_what_each_does() -> None:
         ("services/detector/Dockerfile", True, True),
         ("dashboard/nginx.conf", True, True),
         ("contracts/ts/anomalies.ts", True, False),  # the dashboard's image is built with it
+        ("scripts/scan.py", True, False),  # it looks at the images
+        ("scripts/cover.py", False, False),
         ("deploy/otel-collector/config.yaml", True, True),
         ("e2e/tests/chaos-run.spec.ts", False, True),
         ("deploy/tests/stack_testing.py", False, True),
@@ -307,6 +309,24 @@ def test_the_workflow_reads_what_the_script_writes() -> None:
         "e2e": "needs.affected.outputs.e2e == 'true'",
     }
     assert written == {"tests": "", "images": "false", "e2e": "false", "ml": "false"}
+
+
+def test_the_security_scans_follow_the_change_and_the_quick_ones_always_run() -> None:
+    jobs = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8"))["jobs"]
+    assert "if" not in jobs["security"]
+    assert jobs["security"]["with"] == {
+        "code": "${{ needs.affected.outputs.tests != '' }}",
+        "images": "${{ needs.affected.outputs.images == 'true' }}",
+    }
+    scans = yaml.safe_load((ROOT / ".github/workflows/security.yml").read_text(encoding="utf-8"))
+    asked = {name: job.get("if") for name, job in scans["jobs"].items()}
+    alone = "github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'"
+    assert asked == {
+        "codeql": f"{alone} || inputs.code",
+        "secrets": None,
+        "config": None,
+        "images": f"{alone} || inputs.images",
+    }
 
 
 def test_the_last_job_answers_for_every_other() -> None:

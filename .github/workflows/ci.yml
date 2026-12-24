@@ -2,9 +2,12 @@
 # Jobs: affected (what the change can affect, ADR 0081), lint (ruff, mypy, ESLint, tsc,
 # Prettier, golangci-lint), test (pytest, Vitest, go test, with coverage), test-py313 (the ml
 # tests on Kaggle's Python), ml (the models are as good as recorded, ml.yml), images (the
-# services' Dockerfiles build), e2e (the whole stack in Compose, integration.yml) and ci
-# (whether all of those that ran passed).
-# A pull request runs lint and what it can affect; main runs everything.
+# services' Dockerfiles build), e2e (the whole stack in Compose, integration.yml), security
+# (CodeQL, Trivy and gitleaks, security.yml) and ci (whether all of those that ran passed).
+# Every Action is pinned to a commit, with its version beside it: a tag can be moved to other
+# code (ADR 0084). Dependabot moves both.
+# A pull request runs lint, the quick security scans and what it can affect; main runs
+# everything.
 name: ci
 
 on:
@@ -36,7 +39,7 @@ jobs:
     steps:
       # A pull request is checked out as its merge into the base, whose first parent is the
       # base: what differs from that is what the pull request changes.
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 2
 
@@ -54,33 +57,33 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      # uv installs Python 3.12 from .python-version. setup-uv publishes no major tag.
+      # uv installs Python 3.12 from .python-version.
       - name: Set up uv
-        uses: astral-sh/setup-uv@v10.4.2
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
 
       - name: Set up Node
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
           cache: npm
 
       - name: Set up Go
-        uses: actions/setup-go@v7
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.work
           # Nothing to cache until a Go module has dependencies (a go.sum file).
           cache: false
 
       - name: Install Task
-        uses: go-task/setup-task@v2
+        uses: go-task/setup-task@a00fbb05ce67b35648be3c78cbc9fd85354c757e # v2.2.0
         with:
           version: 3.55.0
 
       # Same version as the local install, so CI and laptop report the same issues.
       - name: Install golangci-lint
-        uses: golangci/golangci-lint-action@v9
+        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
         with:
           version: v2.16.0
           install-only: true
@@ -111,25 +114,25 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25 # the tests take about 10 (layer by layer, with coverage)
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up uv
-        uses: astral-sh/setup-uv@v10.4.2
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
 
       - name: Set up Node
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
           cache: npm
 
       - name: Set up Go
-        uses: actions/setup-go@v7
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.work
           cache: false
 
       - name: Install Task
-        uses: go-task/setup-task@v2
+        uses: go-task/setup-task@a00fbb05ce67b35648be3c78cbc9fd85354c757e # v2.2.0
         with:
           version: 3.55.0
 
@@ -166,10 +169,10 @@ jobs:
     env:
       UV_PYTHON: "3.13" # wins over .python-version in every uv command of this job
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up uv
-        uses: astral-sh/setup-uv@v10.4.2
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
 
       # The lockfile covers every Python from 3.12 up, so 3.13 installs exactly as locked.
       - name: Install Python dependencies (exactly as locked)
@@ -196,7 +199,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Build the shop's images
         run: docker compose --profile shop build shop-payments shop-orders shop-storefront
@@ -268,12 +271,25 @@ jobs:
     if: needs.affected.outputs.e2e == 'true'
     uses: ./.github/workflows/integration.yml
 
+  # Unsafe code, secrets, unsafe settings and known vulnerabilities (security.yml, ADR 0084).
+  # Secrets and settings always, the others when the change can affect them.
+  security:
+    name: security
+    needs: affected
+    permissions:
+      contents: read
+      security-events: write # for its codeql job; the others take no more than read
+    uses: ./.github/workflows/security.yml
+    with:
+      code: ${{ needs.affected.outputs.tests != '' }}
+      images: ${{ needs.affected.outputs.images == 'true' }}
+
   # One answer for the whole run. A job that was not needed is skipped, and GitHub takes a
   # skipped job for a passed one: so if `affected` fails, and with it nothing else runs, this
   # is what says so.
   ci:
     name: ci
-    needs: [affected, lint, test, test-py313, ml, images, e2e]
+    needs: [affected, lint, test, test-py313, ml, images, e2e, security]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -283,5 +299,5 @@ jobs:
           RESULTS: ${{ join(needs.*.result, ' ') }}
           FAILED: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
         run: |
-          echo "affected, lint, test, test-py313, ml, images, e2e: $RESULTS"
+          echo "affected, lint, test, test-py313, ml, images, e2e, security: $RESULTS"
           test "$FAILED" = false

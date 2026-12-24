@@ -17,6 +17,9 @@ RUN pip install "mlflow==${MLFLOW_VERSION}" "psycopg2-binary==${PSYCOPG2_VERSION
     && mkdir /mlartifacts \
     && chown mlflow /mlartifacts
 
+# What Debian has fixed since the base image was built (ADR 0084).
+RUN apt-get update && apt-get upgrade -y && rm -rf /var/lib/apt/lists/*
+
 # Run as an ordinary user, not root.
 USER mlflow
 WORKDIR /home/mlflow
