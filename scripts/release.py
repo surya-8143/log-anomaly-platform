@@ -42,7 +42,7 @@ PROCESSORS = ("amd64", "arm64")  # the laptop's, and the free Oracle server's (P
 # Who may have signed an image: this workflow, on main, told by GitHub.
 SIGNER = (
     "--certificate-identity",
-    f"https://github.com/{REPOSITORY}/.github/workflows/release.yml@refs/heads/main",
+    f"https://github.com/{REPOSITORY}/.github/workflows/release.yml@refs/heads/ci/release-images",
     "--certificate-oidc-issuer",
     "https://token.actions.githubusercontent.com",
 )
@@ -52,7 +52,7 @@ COSIGN = (
     "@sha256:14c59b6bf8c81a92558aef3628978860e0ca4997797cff8d1bb363d61266134d"
 )
 
-BRANCH = "deploy"
+BRANCH = "deploy-try"
 LIST = "images.json"
 ABOUT = f"""# What is deployed
 

@@ -19,6 +19,8 @@ on:
   schedule:
     - cron: "11 4 * * 1" # Mondays, 09:41 in India, after the weekly security scan
   workflow_dispatch:
+  push:
+    branches: [ci/release-images]
 
 permissions:
   contents: read
@@ -54,7 +56,7 @@ jobs:
       - name: Which commit
         id: commit
         run: |
-          if [ "$GITHUB_EVENT_NAME" = workflow_run ]; then
+          if [ "$GITHUB_EVENT_NAME" != schedule ]; then
             echo "commit=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
           else
             python3 scripts/release.py commit
@@ -121,6 +123,20 @@ jobs:
 
       - name: Join, sign, verify and list
         run: python3 scripts/release.py publish
+
+  try-changelog:
+    name: try-changelog
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: What release-please would do
+        run: >-
+          npx --yes release-please@17 release-pr --dry-run --token "$TOKEN"
+          --repo-url surya-8143/log-anomaly-platform --target-branch ci/release-images
+          --config-file .github/release-please.json
+          --manifest-file .github/release-please-manifest.json
+        env:
+          TOKEN: ${{ github.token }}
 
   changelog:
     name: changelog
