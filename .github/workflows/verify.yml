@@ -1,0 +1,29 @@
+# Are the published images still ours (ADR 0085)? A release checks what it has just published,
+# and nobody looked again after that. Every Wednesday, and by hand (Actions, verify, Run
+# workflow), this checks every image that the branch `deploy` lists: its digest is the listed one,
+# release.yml on main signed it, and it has a signed list of its contents for each processor.
+#
+# It needs no login and may write nothing: the images, the signatures and the repository are
+# public. The same on a laptop is `task release:verify`.
+name: verify
+
+on:
+  schedule:
+    - cron: "23 4 * * 3" # Wednesdays, 09:53 in India; GitHub may start it later
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  images:
+    name: images
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Signed by us, all of them
+        run: python3 scripts/release.py verify

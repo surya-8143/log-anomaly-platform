@@ -20,6 +20,8 @@ task release:verify
 
 It reads the current list and checks each signature: made by this repository's `release.yml`, on `main`, and nowhere else. It takes half a minute, and needs Docker but no account. The first run downloads cosign (68 MB).
 
+`verify.yml` does the same on GitHub every Wednesday, and by hand (Actions, verify, Run workflow).
+
 To see what is inside an image, such as when a new vulnerability is in the news:
 
 ```
