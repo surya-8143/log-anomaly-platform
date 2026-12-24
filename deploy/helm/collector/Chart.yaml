@@ -1,0 +1,9 @@
+apiVersion: v2
+name: collector
+description: Reads the shop's log lines on each machine and sends them to Redpanda. In a namespace of its own, `collector`, since it may read files of the machine (ADR 0091).
+version: 0.1.0
+dependencies:
+  # `helm dependency build deploy/helm/collector` packs it into charts/.
+  - name: library
+    version: 0.1.0
+    repository: file://../library

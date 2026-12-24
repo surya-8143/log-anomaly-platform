@@ -1,0 +1,18 @@
+# The Collector (ADR 0091). `helm install collector` puts it into a namespace of its own.
+image: otel/opentelemetry-collector-contrib:0.167.0
+port: 13133 # answers while it runs; for Kubernetes only
+files:
+  /etc/otelcol-contrib/config.yaml: files/config.yaml
+env:
+  IN_KUBERNETES: "true"
+  # The services that Compose gives the labels for it. The first * is <pod>_<id>.
+  LOG_FILES: /var/log/pods/shop_*/{shop-orders,shop-payments,shop-storefront}/*.log
+  # On a new machine the shop may write before the Collector is there.
+  START_AT: beginning
+  KAFKA_BROKERS: redpanda.platform.svc.cluster.local:9092
+resources:
+  requests: { cpu: 50m, memory: 96Mi }
+  limits: { memory: 256Mi }
+network:
+  to:
+    platform/redpanda: 9092

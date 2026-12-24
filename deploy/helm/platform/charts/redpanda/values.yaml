@@ -9,7 +9,8 @@ args:
   # `external` is for `kubectl port-forward`, on the machine that runs it, and for rpk in the
   # pod, which may not call its own Service: rpk -X brokers=127.0.0.1:19092 topic list
   - --kafka-addr=internal://0.0.0.0:9092,external://0.0.0.0:19092
-  - --advertise-kafka-addr=internal://redpanda:9092,external://127.0.0.1:19092
+  # The whole name: the Collector calls from another namespace.
+  - --advertise-kafka-addr=internal://redpanda.platform.svc.cluster.local:9092,external://127.0.0.1:19092
   - --rpc-addr=127.0.0.1:33145 # for other nodes, of which there are none
   - --advertise-rpc-addr=127.0.0.1:33145
 port: 9092
@@ -33,4 +34,4 @@ resources:
 volume: { path: /var/lib/redpanda/data, size: 6Gi }
 scratch: [/etc/redpanda] # where it writes its settings
 network:
-  from: [log-ingestor, detector, correlator, platform-api]
+  from: [log-ingestor, detector, correlator, platform-api, collector/collector]

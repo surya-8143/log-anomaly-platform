@@ -1,0 +1,166 @@
+# OpenTelemetry Collector (ADR 0024): reads the shop's log lines from the files that Docker or
+# Kubernetes keeps, turns each into an OpenTelemetry log record and sends them to Redpanda's
+# logs.raw topic. Without settings it reads Docker's; those for Kubernetes are in
+# deploy/helm/collector (ADR 0091).
+#
+# Docker writes each container's output to /var/lib/docker/containers/<id>/<id>-json.log,
+# one JSON object per line: {"log": "<the line>", "stream": "stdout", "time": "...",
+# "attrs": {...}}. "attrs" holds the Compose labels that the shop's services ask Docker to
+# add (`logging` in docker-compose.yml); no other container has them.
+#
+# Kubernetes writes it to /var/log/pods/<namespace>_<pod>_<id>/<container>/<restarts>.log, one
+# text line per line: "<time> stdout F <the line>". Who wrote it is in the path.
+
+extensions:
+  # Where each file was read up to, so a restart neither sends lines again nor skips any;
+  # also the exporter's queue, so lines waiting for Redpanda survive a restart.
+  file_storage:
+    directory: /var/lib/otelcol/file_storage # a Docker volume
+    create_directory: true
+  # GET :13133/ answers 200 while the Collector runs (for Kubernetes' probes in Phase 10;
+  # the image has no shell, so Compose cannot run a check inside it).
+  health_check:
+    endpoint: 0.0.0.0:13133
+
+receivers:
+  file_log:
+    include: ["${env:LOG_FILES:-/var/lib/docker/containers/*/*-json.log}"]
+    include_file_path: true
+    # Where to begin with the files that are there at the first start: at their end, unless
+    # told otherwise. Files that appear later are read from their beginning, and after a
+    # restart file_storage says where to go on.
+    start_at: ${env:START_AT:-end}
+    storage: file_storage
+    # When the queue below is full, or memory is short: stop reading and try again, for as
+    # long as it takes. The lines are safe in their files. Without this they are dropped.
+    retry_on_failure:
+      enabled: true
+      max_elapsed_time: 0s
+    operators:
+      # Unwrap the line, in either format: it becomes the body, its time the timestamp, and
+      # the stream the attribute log.iostream (stdout or stderr). In Kubernetes a long line
+      # comes in pieces, which are joined, and the path's parts become resource attributes.
+      - type: container
+        add_metadata_from_filepath: ${env:IN_KUBERNETES:-false}
+      # From Docker, keep the shop's lines only: other projects' containers (another copy of
+      # this stack, such as the end-to-end test's, among them), and this Collector's own
+      # output (which it would otherwise read again in a loop), carry no label of this project.
+      # COMPOSE_PROJECT is its name, from docker-compose.yml; the default keeps a Collector
+      # created before that variable existed working when it restarts.
+      - type: filter
+        expr: 'resource?.["k8s.container.name"] == nil and attributes.attrs?.["com.docker.compose.project"] != "${env:COMPOSE_PROJECT:-log-anomaly-platform}"'
+      # Which service wrote the line, from Docker or the path, so it is known even for a line
+      # that is not JSON (a crash's stack trace). Resource attributes describe the sender.
+      - type: move
+        if: "attributes.attrs != nil"
+        from: attributes.attrs["com.docker.compose.service"]
+        to: resource["service.name"]
+      - type: move
+        if: 'resource?.["k8s.container.name"] != nil'
+        from: resource["k8s.container.name"]
+        to: resource["service.name"]
+      # Nothing else of it: the message key is made from all of the resource, and a new pod
+      # must not change it.
+      - type: retain
+        fields: ['resource["service.name"]']
+      - type: remove
+        if: "attributes.attrs != nil"
+        field: attributes.attrs
+      - type: remove
+        if: "attributes.logtag != nil"
+        field: attributes.logtag
+      - type: remove
+        field: attributes["log.file.name"]
+      - type: remove
+        field: attributes["log.file.path"]
+      # The shop's own JSON (ADR 0014). A line that is not JSON keeps its text as the body.
+      - type: json_parser
+        if: 'body matches "^\\s*\\{"'
+        parse_from: body
+        parse_to: attributes
+        on_error: send_quiet
+      - type: severity_parser # debug, info, warn, error, fatal
+        if: "attributes.level != nil"
+        parse_from: attributes.level
+      - type: time_parser # when the service wrote the line, not when Docker saved it
+        if: "attributes.time != nil"
+        parse_from: attributes.time
+        layout_type: gotime
+        layout: "2006-01-02T15:04:05.999999999Z07:00"
+        on_error: send_quiet
+      - type: trace_parser
+        trace_id:
+          parse_from: attributes.trace_id
+        span_id:
+          parse_from: attributes.span_id
+      # The fixed text becomes the body; the values stay attributes (status_code, ...).
+      - type: move
+        if: "attributes.msg != nil"
+        from: attributes.msg
+        to: body
+      - type: regex_replace # a line that is not JSON still ends with its newline
+        field: body
+        regex: "\\s+$"
+        replace_with: ""
+      # Now in the record's own fields: drop the copies.
+      - type: remove
+        if: "attributes.level != nil"
+        field: attributes.level
+      - type: remove
+        if: "attributes.time != nil"
+        field: attributes.time
+      - type: remove
+        if: "attributes.service != nil"
+        field: attributes.service
+      - type: remove
+        if: "attributes.trace_id != nil"
+        field: attributes.trace_id
+      - type: remove
+        if: "attributes.span_id != nil"
+        field: attributes.span_id
+
+processors:
+  # Refuse new lines rather than be killed for using too much memory. The reader waits
+  # (retry_on_failure above).
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 200 # the container has 256 MB
+    spike_limit_mib: 50
+
+exporters:
+  kafka:
+    brokers: ["${env:KAFKA_BROKERS:-redpanda:9092}"]
+    logs:
+      topic: logs.raw
+      # OpenTelemetry's JSON: readable in Redpanda Console and in Python without extra
+      # packages. One message holds a batch of one service's records.
+      encoding: otlp_json
+    # The message key comes from the resource (service.name): one service's lines go to
+    # one partition and stay in order.
+    partition_logs_by_resource_attributes: true
+    producer:
+      compression: zstd
+    # Redpanda may be away for long. The default gives up on a batch after 5 minutes.
+    retry_on_failure:
+      max_elapsed_time: 0s
+    sending_queue:
+      storage: file_storage
+      # One sender: with several, two batches of one service could arrive swapped.
+      num_consumers: 1
+      batch:
+        flush_timeout: 1s # a line waits at most this long for others to share its message
+        sizer: items
+        min_size: 100
+        # Redpanda takes messages up to 1 MB. 500 records with stack traces stay below.
+        max_size: 500
+
+service:
+  extensions: [file_storage, health_check]
+  pipelines:
+    logs:
+      receivers: [file_log]
+      processors: [memory_limiter]
+      exporters: [kafka]
+  telemetry:
+    logs:
+      encoding: json

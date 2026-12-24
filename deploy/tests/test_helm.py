@@ -20,7 +20,8 @@ HELM = ROOT / "deploy/helm"
 COMPOSE: dict[str, dict[str, Any]] = yaml.safe_load(
     (ROOT / "docker-compose.yml").read_text(encoding="utf-8")
 )["services"]
-UMBRELLAS = ["platform", "shop"]  # each installed under its own name, in a namespace of that name
+UMBRELLAS = ["platform", "shop"]
+RELEASES = ["collector", *UMBRELLAS]  # each installed under its own name, in a namespace of it
 SERVICES = {
     path.name: umbrella
     for umbrella in UMBRELLAS
@@ -37,6 +38,8 @@ MIGRATIONS = {  # Compose has a container for each
 ONLY_METRICS = {"correlator", "detector", "log-ingestor"}  # they answer nothing else
 SETUPS = {"redpanda": "redpanda-init"}  # and for what runs once a service answers
 OURS = {name for name in SERVICES if COMPOSE[name]["image"].startswith("log-anomaly-platform/")}
+ALONE = {*ONLY_METRICS, "shop-traffic"}  # two at once would do the work twice
+CALLED_BY_NOBODY = {"shop-traffic"}
 # Compose publishes another port of these on the laptop, or none.
 INSIDE = {"mlflow-db": 5432, "orders-db": 5432, "redpanda": 9092}
 POSTGRES = sorted(name for name in SERVICES if COMPOSE[name]["image"].startswith("postgres:"))
@@ -45,8 +48,8 @@ FETCHED = {"detector"}
 # Without these a service starts, and does without what they are for.
 OPTIONAL = {"API_ADMIN_PASSWORD", "DISCORD_WEBHOOK_URL", "FAULT_TOKEN"}
 
-# Named in a NetworkPolicy, and without a chart until 10.4 and the second part of 10.3.
-PLANNED = {"platform/chaos-controller", "shop/shop-traffic"}
+# Named in a NetworkPolicy, and without a chart until 10.4.
+PLANNED = {"platform/chaos-controller"}
 
 
 def helm(*args: str) -> subprocess.CompletedProcess[str]:
@@ -62,15 +65,16 @@ def charts(tmp_path_factory: pytest.TempPathFactory) -> Path:
     """A copy, with the library packed as it is now: one packed earlier may be older."""
     copy = tmp_path_factory.mktemp("charts") / "helm"
     shutil.copytree(HELM, copy, ignore=shutil.ignore_patterns("*.tgz"))
-    for umbrella in UMBRELLAS:
-        done = helm("dependency", "build", str(copy / umbrella))
+    for release in RELEASES:
+        done = helm("dependency", "build", str(copy / release))
         assert done.returncode == 0, done.stderr
     return copy
 
 
 def render(charts: Path, umbrella: str, *values: str) -> list[dict[str, Any]]:
     """With values-local.yaml, for its images, and the other files named."""
-    files = [str(charts / umbrella / f"values-{name}.yaml") for name in ("local", *values)]
+    names = [*(["local"] if umbrella in UMBRELLAS else []), *values]
+    files = [str(charts / umbrella / f"values-{name}.yaml") for name in names]
     done = helm(
         "template", umbrella, str(charts / umbrella), "--namespace", umbrella,
         *(word for file in files for word in ("--values", file)),
@@ -81,7 +85,7 @@ def render(charts: Path, umbrella: str, *values: str) -> list[dict[str, Any]]:
 
 @pytest.fixture(scope="session")
 def rendered(charts: Path) -> dict[str, list[dict[str, Any]]]:
-    return {umbrella: render(charts, umbrella) for umbrella in UMBRELLAS}
+    return {release: render(charts, release) for release in RELEASES}
 
 
 @pytest.fixture(scope="session")
@@ -131,7 +135,8 @@ def key(variable: str, umbrella: str) -> str:
 
 def as_in_compose(service: dict[str, Any], umbrella: str) -> dict[str, str]:
     """Compose's settings with its defaults. What has no default there is a secret here, and so
-    is a password; one inside an address is written as Kubernetes would."""
+    is a password; one inside an address is written as Kubernetes would. The shoppers' own
+    defaults are in their program (loadtest/src/settings.ts)."""
 
     def filled(found: re.Match[str]) -> str:
         return f"$({found[1]})" if found[1].endswith("PASSWORD") else found[2]
@@ -142,7 +147,11 @@ def as_in_compose(service: dict[str, Any], umbrella: str) -> dict[str, str]:
             return key(whole[1], umbrella)
         return re.sub(r"\$\{(\w+):-([^}]*)\}", filled, value)
 
-    return {name: one(name, value) for name, value in service.get("environment", {}).items()}
+    return {
+        name: one(name, value)
+        for name, value in service.get("environment", {}).items()
+        if value != f"${{{name}:-}}" or not name.startswith("TRAFFIC_")
+    }
 
 
 # ---------------------------------------------------------------- the same as in Compose
@@ -194,8 +203,16 @@ def test_a_service_runs_as_in_compose(name: str, made: Callable[..., Any]) -> No
     compose = COMPOSE[name]
     assert container["image"] == compose["image"]
     same_settings(container, compose, SERVICES[name])
-    assert container.get("args", []) == compose.get("command", [])
+    # Redpanda tells its whole name to those who call it, for the one from another namespace.
+    whole = f".{SERVICES[name]}.svc.cluster.local"
+    assert [one.replace(whole, "") for one in container.get("args", [])] == compose.get(
+        "command", []
+    )
     same_memory(container, compose)
+    if name in CALLED_BY_NOBODY:
+        assert "ports" not in container
+        assert "ports" not in compose
+        return
     port = INSIDE.get(name) or int(compose["ports"][0].rsplit(":", 1)[1])
     first, *more = container["ports"]
     assert first == {"name": "main", "containerPort": port}
@@ -248,9 +265,26 @@ def test_the_files_are_those_that_compose_mounts(
             if one["name"] == "files"
         }
 
-    assert seen(made("Workload", name)["template"]["spec"]) == files(COMPOSE[name])
+    mounted = files(COMPOSE[name])
+    if name == "shop-traffic":  # Compose mounts the whole folder, with the load tests' scripts
+        mounted = imported(mounted, "/scripts/src/traffic.ts")
+    assert seen(made("Workload", name)["template"]["spec"]) == mounted
     if name in SETUPS:
         assert seen(setups[name]) == files(COMPOSE[SETUPS[name]]) != {}
+
+
+def imported(scripts: dict[str, str], first: str) -> dict[str, str]:
+    """A script and those that it needs, and that those need."""
+    found: dict[str, str] = {}
+    left = [first]
+    while left:
+        path = left.pop()
+        found[path] = scripts[path]
+        folder = path.rsplit("/", 1)[0]
+        for name in re.findall(r'from "\./([\w.-]+)"', scripts[path]):
+            if f"{folder}/{name}" not in found:
+                left.append(f"{folder}/{name}")
+    return found
 
 
 def test_what_runs_once_a_service_answers_is_as_in_compose(setups: dict[str, Any]) -> None:
@@ -315,18 +349,36 @@ def test_a_database_that_is_down_takes_no_service_away(name: str, made: Callable
         for kind, probe in container.items()
         if kind.endswith("Probe")
     }
-    live: Any = "/metrics" if name in ONLY_METRICS else "/healthz"
+    if name in CALLED_BY_NOBODY:
+        assert asked == {}
+        assert "healthcheck" not in COMPOSE[name]
+        return
+    ready: Any = "/metrics" if name in ONLY_METRICS else "/healthz"
     started = "/readyz" if name in {"platform-api", "shop-orders"} else None
     if name not in OURS:  # what Compose asks
         how, *command = COMPOSE[name]["healthcheck"]["test"]
-        live = command if how == "CMD" else ["/bin/sh", "-c", *command]
+        ready = command if how == "CMD" else ["/bin/sh", "-c", *command]
     elif name == "mlflow":
-        live = "/health"
-    expected = {"startup": started or live, "readiness": live, "liveness": live}
+        ready = "/health"
+    live = "/metrics" if "logging" in COMPOSE[name] else ready
+    expected = {"startup": started or ready, "readiness": ready, "liveness": live}
     if "volumeClaimTemplates" in workload:
         # A database that is slow would only get slower by starting again.
         del expected["liveness"]
     assert asked == expected
+
+
+@pytest.mark.parametrize("name", [name for name in SERVICES if "logging" in COMPOSE[name]])
+def test_the_shop_is_asked_as_often_as_in_compose(name: str, made: Callable[..., Any]) -> None:
+    """Each answer of /healthz is a line, and how many of them come in a minute is one of the
+    numbers that the detector's models look at (ADR 0091)."""
+    (container,) = made("Workload", name)["template"]["spec"]["containers"]
+    every = [
+        probe["periodSeconds"]
+        for kind in ("readinessProbe", "livenessProbe")
+        if (probe := container[kind])["httpGet"]["path"] != "/metrics"  # which is not logged
+    ]
+    assert [f"{seconds}s" for seconds in every] == [COMPOSE[name]["healthcheck"]["interval"]]
 
 
 @pytest.mark.parametrize("name", SERVICES)
@@ -454,12 +506,13 @@ def test_postgres_keeps_its_files_on_the_disk(name: str, made: Callable[..., Any
     assert settings(container)["PGDATA"] == f"{disk}/pgdata"
 
 
-@pytest.mark.parametrize("umbrella", UMBRELLAS)
+@pytest.mark.parametrize("umbrella", RELEASES)
 def test_a_secret_is_named_and_never_made(
     umbrella: str, rendered: dict[str, list[dict[str, Any]]]
 ) -> None:
     assert {one["kind"] for one in rendered[umbrella]} <= {
         "ConfigMap",
+        "DaemonSet",
         "Deployment",
         "HorizontalPodAutoscaler",
         "Job",
@@ -470,14 +523,14 @@ def test_a_secret_is_named_and_never_made(
     }
 
 
-@pytest.mark.parametrize("umbrella", UMBRELLAS)
+@pytest.mark.parametrize("umbrella", RELEASES)
 def test_everything_is_in_one_namespace(
     umbrella: str, rendered: dict[str, list[dict[str, Any]]]
 ) -> None:
     assert {one["metadata"]["namespace"] for one in rendered[umbrella]} == {umbrella}
 
 
-@pytest.mark.parametrize("name", SERVICES)
+@pytest.mark.parametrize("name", sorted(set(SERVICES) - CALLED_BY_NOBODY))
 def test_a_service_finds_its_own_pods(name: str, made: Callable[..., Any]) -> None:
     deployment = made("Workload", name)
     own = {"app.kubernetes.io/name": name, "app.kubernetes.io/instance": SERVICES[name]}
@@ -488,6 +541,18 @@ def test_a_service_finds_its_own_pods(name: str, made: Callable[..., Any]) -> No
 
 
 # ---------------------------------------------------------------- how many copies
+def test_who_is_called_by_nobody_has_no_address(
+    rendered: dict[str, list[dict[str, Any]]],
+) -> None:
+    addresses = {
+        one["metadata"]["name"]
+        for everything in rendered.values()
+        for one in everything
+        if one["kind"] == "Service"
+    }
+    assert addresses == set(SERVICES) - CALLED_BY_NOBODY
+
+
 def test_only_the_api_has_more_than_one_copy(
     made: Callable[..., Any], rendered: dict[str, list[dict[str, Any]]]
 ) -> None:
@@ -540,13 +605,14 @@ def test_an_update_leaves_no_gap_or_never_runs_two(name: str, made: Callable[...
     deployment = made("Workload", name)
     if "volumeClaimTemplates" in deployment:  # a StatefulSet never runs two
         assert "strategy" not in deployment
-    elif name in ONLY_METRICS:
+    elif name in ALONE:
         assert deployment["strategy"] == {"type": "Recreate"}
     else:
         rolling = {"maxSurge": 1, "maxUnavailable": 0}
         assert deployment["strategy"] == {"type": "RollingUpdate", "rollingUpdate": rolling}
     (container,) = deployment["template"]["spec"]["containers"]
-    assert container["lifecycle"] == {"preStop": {"sleep": {"seconds": 5}}}
+    if name not in CALLED_BY_NOBODY:
+        assert container["lifecycle"] == {"preStop": {"sleep": {"seconds": 5}}}
 
 
 # ---------------------------------------------------------------- who may call whom
@@ -578,7 +644,7 @@ DNS = {("kube-system/kube-dns", 53)}
 INTERNET = {("internet", 443)}
 
 
-@pytest.mark.parametrize("umbrella", UMBRELLAS)
+@pytest.mark.parametrize("umbrella", RELEASES)
 def test_nobody_may_call_anybody_unless_a_chart_says_so(
     umbrella: str, rendered: dict[str, list[dict[str, Any]]]
 ) -> None:
@@ -589,7 +655,7 @@ def test_nobody_may_call_anybody_unless_a_chart_says_so(
     }
     everything = {"podSelector": {}, "policyTypes": ["Ingress", "Egress"]}
     assert policies.pop("default-deny") == everything
-    here = {name for name, where in SERVICES.items() if where == umbrella}
+    here = {name for name, where in SERVICES.items() if where == umbrella} or {umbrella}
     assert set(policies) == here | {f"{name}-setup" for name in here & set(SETUPS)}
     assert all(one["policyTypes"] == ["Ingress", "Egress"] for one in policies.values())
 
@@ -651,6 +717,8 @@ def test_whoever_calls_a_service_is_let_in_by_it(
         ("platform/platform-api", "platform/mlflow", 5000),
         ("platform/mlflow", "platform/mlflow-db", 5432),
         ("platform/dashboard", "platform/platform-api", 8150),
+        ("collector/collector", "platform/redpanda", 9092),
+        ("shop/shop-traffic", "shop/shop-storefront", 8100),
         ("shop/shop-storefront", "shop/shop-orders", 8101),
         ("shop/shop-orders", "shop/shop-payments", 8102),
         ("shop/shop-orders", "shop/toxiproxy", 5433),
@@ -678,6 +746,82 @@ def test_the_internet_is_not_the_cluster_nor_the_network_around_it(
     for near in ("10.42.0.7", "10.43.0.1", "172.18.0.2", "192.168.1.1", "169.254.169.254"):
         assert any(ipaddress.ip_address(near) in network for network in but), near
     assert not any(ipaddress.ip_address("162.159.135.232") in network for network in but)
+
+
+# ---------------------------------------------------------------- the Collector (ADR 0091)
+@pytest.fixture(scope="session")
+def collector(rendered: dict[str, list[dict[str, Any]]]) -> dict[str, Any]:
+    (one,) = [one for one in rendered["collector"] if one["kind"] == "DaemonSet"]
+    spec: dict[str, Any] = one["spec"]
+    return spec
+
+
+def test_the_collector_is_that_of_compose_with_settings_for_kubernetes(
+    collector: dict[str, Any], rendered: dict[str, list[dict[str, Any]]]
+) -> None:
+    (container,) = collector["template"]["spec"]["containers"]
+    compose = COMPOSE["otel-collector"]
+    assert container["image"] == compose["image"]
+    same_memory(container, compose)
+    (config,) = [one["data"] for one in rendered["collector"] if one["kind"] == "ConfigMap"]
+    ((path, text),) = files(compose).items()
+    assert config == {"config.yaml": text}
+    (mount,) = [one for one in container["volumeMounts"] if one["name"] == "files"]
+    assert (mount["mountPath"], mount["subPath"]) == (path, "config.yaml")
+    # Each of its settings is used, since a wrong name would change nothing and say nothing.
+    assert set(settings(container)) <= set(re.findall(r"\$\{env:(\w+)", text))
+    assert hosts(container, "platform") == {("platform/redpanda", 9092)}
+    # On a new machine the shop may write before the Collector is there.
+    assert settings(container)["START_AT"] == "beginning"
+    assert settings(container)["IN_KUBERNETES"] == "true"
+
+
+def test_the_collector_reads_whom_it_reads_in_compose(collector: dict[str, Any]) -> None:
+    (container,) = collector["template"]["spec"]["containers"]
+    found = re.fullmatch(
+        r"/var/log/pods/shop_\*/\{([\w,-]+)\}/\*\.log", settings(container)["LOG_FILES"]
+    )
+    assert found
+    labelled = {name for name, one in COMPOSE.items() if "logging" in one}
+    assert set(found[1].split(",")) == labelled
+    assert labelled <= {name for name, umbrella in SERVICES.items() if umbrella == "shop"}
+
+
+def test_the_collector_may_read_the_log_files_and_little_else(collector: dict[str, Any]) -> None:
+    """Its namespace allows everything, so nothing but this test holds it."""
+    pod = collector["template"]["spec"]
+    assert set(pod) == {
+        "automountServiceAccountToken",
+        "containers",
+        "enableServiceLinks",
+        "securityContext",
+        "volumes",
+    }  # nothing of the machine's network or processes
+    assert pod["automountServiceAccountToken"] is False
+    assert pod["securityContext"] == {
+        "runAsUser": 0,
+        "seccompProfile": {"type": "RuntimeDefault"},
+    }
+    (container,) = pod["containers"]
+    assert container["securityContext"] == {
+        "readOnlyRootFilesystem": True,
+        "allowPrivilegeEscalation": False,
+        "capabilities": {"drop": ["ALL"]},
+    }
+    machine = {one["name"]: one["hostPath"]["path"] for one in pod["volumes"] if "hostPath" in one}
+    assert machine == {"logs": "/var/log/pods", "state": "/var/lib/log-anomaly-collector"}
+    where = {one["name"]: one["mountPath"] for one in container["volumeMounts"]}
+    assert where["logs"] == machine["logs"]
+    config = yaml.safe_load(files(COMPOSE["otel-collector"])["/etc/otelcol-contrib/config.yaml"])
+    assert where["state"] == config["extensions"]["file_storage"]["directory"]
+    assert set(writable(container).values()) == {"tmp", "state"}
+
+
+def test_two_collectors_never_share_a_machine(collector: dict[str, Any]) -> None:
+    assert collector["updateStrategy"] == {
+        "type": "RollingUpdate",
+        "rollingUpdate": {"maxSurge": 0, "maxUnavailable": 1},
+    }
 
 
 # ---------------------------------------------------------------- what Helm refuses

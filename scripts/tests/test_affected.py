@@ -95,6 +95,7 @@ def test_what_it_cannot_place_affects_everything(path: str) -> None:
         ("services/shop-orders/src/shop_orders/app.py", "libs/py-common", "services/detector"),
         ("deploy/redpanda/create-topics.sh", "libs/py-common", "services/detector"),
         ("deploy/mlflow/Dockerfile", "services/detector", "ml"),
+        ("loadtest/src/choices.ts", "deploy", "dashboard"),
     ],
 )
 def test_who_is_affected(path: str, affected: str, spared: str) -> None:

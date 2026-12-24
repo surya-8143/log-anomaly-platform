@@ -4,7 +4,10 @@ env:
 secrets:
   FAULT_TOKEN: { key: fault-token, optional: true } # without it, the fault hooks are off (ADR 0018)
 probes:
-  live: /healthz
+  # Asked as often as in Compose, since each answer is a line in the log and the detector
+  # knows how many there are a minute. Those of /metrics are not logged.
+  ready: /healthz
+  live: /metrics
 resources:
   requests: { cpu: 10m, memory: 32Mi }
   limits: { memory: 64Mi }

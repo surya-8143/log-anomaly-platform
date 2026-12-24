@@ -55,6 +55,7 @@ READS: dict[str, tuple[str, ...]] = {
     "services/detector/tests/conftest.py": ("deploy/mlflow/",),  # it starts MLflow's image
     "dashboard": ("contracts/",),  # the types made from the schemas, and the examples
     "loadtest": ("services/detector/tests/fixtures/",),  # a recorded minute
+    "deploy/tests/test_helm.py": ("loadtest/src/",),  # the shoppers' chart has copies of them
     "ml": ("services/detector/tests/fixtures/",),  # `logad record-behaviour` writes them
 }
 
