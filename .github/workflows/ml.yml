@@ -38,12 +38,17 @@ jobs:
       - name: Install Python dependencies (exactly as locked)
         run: uv sync --all-packages --all-extras --locked
 
+      - name: TRIAL, reverted next, a recorded result that no model reaches
+        run: |
+          sed -i 's/"f1": 0.9841/"f1": 1.0841/' ml/reports/quality/metrics.json
+          git diff --stat
+
       - name: Train on the sample, and compare
         run: task ml:gate -- --summary "$GITHUB_STEP_SUMMARY"
 
   benchmark:
     name: benchmark
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    if: always() # TRIAL, reverted next: the benchmark on this pull request
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
