@@ -15,6 +15,7 @@
 *.pdf binary
 *.zip binary
 *.gz binary
+*.xz binary
 *.parquet binary
 *.onnx binary
 *.pt binary

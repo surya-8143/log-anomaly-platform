@@ -13,6 +13,7 @@ task ml:download     # fetch and verify Loghub HDFS_v1 into ml/data/raw/
 task ml:export-shop  # the shop's own logs from platform-db (traces, windows, fault labels)
 task ml:train-shop   # the shop's live models: windows (PCA per service, ONNX) and traces (known patterns)
 task chaos:eval      # how well a chaos campaign's faults became incidents (docs/results/chaos-eval.md)
+task ml:gate         # train on a small real sample; fails if a model got worse (ADR 0083)
 task ml:test         # run the logad tests
 ```
 

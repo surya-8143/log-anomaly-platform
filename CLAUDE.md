@@ -154,6 +154,8 @@ ML (`logad`, run from the repo root). `task ml:repro` runs the whole pipeline (`
 | `task ml:register-shop`    | Register both in MLflow: `shop_windows`, `shop_traces` (`champion`)                             |
 | `task ml:eda`              | Re-run the EDA notebook (`ml/notebooks/`) and save its outputs                                  |
 | `task ml:record-behaviour` | A campaign's real minutes with the live detector's verdicts, for the behaviour tests (ADR 0044) |
+| `task ml:gate`             | Quality gate (ADR 0083): train on the small sample; fails if a model got worse (`-- --record`)  |
+| `task ml:benchmark`        | The full HDFS_v1 against the published results (CI: weekly, `ml.yml`)                           |
 | `task ml:test`             | Run the `logad` tests                                                                           |
 
 ## Repo layout
