@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.2.0](https://github.com/surya-8143/log-anomaly-platform/compare/v0.1.0...v0.2.0) (2026-12-24)
+
+
+### Features
+
+* collect the logs on Kubernetes, and never give up on a line ([#123](https://github.com/surya-8143/log-anomaly-platform/issues/123)) ([80c86ae](https://github.com/surya-8143/log-anomaly-platform/commit/80c86ae81e8b900eef3379dae40982c9e0e15c13))
+* Prometheus and Grafana, which watch the platform itself ([#125](https://github.com/surya-8143/log-anomaly-platform/issues/125)) ([3a06cca](https://github.com/surya-8143/log-anomaly-platform/commit/3a06cca92c5be43a3f294b121ffbb52566b57829))
+* run the databases, Redpanda and MLflow on Kubernetes ([#121](https://github.com/surya-8143/log-anomaly-platform/issues/121)) ([f0a8dae](https://github.com/surya-8143/log-anomaly-platform/commit/f0a8dae97a592f507e4a89f8553f6eb043b1dfb9))
+* the chaos controller on Kubernetes, where a crash is a deleted pod ([#124](https://github.com/surya-8143/log-anomaly-platform/issues/124)) ([848c7aa](https://github.com/surya-8143/log-anomaly-platform/commit/848c7aa656aa8d0440cfab319b2de3b0953e6dfc))
+
 ## 0.1.0 (2026-12-24)
 
 
