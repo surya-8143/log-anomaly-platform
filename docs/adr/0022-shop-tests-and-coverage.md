@@ -1,6 +1,6 @@
 # 22. How the shop is tested: real HTTP and a real database, coverage as a map
 
-- **Status:** Accepted
+- **Status:** Accepted. [ADR 0080](0080-coverage-floors.md) added a floor in CI for each service; the map is still read.
 - **Date:** 2026-12-16
 
 ## Context

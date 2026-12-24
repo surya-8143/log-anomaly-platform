@@ -274,3 +274,30 @@ def test_the_command_compares_with_the_base_and_its_accepted_lines(
     with (tmp_path / ACCEPTED).open("a", encoding="utf-8") as accepted:
         accepted.write(new)
     assert breaking.main(["--base", "main"]) == 0
+
+
+# ---------------------------------------------------------------- when it cannot compare
+def test_a_document_oasdiff_cannot_read_stops_the_check() -> None:
+    """Never a pass: a check that could not look must not say that nothing broke."""
+    with pytest.raises(SystemExit, match="oasdiff did not run"):
+        check(BASE, "openapi: [this is not a document")
+
+
+def test_a_base_without_the_document_has_nothing_to_compare(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (tmp_path / "README.md").write_text("before the API", encoding="utf-8")
+    git(tmp_path, "init", "-q", "-b", "main")
+    git(tmp_path, "add", ".")
+    git(tmp_path, "commit", "-q", "-m", "base")
+    monkeypatch.setattr(breaking, "ROOT", tmp_path)
+    assert breaking.main(["--base", "main"]) == 0
+    assert "nothing to compare with" in capsys.readouterr().out
+    # A base git does not have is a mistake, not a base without the document.
+    with pytest.raises(SystemExit, match="git cannot read"):
+        breaking.main(["--base", "no-such-branch"])
+
+
+def test_a_program_that_is_missing_is_named() -> None:
+    with pytest.raises(SystemExit, match="this check needs no-such-program"):
+        breaking.program("no-such-program")

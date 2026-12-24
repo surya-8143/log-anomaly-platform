@@ -49,6 +49,7 @@ def collector(
     read from the beginning."""
     ok(redpanda, CREATE_TOPICS)
     logs = tmp_path_factory.mktemp("docker-containers")
+    write_probe(logs, 0)  # there at the Collector's first look, every time: see below
     container = (
         DockerContainer(compose_image("otel-collector"))
         .with_network(network)
@@ -70,12 +71,22 @@ def wait_until_reading(logs: Path, redpanda: DockerContainer) -> None:
     file already there at that look is read from its end (start_at: end), so its lines
     are skipped. Write a new probe file each second until a probe line reaches logs.raw."""
     deadline = time.monotonic() + 30
+    number = 0
     while time.monotonic() < deadline:
-        write_docker_log(logs, shop(PROBE), [line(level="info", msg="collector is reading")])
+        number += 1
+        write_probe(logs, number)
         time.sleep(1)
         if any(record.service == PROBE for record in records(redpanda)):
             return
     pytest.fail("the Collector read no new file in 30 s")
+
+
+def write_probe(logs: Path, number: int) -> None:
+    """Numbered, so no two are alike: the Collector knows a file by its first bytes, and
+    takes one that begins like a file it skipped for that file, and skips it too."""
+    write_docker_log(
+        logs, shop(PROBE), [line(level="info", msg="collector is reading", probe=number)]
+    )
 
 
 def write_docker_log(

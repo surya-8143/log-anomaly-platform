@@ -1,0 +1,117 @@
+# Testing
+
+How this repository is tested, for someone about to change it: what to run, where a new test belongs, and what CI will ask of it.
+
+**In short:** run the tests of the component you are changing while you work, `task test:cover -- <component>` before you push, and leave the rest to CI. Database and Kafka tests need Docker running; nothing needs an account, a key or a `.env` file.
+
+## What to run
+
+| When                                                   | Command                                     | Time (laptop)   |
+| ------------------------------------------------------ | ------------------------------------------- | --------------- |
+| While you work on one Python component                 | `uv run pytest services/correlator -m unit` | 15 s            |
+| While you work on the dashboard or the storefront      | `npm test -w dashboard`                     | about a minute  |
+| Before you push: one component, and what it leaves out | `task test:cover -- correlator`             | a minute or two |
+| After changing a message's schema or the API           | `task test:contract`                        | about a minute  |
+| Every unit test, in all three languages                | `task test:unit`                            | 7 min           |
+| What CI's `test` job runs                              | `task test:cover`                           | 20 min          |
+| Everything, end-to-end tests included                  | `task test:all`                             | 40 min          |
+
+A component's name is its folder's: `detector`, `ml`, `dashboard`, `shop-payments`. The times are from a 12-thread laptop with 16 GB of RAM (2026-12-24).
+
+## The layers
+
+There are many quick tests, and only a few that start the whole platform. `task test:all` runs the layers from the quickest to the slowest and stops at the first that fails, so a broken function is reported before any container starts.
+
+| Layer           | What it proves                                                                               | What it needs                                                          | Tests | Time    |
+| --------------- | -------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- | ----: | ------- |
+| **Unit**        | One component's rules: a parser, a verdict, a page as the user sees it                       | Nothing outside its process                                            | 1,631 | 7 min   |
+| **Integration** | The component works with the real thing: its SQL in Postgres, its offsets in Redpanda        | Docker; Testcontainers starts Postgres, Redpanda, Toxiproxy and MLflow |   618 | 11 min  |
+| **Contract**    | Every writer and reader of a message agrees with its schema; the API breaks no client        | Mostly nothing; Docker for oasdiff                                     |   235 | 1.5 min |
+| **End to end**  | A database outage in the running platform becomes an incident, in the database and on screen | Docker, about 1.5 GB more memory, Chrome or Edge                       |     2 | 20 min  |
+
+Postgres and Redpanda are never faked in a Python test that is about using them: a fake would agree with our own mistakes about SQL or offsets.
+
+### Which layer a test is in
+
+You don't choose it. pytest works it out ([conftest.py](../conftest.py)):
+
+1. The test is marked `contract`, `e2e` or `perf`: that is its layer.
+2. It uses the `docker` fixture, directly or through another fixture such as `database` or `kafka`: **integration**.
+3. Anything else: **unit**.
+
+So a unit test that starts needing a database becomes an integration test by itself. `pytest -m integration` picks a layer; plain `pytest` runs all but `e2e` and `perf`.
+
+Vitest's and Go's tests need no Docker, and all run in the unit layer.
+
+### What each component has
+
+| Component          | Language   | Unit | Integration | Contract | What to know                                                                      |
+| ------------------ | ---------- | ---: | ----------: | -------: | --------------------------------------------------------------------------------- |
+| `platform-api`     | Python     |  141 |         382 |       60 | Mostly integration: what a route returns is what its SQL returns                  |
+| `ml`               | Python     |  393 |          14 |        – | Trains tiny models on made-up data; also run on Python 3.13, which Kaggle uses    |
+| `detector`         | Python     |  221 |          29 |       28 | Checked against `ml` and on recorded minutes, see below                           |
+| `correlator`       | Python     |   94 |          30 |       28 | Discord is a local web server in the tests                                        |
+| `log-ingestor`     | Python     |   67 |          46 |        5 | Its test helpers for Postgres and Redpanda are used by other services too         |
+| `chaos-controller` | Python     |   42 |          73 |        – | Injects real faults through a real Toxiproxy                                      |
+| `shop-orders`      | Python     |   53 |          33 |        – |                                                                                   |
+| `py-common`        | Python     |   23 |           – |       97 | Every message schema against its valid and invalid examples                       |
+| `log-templates`    | Python     |   16 |           – |        – |                                                                                   |
+| `deploy`           | Python     |   10 |          11 |        – | The real configuration of Redpanda and the OpenTelemetry Collector; the e2e tests |
+| `contracts`        | Python, TS |   76 |           – |       17 | The OpenAPI breaking-change check; the generated TypeScript types                 |
+| `scripts`          | Python     |   27 |           – |        – | The coverage gates and the layers themselves                                      |
+| `dashboard`        | TypeScript |  292 |           – |        – | `*.test.ts` in Node, `*.test.tsx` in jsdom with the API faked at the network      |
+| `shop-storefront`  | TypeScript |   89 |           – |        – |                                                                                   |
+| `loadtest`         | TypeScript |   44 |           – |        – | The data and the arithmetic; k6 runs the scripts themselves                       |
+| `shop-payments`    | Go         |   43 |           – |        – | Test functions; many run a table of cases                                         |
+
+### Contract tests
+
+`contracts/` holds a JSON Schema for each Kafka message and for the frames on the dashboard's WebSocket, each with valid and invalid examples. `contracts/parties.json` says who writes and who reads each one. A reader's test must accept every valid example and skip every invalid one through its real Kafka step; a writer's test checks what it really sends. If you add a reader or a writer, a test fails until it is in that file ([ADR 0078](adr/0078-who-writes-and-reads-each-message.md)).
+
+The API's own contract is `contracts/openapi.json`. CI compares it with the pull request's base and fails if a client would break ([ADR 0079](adr/0079-openapi-breaking-change-check.md)).
+
+### End-to-end tests
+
+`task test:e2e` starts the whole stack as a separate Compose project, with its own ports, volumes and secrets, so it can run beside your own stack. One test injects a database outage and waits for the incident in the database. The other does it as a person would: Playwright signs in, starts the outage in the Chaos Lab, and watches it be detected and resolved. Most of the time is spent waiting, because an incident resolves only after three quiet minutes ([ADR 0045](adr/0045-end-to-end-test.md), [ADR 0073](adr/0073-playwright-end-to-end.md)).
+
+## What the layers don't say
+
+These run inside the layers above, except the load tests, and answer questions a pass or fail of one function cannot.
+
+- **Does the detector still judge as it did?** Its _behaviour tests_ replay real minutes recorded in a chaos campaign through a copy of the deployed models, and expect the recorded verdicts. After retraining, run `task detector:copy-models`; a test fails until you do ([ADR 0044](adr/0044-model-behaviour-tests.md)).
+- **Does the detector compute what the models were trained on?** Its _parity tests_ feed the same lines to the detector and to `ml`'s training code, and compare every feature and verdict. The ONNX files are compared with the models they were exported from in the same way.
+- **Does a rule hold for inputs nobody thought of?** _Property tests_ (Hypothesis) state the rule and generate the inputs: masking a log line twice changes nothing, any order of late lines gives the reference detector's verdicts. Locally each run tries new inputs; CI tries more, and the same ones every time.
+- **How much can it take?** `task perf` measures the ingestion rate and the API's p95 latency on this laptop ([results](results/performance.md)). It needs `task down` first and is never run in CI, whose machines vary too much.
+- **Would the tests notice a bug?** For each larger change we plant bugs in the code, one at a time, and see that a test fails for each. This is done by hand; the ADRs give the counts.
+
+## Coverage
+
+Each component must reach its language's floor by **its own** tests ([ADR 0080](adr/0080-coverage-floors.md)):
+
+| Language   | Floor | Counted                              |
+| ---------- | ----: | ------------------------------------ |
+| Python     |  85 % | lines and branches together          |
+| TypeScript |  80 % | lines, statements and branches, each |
+| Go         |  80 % | statements                           |
+
+Every component is well above its floor today. The floor is there to catch a component left without tests, and it is not a goal: don't write a test only to run a line. When `task test:cover -- <component>` lists lines you added, either test them or say in the pull request why not. What is left out on purpose today, with the reasons, is in ADR 0080.
+
+A new Python package, npm workspace or Go module needs a gate too. A test fails until pyproject.toml's `[tool.coverage.run]` lists it, or its Vitest configuration writes the summary the gate reads.
+
+## Writing a test
+
+- **Name it after what must be true,** not after the function: `test_a_line_of_a_judged_trace_is_late_and_does_not_start_a_new_one`.
+- **Put it in the component's `tests/` folder** (`*.test.ts` beside the code in the dashboard, `*_test.go` beside it in Go). Only its own component's coverage counts it.
+- **Use the helpers that exist.** Each service has a module such as `correlator_testing.py`, imported by name; `ingestor_testing.py` has the Postgres and Redpanda containers.
+- **Wait for a condition, never for a time:** `wait_until(lambda: ...)`, or `findByRole` in the dashboard.
+- **Make a rare order of events happen every time.** The OpenTelemetry Collector's tests once failed only on a busy laptop, when the Collector looked at its folder after the first test file was there. Now that file is always there first.
+- **In the dashboard, find elements as a user does,** by role and name, and fake the API at the network with MSW ([ADR 0071](adr/0071-dashboard-component-tests.md)).
+- **See it fail once.** Break the code, watch the test go red, and put the code back. A test that ends before the wrong thing would have happened passes for the wrong reason.
+- **Never use a real secret.** Make one at run time (`secrets.token_urlsafe`). Your `.env` cannot reach a Python test: the root `conftest.py` removes the stack's settings, so no test posts to your Discord channel or logs to your MLflow.
+
+## When a test fails
+
+- **Tests were skipped with "Docker is not running":** start Docker Desktop. In CI the same tests fail instead, so they cannot be forgotten.
+- **It fails only in CI:** try CI's generated inputs with `HYPOTHESIS_PROFILE=ci`, and look for a time zone or a locale the test took from your machine.
+- **An end-to-end test timed out:** its output ends with the state of every container and the last lines of the detector's and the correlator's logs. A failing browser test also leaves Playwright's trace, which CI keeps as an artifact.
+- **The gates say "no report" or "none of its tests ran":** a component's tests did not run, which counts as a failure. Run `task test:cover -- <component>` and read what came before.

@@ -79,7 +79,7 @@ jobs:
   test:
     name: test
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25 # the tests take about 10 (layer by layer, with coverage)
     steps:
       - uses: actions/checkout@v7
 
@@ -114,15 +114,13 @@ jobs:
       - name: Build the MLflow image
         run: docker compose --profile ml build mlflow
 
-      # Uses the committed fixtures only: no dataset download, no network. The same run
-      # measures platform-api's coverage and fails below 85 % (ADR 0061; task api:cover).
-      - name: Test
-        run: task test
+      # Uses the committed fixtures only: no dataset download, no network. Every test but the
+      # end-to-end ones, the quickest layer first (docs/testing.md), then the coverage gates:
+      # each component by its own tests, Python 85 %, TypeScript and Go 80 % (ADR 0080).
+      - name: Test, then the coverage gates
+        run: task test:cover
         env:
           HYPOTHESIS_PROFILE: ci # same generated examples on every run (conftest.py)
-          PYTEST_ADDOPTS: >-
-            --cov=platform_api --cov-branch --cov-fail-under=85
-            --cov-report=term-missing:skip-covered
 
   # The repo runs Python 3.12, but Kaggle's notebooks run 3.13 (seen in task 2.7). The
   # LogBERT notebook runs logad there, so the ml tests run on 3.13 too, before Kaggle does.

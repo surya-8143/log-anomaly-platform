@@ -1,6 +1,6 @@
 # 61. API tests: httpx's AsyncClient where it adds, a permission matrix, requests at once, the live path end to end
 
-- **Status:** Accepted
+- **Status:** Accepted. [ADR 0080](0080-coverage-floors.md) gave every component a coverage floor, and moved this one's into `scripts/cover.py`.
 - **Date:** 2026-12-22
 
 ## Context

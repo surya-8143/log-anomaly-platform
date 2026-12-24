@@ -7,9 +7,16 @@ Hypothesis profiles, for the property tests (ml/, the contract tests):
   same ones every run, so a required check never fails by chance.
 
 No deadline in either: timings on a laptop or a shared CI runner vary too much.
+
+And each test's layer (docs/testing.md, ADR 0080), a marker to choose tests by: the one it
+is marked with (contract, e2e, perf), else integration if it needs Docker, else unit.
+
+And no test sees the settings of the user's own stack (.env): see STACK below.
 """
 
 import os
+import re
+from pathlib import Path
 
 import pytest
 from hypothesis import settings
@@ -23,6 +30,29 @@ settings.load_profile(os.environ.get("HYPOTHESIS_PROFILE", "dev"))
 # The container that removes test containers even when pytest is killed. The version
 # already on the laptop; testcontainers' default (0.8.1) would be another download.
 testcontainers_config.ryuk_image = "testcontainers/ryuk:0.14.0"
+
+# `task` puts .env into the environment, and the services read their settings there: a test
+# that names no webhook would post to the user's Discord channel, one that names no MLflow
+# would log to theirs. So the stack's settings are taken out before any test is loaded:
+# every variable the Compose file reads, and MLflow's address. The tools' own settings
+# (cache folders, telemetry off) stay.
+COMPOSE = Path(__file__).with_name("docker-compose.yml").read_text(encoding="utf-8")
+STACK = {*re.findall(r"\$\{(\w+)", COMPOSE), "MLFLOW_TRACKING_URI"}
+for name in STACK:
+    os.environ.pop(name, None)
+
+
+MARKED = ("contract", "e2e", "perf")
+
+
+@pytest.hookimpl(tryfirst=True)  # before pytest's own, which picks the tests -m asks for
+def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
+    for item in items:
+        if any(item.get_closest_marker(name) for name in MARKED):
+            continue
+        # Every fixture it takes, those its fixtures take too.
+        needs_docker = "docker" in getattr(item, "fixturenames", ())
+        item.add_marker(pytest.mark.integration if needs_docker else pytest.mark.unit)
 
 
 @pytest.fixture(scope="session")

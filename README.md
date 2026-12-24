@@ -2,7 +2,7 @@
 
 > Real-time log anomaly detection with self-trained ML models: a mini "Datadog with ML".
 
-**Status:** 🚧 in development. Phases 0-7 are done: the models, the demo shop, the log pipeline, live detection with chaos evaluation, the platform API and the React dashboard. Next is Phase 8, cross-system testing. Results so far: the [HDFS benchmark](docs/results/hdfs-benchmark.md) and the [chaos evaluation](docs/results/chaos-eval.md) (23 of 24 faults detected, median 35 s). See the [plan](docs/PLAN.md).
+**Status:** 🚧 in development. Phases 0-7 are done: the models, the demo shop, the log pipeline, live detection with chaos evaluation, the platform API and the React dashboard. Phase 8, cross-system testing, is done too: end-to-end tests in a browser, load tests, message and API contracts, and coverage gates. Results so far: the [HDFS benchmark](docs/results/hdfs-benchmark.md), the [chaos evaluation](docs/results/chaos-eval.md) (23 of 24 faults detected, median 35 s) and the [load tests](docs/results/performance.md). Next is Phase 9, CI/CD. See the [plan](docs/PLAN.md).
 
 ## What it does
 
@@ -19,13 +19,14 @@ Requires: [uv](https://docs.astral.sh/uv/), [Task](https://taskfile.dev/), Node 
 ```sh
 task setup   # install dependencies and git hooks
 task lint    # run every linter
-task test    # run the tests
-task test:e2e  # the whole stack end to end, in a browser too (about 20 minutes, Docker)
+task test    # run the tests (Docker for those with a real Postgres or Redpanda)
+task test:all  # every layer in order, the whole stack in a browser last (about 40 minutes)
 ```
 
 ## Docs
 
 - [Implementation plan](docs/PLAN.md)
+- [Testing](docs/testing.md): the layers, what to run, and how to add a test
 - [Architecture decision records](docs/adr/)
 
 ## License
