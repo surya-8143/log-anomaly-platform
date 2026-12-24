@@ -1,0 +1,16 @@
+apiVersion: v2
+name: shop
+description: The demo shop, the system that the platform watches. In a namespace of its own, `shop` (ADR 0088).
+version: 0.1.0
+dependencies:
+  # The only one to fetch: `helm dependency build deploy/helm/shop` packs it into charts/.
+  - name: library
+    version: 0.1.0
+    repository: file://../library
+  # These are in charts/ already.
+  - name: shop-payments
+    version: 0.1.0
+  - name: shop-orders
+    version: 0.1.0
+  - name: shop-storefront
+    version: 0.1.0

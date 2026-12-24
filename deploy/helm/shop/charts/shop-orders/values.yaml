@@ -1,0 +1,28 @@
+port: 8101
+env:
+  # Through Toxiproxy, so that faults can be put between the service and its data (ADR 0015).
+  DATABASE_URL: &database postgresql+psycopg://orders:$(ORDERS_DB_PASSWORD)@toxiproxy:5433/orders
+  PAYMENTS_URL: http://shop-payments:8102
+  LOG_LEVEL: info
+secrets:
+  ORDERS_DB_PASSWORD: orders-db-password
+  FAULT_TOKEN: { key: fault-token, optional: true }
+migrate:
+  command: [shop-orders, migrate]
+  env:
+    DATABASE_URL: *database
+  secrets:
+    ORDERS_DB_PASSWORD: orders-db-password
+probes:
+  live: /healthz
+  # The database answers. Only at the start: a pod that is taken out of service while the
+  # database is down cannot say so, and its error lines are what the detector reads.
+  started: /readyz
+resources:
+  requests: { cpu: 50m, memory: 128Mi }
+  limits: { memory: 256Mi }
+network:
+  from: [shop-storefront, platform/chaos-controller]
+  to:
+    shop-payments: 8102
+    toxiproxy: 5433

@@ -1,0 +1,4 @@
+apiVersion: v2
+name: shop-storefront
+description: The shop's front door, with the products and the carts (Node, ADR 0016).
+version: 0.1.0
