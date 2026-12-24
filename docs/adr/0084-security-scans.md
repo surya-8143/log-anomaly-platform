@@ -65,7 +65,7 @@ All 10 images pass since.
 - **A pull request can fail for something it did not cause:** a fix published that morning. It is then fixed in a pull request of its own, or accepted for a while.
 - **The same commit can give a different image on another day.** Builds were not repeatable before either, as `python:3.12-slim-bookworm` is a tag that moves. What a published image holds will be in its SBOM (task 9.5).
 - **On a laptop, Docker keeps the layer with the updates** until the base image changes. A fresh one needs `docker compose --profile "*" build --pull --no-cache <service>`.
-- **The weekly scan looks at images built that day, not at published ones.** Task 9.5 has to say how those get their updates.
+- **The weekly scan looks at images built that day, not at published ones.** Those are built again every Monday ([ADR 0085](0085-signed-images.md)).
 - **38 vulnerabilities rated high or critical have no fix yet:** 33 in the six images on Debian 12, 16 in MLflow's on Debian 13, 11 of them in both. Moving to Debian 13 is a change of its own.
 - **Packages used only on the laptop** are in no image, so Trivy does not see them. Dependabot's alerts, now on, read the lockfiles instead. They named 6 on the first day, one of them critical: `orjson`, which only DVC uses, on this project's own files. None has a fix yet.
 - **Images made by others are not scanned:** Postgres, Redpanda and its console, Toxiproxy, the OpenTelemetry Collector and k6. We cannot fix them, only take newer versions, which Dependabot proposes. It now does so for every Dockerfile too.

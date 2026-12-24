@@ -4,6 +4,7 @@ here; release.yml verifies the real ones before it lists them."""
 
 from __future__ import annotations
 
+import base64
 import json
 import re
 import subprocess
@@ -40,6 +41,7 @@ class Registry:
             "components": [{"name": "libc6"}],
         }
         self.attested: list[dict[str, Any]] = []
+        self.signed = ""  # what cosign says of a signed list of contents
 
     def output(self, *command: str) -> str:
         line = " ".join(command)
@@ -50,6 +52,8 @@ class Registry:
             folder = next(part for part in command if part.endswith(":/in:ro"))
             told = Path(folder.removesuffix(":/in:ro")) / "contents.json"
             self.attested.append(json.loads(told.read_text(encoding="utf-8")))
+        if " verify-attestation " in line:
+            return self.signed
         if command[:2] == ("docker", "version"):
             return f"{self.processor}\n"
         if command[:2] == ("docker", "push"):
@@ -293,6 +297,31 @@ def test_anyone_can_verify_what_is_listed(
     asked = " ".join(registry.said(" verify"))
     assert "/login" not in asked
     assert "ACTIONS_ID_TOKEN" not in asked
+
+
+def test_the_contents_are_those_of_the_signed_list(
+    registry: Registry, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    parts = [
+        {"type": "library", "name": "numpy", "version": "2.5.5"},
+        {"type": "library", "name": "libc6", "version": "2.36"},
+        {"type": "library", "name": "libc6", "version": "2.36"},
+        {"type": "operating-system", "name": "debian", "version": "12.15"},
+    ]
+    payload = base64.b64encode(json.dumps({"predicate": {"components": parts}}).encode())
+    registry.signed = json.dumps({"payload": payload.decode()}) + "\n"
+    monkeypatch.setattr(release, "listed", lambda: listing(COMMIT))
+    assert release.main(["contents", "detector"]) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        "libc6 2.36",
+        "numpy 2.5.5",
+        f"2 packages in {DETECTOR}",
+    ]
+    (asked,) = registry.said(" verify-attestation ")
+    assert "/release.yml@refs/heads/main " in asked
+    assert asked.endswith(f"/detector@{AMD}")
+    with pytest.raises(SystemExit, match="nothing is not one of detector"):
+        release.main(["contents", "nothing"])
 
 
 def test_in_ci_cosign_gets_the_login_and_never_shows_the_token(

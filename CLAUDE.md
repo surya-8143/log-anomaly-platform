@@ -53,6 +53,7 @@ Run everything through Task (`task --list` shows all tasks):
 | `task test:cover`                         | What CI runs: unit, integration and contract tests with coverage, then each component against its floor (ADR 0080). `task test:cover -- detector` runs one and shows its untested lines |
 | `task affected`                           | The components your branch can affect, and why: what CI will test (ADR 0081)                                                                                                            |
 | `task security`                           | CI's scans but CodeQL (ADR 0084), 2 min: secrets in the history, unsafe settings, vulnerabilities in the built images. Also `security:secrets`, `:config`, `:images`                    |
+| `task release:verify`                     | Whether the published images were signed by our workflow (ADR 0085). `task release:contents -- detector`: what is in one                                                                |
 | `task test:all`                           | `test:cover`, then `test:e2e` (30 min)                                                                                                                                                  |
 | `task test:contract`                      | The contract tests alone (ADR 0078): every message's writers and readers in `contracts/parties.json`, and the OpenAPI check's rules (ADR 0079; Docker for oasdiff), about 50 s          |
 | `task test:e2e`                           | End-to-end (ADR 0045, 0073, 0082): a fault started in a browser, in its own stack, must open an incident (12 min)                                                                       |
@@ -161,19 +162,19 @@ ML (`logad`, run from the repo root). `task ml:repro` runs the whole pipeline (`
 
 ## Repo layout
 
-| Path                  | Contents                                                                                          |
-| --------------------- | ------------------------------------------------------------------------------------------------- |
-| `libs/py-common/`     | Shared Python code: settings, logging, Kafka client, models from contracts                        |
-| `libs/log-templates/` | Log messages to templates (masking + Drain3), for `ml/` and the ingestor (ADR 0025)               |
-| `services/`           | `shop-*` (the monitored demo shop) and the platform services                                      |
-| `dashboard/`          | React app (ADR 0063, 0064, 0072): pages, charts, the typed client of the API, and its nginx image |
-| `e2e/`                | Playwright test: a chaos run through the dashboard (ADR 0073), run by `deploy/tests/test_e2e.py`  |
-| `loadtest/`           | k6 scripts in TypeScript (run by k6, not Node): the shop's traffic and the load tests (ADR 0074)  |
-| `ml/`                 | `logad` package: parsing, sessionizing, features, models, evaluation, ONNX                        |
-| `contracts/`          | JSON Schemas of the messages (ADR 0027), and the API's `openapi.json` (ADR 0060)                  |
-| `deploy/`             | Configs mounted into Compose containers (and their tests); later Helm, k3d                        |
-| `scripts/`            | What CI runs: `cover.py` (coverage gates), `affected.py` (what a change affects), `scan.py`       |
-| `docs/`               | Plan, ADRs, results, runbooks, and `testing.md`: the layers of tests                              |
+| Path                  | Contents                                                                                            |
+| --------------------- | --------------------------------------------------------------------------------------------------- |
+| `libs/py-common/`     | Shared Python code: settings, logging, Kafka client, models from contracts                          |
+| `libs/log-templates/` | Log messages to templates (masking + Drain3), for `ml/` and the ingestor (ADR 0025)                 |
+| `services/`           | `shop-*` (the monitored demo shop) and the platform services                                        |
+| `dashboard/`          | React app (ADR 0063, 0064, 0072): pages, charts, the typed client of the API, and its nginx image   |
+| `e2e/`                | Playwright test: a chaos run through the dashboard (ADR 0073), run by `deploy/tests/test_e2e.py`    |
+| `loadtest/`           | k6 scripts in TypeScript (run by k6, not Node): the shop's traffic and the load tests (ADR 0074)    |
+| `ml/`                 | `logad` package: parsing, sessionizing, features, models, evaluation, ONNX                          |
+| `contracts/`          | JSON Schemas of the messages (ADR 0027), and the API's `openapi.json` (ADR 0060)                    |
+| `deploy/`             | Configs mounted into Compose containers (and their tests); later Helm, k3d                          |
+| `scripts/`            | What CI runs: `cover.py` (coverage), `affected.py` (what a change affects), `scan.py`, `release.py` |
+| `docs/`               | Plan, ADRs, results, runbooks, and `testing.md`: the layers of tests                                |
 
 ## Tooling
 
@@ -186,6 +187,7 @@ ML (`logad`, run from the repo root). `task ml:repro` runs the whole pipeline (`
 
 - Conventional commits: `feat:`, `fix:`, `chore:`, `docs:`, `test:`, `ci:`, `refactor:`.
 - CI (ADR 0081): a pull request runs `lint` and what `scripts/affected.py` says it can affect, `main` everything. Imports are read from the code; a file read by its path (another component's folder) goes into its `READS` (a test fails without it). A new job goes into the `needs` of the last job, `ci`, which answers for all of them.
+- Releases (ADR 0085, `docs/releasing.md`): after CI passed on `main`, `release.yml` (its work is in `scripts/release.py`) publishes the 10 images, signed, as `ghcr.io/surya-8143/log-anomaly-platform/<service>:<commit>` for amd64 and arm64, and lists them in `images.json` on the branch `deploy`, which only the bot writes. A pushed image is public at once. release-please owns `CHANGELOG.md` and `.github/release-please-manifest.json`: never edit them; commit titles become the changelog. `cosign`'s pin in `release.py` is moved by hand.
 - Security (ADR 0084): an Action is pinned to a commit with its version beside it (`owner/name@<40 hex> # v1.2.3`; a test checks), and a workflow only reads unless a job says otherwise. A scanner runs through `scripts/scan.py`: a container pinned by digest, no network, no token, and only what it scans, never `.env`. A finding to accept for now goes into `.trivyignore.yaml` with a `statement` and `expired_at`. A new image's Dockerfile installs its distribution's updates right after the last `FROM` (nginx's own packages left out).
 - Coverage (ADR 0080): each component must reach its language's floor (Python 85 %, TypeScript and Go 80 %; `FLOORS` in `scripts/cover.py`, nowhere else) by its own tests. A floor is not a target: read what the tests leave out (`task test:cover -- <component>`), then test it or say why not. A new Python package goes into `[tool.coverage.run]` `source`; a new Vitest workspace writes the `json-summary` report (tests fail without either).
 - Branch names: `feat/...`, `fix/...`, `chore/...`, `ci/...`, `docs/...`.

@@ -44,7 +44,7 @@ PROCESSORS = ("amd64", "arm64")  # the laptop's, and the free Oracle server's (P
 # Who may have signed an image: this workflow, on main, told by GitHub.
 SIGNER = (
     "--certificate-identity",
-    f"https://github.com/{REPOSITORY}/.github/workflows/release.yml@refs/heads/ci/release-images",
+    f"https://github.com/{REPOSITORY}/.github/workflows/release.yml@refs/heads/main",
     "--certificate-oidc-issuer",
     "https://token.actions.githubusercontent.com",
 )
@@ -54,7 +54,7 @@ COSIGN = (
     "@sha256:14c59b6bf8c81a92558aef3628978860e0ca4997797cff8d1bb363d61266134d"
 )
 
-BRANCH = "deploy-try"
+BRANCH = "deploy"
 LIST = "images.json"
 ABOUT = f"""# What is deployed
 
@@ -287,13 +287,13 @@ def verify() -> None:
 
 
 def contents(service: str) -> None:
-    """What is in an image, from its SBOM. The two processors' have the same packages."""
+    """What is in an image, from amd64's SBOM. arm64's has the same packages, built for it."""
     images = listed()["images"]
     if service not in images:
         raise SystemExit(f"{service} is not one of {', '.join(images)}")
     pull(COSIGN)
     told = signed_contents(service, inspect(images[service])[1][PROCESSORS[0]])
-    # A line of JSON for each signature; the newest build's image has one.
+    # A line of JSON for each signature, and the list inside, as base64.
     statement = json.loads(base64.b64decode(json.loads(told.splitlines()[0])["payload"]))
     packages = {
         (one["name"], one.get("version", ""))

@@ -1,31 +1,169 @@
+# Publishes what was merged (ADR 0085). After CI passed on main: the 10 images for amd64 and
+# arm64, scanned, signed and with a list of their contents, on GHCR under the commit's name.
+# Which ones are current is written to the branch `deploy`. Then release-please brings its
+# pull request with the next version and the changelog up to date; when that one is merged, the
+# images get the version as a tag too.
+#
+# On Mondays, and by hand (Actions, release, Run workflow), it builds the published commit
+# again: the code is the same, the Linux packages have the updates since.
+#
+# The work is in scripts/release.py. A workflow of its own, not a job of ci.yml: ci.yml may only
+# read, and a newer push stops its run, which must not happen halfway through a release.
 name: release
+
 on:
-  push:
-    branches: [ci/release-images]
+  workflow_run:
+    workflows: [ci]
+    types: [completed]
+    branches: [main]
+  schedule:
+    - cron: "11 4 * * 1" # Mondays, 09:41 in India, after the weekly security scan
+  workflow_dispatch:
+
 permissions:
   contents: read
+
+# One release at a time, and none is stopped. A run that has nothing to publish waits for
+# nobody: a waiting run is dropped when another one comes.
+concurrency:
+  group: >-
+    release-${{ github.event_name == 'workflow_run' &&
+    (github.event.workflow_run.conclusion != 'success' || github.event.workflow_run.event != 'push')
+    && github.run_id || 'main' }}
+  cancel-in-progress: false
+
 jobs:
-  stranger:
-    name: stranger
+  # Only what main holds now, and only if CI passed for exactly that: a pull request's run, or
+  # one of a commit that main has moved on from, ends here.
+  commit:
+    name: commit
+    if: >-
+      github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_sha == github.sha)
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 5
+    outputs:
+      commit: ${{ steps.commit.outputs.commit }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Contents
+
+      - name: Which commit
+        id: commit
         run: |
-          env -u GITHUB_ACTIONS python3 scripts/release.py contents detector || true
-          env -u GITHUB_ACTIONS python3 scripts/release.py contents shop-payments || true
-      - name: Shape
-        run: |
-          python3 - <<'PY'
-          import os, sys, json
-          os.environ.pop("GITHUB_ACTIONS")
-          sys.path.insert(0, "scripts")
-          import release
-          i = release.listed()["images"]["detector"]
-          d = release.inspect(i)[1]
-          t = release.signed_contents("detector", d["amd64"])
-          print(len(t), len(t.splitlines()), t[:300])
-          PY
+          if [ "$GITHUB_EVENT_NAME" = workflow_run ]; then
+            echo "commit=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+          else
+            python3 scripts/release.py commit
+          fi
+
+  # Each on a machine of its own processor: under emulation arm64 takes many times longer.
+  build:
+    name: build (${{ matrix.processor }})
+    needs: commit
+    strategy:
+      matrix:
+        include:
+          - processor: amd64
+            machine: ubuntu-latest
+          - processor: arm64
+            machine: ubuntu-24.04-arm
+    runs-on: ${{ matrix.machine }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write # the images
+      id-token: write # to sign as this workflow
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.commit.outputs.commit }}
+          persist-credentials: false
+
+      - name: Build the images
+        run: docker compose --profile "*" build
+        env:
+          BUILDX_NO_DEFAULT_ATTESTATIONS: "1" # one plain image each; release.py signs its own
+
+      # The images that are published, not others built like them. Before signing in.
+      - name: Known vulnerabilities
+        run: python3 scripts/scan.py images
+
+      - name: Sign in to GHCR
+        run: echo "$TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+        env:
+          TOKEN: ${{ github.token }}
+
+      - name: Push, each with a signed list of its contents
+        run: python3 scripts/release.py push
+
+  publish:
+    name: publish
+    needs: [commit, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write # the branch deploy; main takes pull requests only
+      packages: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.commit.outputs.commit }}
+
+      - name: Sign in to GHCR
+        run: echo "$TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+        env:
+          TOKEN: ${{ github.token }}
+
+      - name: Join, sign, verify and list
+        run: python3 scripts/release.py publish
+
+  changelog:
+    name: changelog
+    needs: publish
+    if: github.event_name == 'workflow_run'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # the pull request's branch, the version's tag and its GitHub release
+      pull-requests: write
+      issues: write # the pull request's labels
+    outputs:
+      released: ${{ steps.release.outputs.release_created }}
+      version: ${{ steps.release.outputs.tag_name }}
+    steps:
+      - name: The next version's pull request, or its release
+        id: release
+        uses: googleapis/release-please-action@27f1e904f8f8f51ba798e71484ab92895a74d0dc # v5.0.4
+        with:
+          config-file: .github/release-please.json
+          manifest-file: .github/release-please-manifest.json
+
+  version:
+    name: version
+    needs: [commit, changelog]
+    if: needs.changelog.outputs.released == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.commit.outputs.commit }}
+          persist-credentials: false
+
+      - name: Sign in to GHCR
+        run: echo "$TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+        env:
+          TOKEN: ${{ github.token }}
+
+      - name: The version as a tag on its images
+        run: python3 scripts/release.py version "$VERSION"
+        env:
+          VERSION: ${{ needs.changelog.outputs.version }}

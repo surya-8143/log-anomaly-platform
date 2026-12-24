@@ -24,7 +24,7 @@ There are many quick tests, and only a few that start the whole platform. `task 
 
 | Layer           | What it proves                                                                               | What it needs                                                          | Tests | Time    |
 | --------------- | -------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- | ----: | ------- |
-| **Unit**        | One component's rules: a parser, a verdict, a page as the user sees it                       | Nothing outside its process                                            | 1,741 | 7 min   |
+| **Unit**        | One component's rules: a parser, a verdict, a page as the user sees it                       | Nothing outside its process                                            | 1,771 | 7 min   |
 | **Integration** | The component works with the real thing: its SQL in Postgres, its offsets in Redpanda        | Docker; Testcontainers starts Postgres, Redpanda, Toxiproxy and MLflow |   623 | 11 min  |
 | **Contract**    | Every writer and reader of a message agrees with its schema; the API breaks no client        | Mostly nothing; Docker for oasdiff                                     |   235 | 1.5 min |
 | **End to end**  | A database outage in the running platform becomes an incident, in the database and on screen | Docker, about 1.5 GB more memory, Chrome or Edge                       |     2 | 12 min  |
@@ -58,7 +58,7 @@ Vitest's and Go's tests need no Docker, and all run in the unit layer.
 | `log-templates`    | Python     |   16 |           – |        – |                                                                                   |
 | `deploy`           | Python     |   10 |          11 |        – | The real configuration of Redpanda and the OpenTelemetry Collector; the e2e tests |
 | `contracts`        | Python, TS |   76 |           – |       17 | The OpenAPI breaking-change check; the generated TypeScript types                 |
-| `scripts`          | Python     |  123 |           5 |        – | What CI runs: the coverage gates, the layers, what a change affects, the scans    |
+| `scripts`          | Python     |  153 |           5 |        – | What CI runs: coverage gates, layers, what a change affects, scans, releases      |
 | `dashboard`        | TypeScript |  292 |           – |        – | `*.test.ts` in Node, `*.test.tsx` in jsdom with the API faked at the network      |
 | `shop-storefront`  | TypeScript |   89 |           – |        – |                                                                                   |
 | `loadtest`         | TypeScript |   44 |           – |        – | The data and the arithmetic; k6 runs the scripts themselves                       |
@@ -76,7 +76,7 @@ The API's own contract is `contracts/openapi.json`. CI compares it with the pull
 
 ## What CI runs
 
-A pull request runs the tests of the components it can affect, not all of them. `scripts/affected.py` works that out from the code's imports: a change in the detector also runs the tests of the correlator, platform-api and `ml`, which use its code. The images are built, and the end-to-end tests run, when something the platform is made of changed. A page alone runs only the linters. `main` always runs everything ([ADR 0081](adr/0081-ci-runs-what-a-change-can-affect.md)).
+A pull request runs the tests of the components it can affect, not all of them. `scripts/affected.py` works that out from the code's imports: a change in the detector also runs the tests of the correlator, platform-api and `ml`, which use its code. The images are built, and the end-to-end tests run, when something the platform is made of changed. A page alone runs only the linters. `main` always runs everything ([ADR 0081](adr/0081-ci-runs-what-a-change-can-affect.md)), and then publishes the images ([releasing](releasing.md)).
 
 - **To see it before you push:** `task affected`, then `task test:cover -- <the components it names>`.
 - **On the pull request:** the run's summary page says which file affects each component, and has the coverage table.
