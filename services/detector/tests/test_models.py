@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import shutil
+import subprocess
+import sys
 from collections.abc import Callable
 from datetime import timedelta
 from pathlib import Path
@@ -181,3 +184,24 @@ def test_both_load_together_with_their_versions(trained: Trained) -> None:
     assert (models.trace_version, models.window_version) == (3, 7)
     assert list(models.windows.services) == SERVICES
     assert Models.load(trained.traces, trained.windows).trace_version is None
+
+
+# What is set when Python looks for ONNX Runtime, in a process of its own.
+AT_LOADING = """
+import os, sys
+class Watch:
+    def find_spec(self, name, path=None, target=None):
+        if name == "onnxruntime":
+            print(os.environ.get("ORT_DISABLE_TELEMETRY"))
+sys.meta_path.insert(0, Watch())
+import detector.models
+"""
+
+
+def test_onnx_runtime_does_not_report_its_usage() -> None:
+    """It would tell Microsoft, unless this is set before it is loaded (ADR 0006)."""
+    clean = {k: v for k, v in os.environ.items() if k != "ORT_DISABLE_TELEMETRY"}
+    ran = subprocess.run(  # noqa: S603 (this Python; the code above)
+        [sys.executable, "-c", AT_LOADING], env=clean, capture_output=True, text=True, check=True
+    )
+    assert ran.stdout.split() == ["1"]

@@ -25,6 +25,7 @@ Constraints: $0 (no paid or hosted service), Windows host, 16 GB RAM, and data t
    - Logging is on when `MLFLOW_TRACKING_URI` is set (in `.env`). If the server is not running, the pipeline still finishes and prints a warning.
    - The address is `http://127.0.0.1:5000`, not `localhost`: on Windows, Python tries IPv6 first for `localhost` and waits about 2 seconds per connection before falling back.
 3. **No usage telemetry:** DVC analytics are off in the repo's `.dvc/config`; `.env` and the server image set `MLFLOW_DISABLE_TELEMETRY=true` and `DO_NOT_TRACK=1`.
+   - _Added 2026-12-24:_ ONNX Runtime 1.32 reports its usage to Microsoft by default, on Linux too, so the running detector did. The packages `detector` and `logad` now set `ORT_DISABLE_TELEMETRY=1` before they load it. In a container where a local server stood in for Microsoft's, it connected within 10 seconds by default, and also after its own `disable_telemetry_events()`. With the variable it did not connect.
 4. **Dependency override:** drain3 0.9.11 (unmaintained) pins `cachetools==4.2.1`, which conflicts with `mlflow-skinny`. The root `pyproject.toml` overrides it to `cachetools>=5,<8`. drain3 uses only `LRUCache` and `cachedmethod`, which newer versions still provide; the parser tests and a full re-parse showed identical output.
 
 ## Consequences
