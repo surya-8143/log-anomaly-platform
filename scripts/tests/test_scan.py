@@ -474,7 +474,7 @@ def test_only_the_download_has_a_network(monkeypatch: pytest.MonkeyPatch, tmp_pa
 
 
 def test_a_program_that_is_missing_says_so() -> None:
-    with pytest.raises(SystemExit, match="this scan needs no-such-program"):
+    with pytest.raises(SystemExit, match="this needs no-such-program"):
         scan.output("no-such-program")
     with pytest.raises(SystemExit, match="git rev-parse failed"):
         scan.output("git", "rev-parse", "--verify", "no-such-commit")

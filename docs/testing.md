@@ -24,7 +24,7 @@ There are many quick tests, and only a few that start the whole platform. `task 
 
 | Layer           | What it proves                                                                               | What it needs                                                               | Tests | Time    |
 | --------------- | -------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- | ----: | ------- |
-| **Unit**        | One component's rules: a parser, a verdict, a page as the user sees it                       | Nothing outside its process                                                 | 2,165 | 7 min   |
+| **Unit**        | One component's rules: a parser, a verdict, a page as the user sees it                       | Nothing outside its process                                                 | 2,205 | 7 min   |
 | **Integration** | The component works with the real thing: its SQL in Postgres, its offsets in Redpanda        | Docker; Testcontainers starts Postgres, Redpanda, Toxiproxy, MLflow and k3s |   680 | 11 min  |
 | **Contract**    | Every writer and reader of a message agrees with its schema; the API breaks no client        | Mostly nothing; Docker for oasdiff                                          |   235 | 1.5 min |
 | **End to end**  | A database outage in the running platform becomes an incident, in the database and on screen | Docker, about 1.5 GB more memory, Chrome or Edge                            |     2 | 12 min  |
@@ -58,7 +58,7 @@ Vitest's and Go's tests need no Docker, and all run in the unit layer.
 | `log-templates`    | Python     |   16 |           – |        – |                                                                                          |
 | `deploy`           | Python     |  365 |          58 |        – | Real settings of Redpanda, the Collector, Prometheus and Grafana; the charts; e2e tests  |
 | `contracts`        | Python, TS |   76 |           – |       17 | The OpenAPI breaking-change check; the generated TypeScript types                        |
-| `scripts`          | Python     |  180 |           5 |        – | What CI runs: coverage gates, layers, what a change affects, scans, releases             |
+| `scripts`          | Python     |  220 |           5 |        – | What CI runs, such as coverage gates, scans and releases; the cluster on the laptop      |
 | `dashboard`        | TypeScript |  292 |           – |        – | `*.test.ts` in Node, `*.test.tsx` in jsdom with the API faked at the network             |
 | `shop-storefront`  | TypeScript |   89 |           – |        – |                                                                                          |
 | `loadtest`         | TypeScript |   44 |           – |        – | The data and the arithmetic; k6 runs the scripts themselves                              |
