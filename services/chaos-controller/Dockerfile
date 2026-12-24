@@ -33,7 +33,8 @@ COPY --from=build /app/.venv /app/.venv
 ENV PATH="/app/.venv/bin:$PATH" \
     PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1
-USER chaos
+# chaos, by its number: Kubernetes cannot tell from a name that it is not root.
+USER 10001
 EXPOSE 8120
 # `chaos-controller migrate` runs first, as its own container (docker-compose.yml).
 CMD ["chaos-controller", "serve"]

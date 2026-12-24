@@ -30,6 +30,15 @@ x-shop-logs: &shop-logs
     max-size: 10m
     max-file: "3"
 
+# What a container of ours may do (ADR 0087), as in Kubernetes: write to /tmp, which is in
+# memory and gone with it, and to its volumes; nothing else, with none of root's rights.
+# Every service that runs one of our images has it (deploy/tests/test_containers.py).
+x-hardened: &hardened
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+
 services:
   # ------------------------------------------------------------------ ml profile
   # MLflow's own database: runs, parameters and metrics (ADR 0006).
@@ -53,6 +62,7 @@ services:
 
   # Tracking server and web UI: http://127.0.0.1:5000
   mlflow:
+    <<: *hardened
     build: deploy/mlflow
     image: log-anomaly-platform/mlflow:3.18.1
     profiles: [ml]
@@ -140,6 +150,7 @@ services:
   # Creates or updates shop-orders' tables (Alembic), then exits. shop-orders starts only
   # after it succeeded: the same order as a Kubernetes Job would give (ADR 0020).
   orders-migrate:
+    <<: *hardened
     build:
       context: .
       dockerfile: services/shop-orders/Dockerfile
@@ -159,6 +170,7 @@ services:
   # restarts when it crashes or is killed for using too much memory: both are faults the
   # detector must see (ADR 0018).
   shop-payments:
+    <<: *hardened
     build:
       context: .
       dockerfile: services/shop-payments/Dockerfile
@@ -184,6 +196,7 @@ services:
     logging: *shop-logs
 
   shop-orders:
+    <<: *hardened
     build:
       context: .
       dockerfile: services/shop-orders/Dockerfile
@@ -218,6 +231,7 @@ services:
     logging: *shop-logs
 
   shop-storefront:
+    <<: *hardened
     build:
       context: .
       dockerfile: services/shop-storefront/Dockerfile
@@ -389,6 +403,7 @@ services:
 
   # Creates or updates log-ingestor's tables (Alembic), then exits.
   ingestor-migrate:
+    <<: *hardened
     build:
       context: .
       dockerfile: services/log-ingestor/Dockerfile
@@ -407,6 +422,7 @@ services:
   # passes them on to logs.parsed (ADR 0026). Its own log lines are not collected: they
   # carry no `logging: *shop-logs`, so the Collector leaves them out.
   log-ingestor:
+    <<: *hardened
     build:
       context: .
       dockerfile: services/log-ingestor/Dockerfile
@@ -443,6 +459,7 @@ services:
   # ---------------------------------------------------------------- chaos (Phase 5)
   # Creates or updates the chaos schema in platform-db (its own tables, ADR 0030), then exits.
   chaos-migrate:
+    <<: *hardened
     build:
       context: .
       dockerfile: services/chaos-controller/Dockerfile
@@ -463,6 +480,7 @@ services:
   # not collected (no `logging: *shop-logs`): the detector must find the symptoms, not
   # read "fault started".
   chaos-controller:
+    <<: *hardened
     image: log-anomaly-platform/chaos-controller:local
     profiles: [chaos]
     environment:
@@ -512,6 +530,7 @@ services:
   # Creates or updates the detector schema in platform-db (its own tables, ADR 0036), then
   # exits.
   detector-migrate:
+    <<: *hardened
     build:
       context: .
       dockerfile: services/detector/Dockerfile
@@ -531,6 +550,7 @@ services:
   # One copy only: a second waits for the first's lock. Its own log lines are not
   # collected (no `logging: *shop-logs`), so it never judges itself.
   detector:
+    <<: *hardened
     image: log-anomaly-platform/detector:local
     profiles: [detector]
     environment:
@@ -571,6 +591,7 @@ services:
 
   # Creates or updates the correlator's tables (the incidents schema) in platform-db.
   correlator-migrate:
+    <<: *hardened
     build:
       context: .
       dockerfile: services/correlator/Dockerfile
@@ -590,6 +611,7 @@ services:
   # minutes (ADR 0041); posts their events to Discord (ADR 0042) and to events.live,
   # for the dashboards (ADR 0055). One copy only: a second waits for the first's lock.
   correlator:
+    <<: *hardened
     image: log-anomaly-platform/correlator:local
     profiles: [detector]
     environment:
@@ -627,6 +649,7 @@ services:
   # (ADR 0047), then the dashboard's admin account from .env (ADR 0048). Its own
   # container: only it gets platform-db's owner password and the admin's.
   api-migrate:
+    <<: *hardened
     build:
       context: .
       dockerfile: services/platform-api/Dockerfile
@@ -651,6 +674,7 @@ services:
   # api. Its lines are not collected (no `logging: *shop-logs`): the detector watches the
   # shop.
   platform-api:
+    <<: *hardened
     image: log-anomaly-platform/platform-api:local
     profiles: [api]
     environment:
@@ -706,6 +730,7 @@ services:
   # /api, the WebSocket too, to platform-api, so the page and the API share one website.
   # No depends_on: it starts without the API, whose requests answer 502 until it is up.
   dashboard:
+    <<: *hardened
     build:
       context: .
       dockerfile: dashboard/Dockerfile
@@ -713,13 +738,6 @@ services:
     profiles: [api]
     ports:
       - "127.0.0.1:8160:8080" # http://localhost:8160, this machine only
-    # It writes nothing but nginx's own files in /tmp, and needs no privilege: its port
-    # is above 1024.
-    read_only: true
-    tmpfs:
-      - /tmp
-    cap_drop: [ALL]
-    security_opt: [no-new-privileges:true]
     healthcheck:
       test: [CMD, wget, -q, -O, /dev/null, http://127.0.0.1:8080/healthz]
       interval: 10s

@@ -26,7 +26,7 @@ RUN apk upgrade --no-cache --ignore $(apk info --quiet | grep '^nginx')
 RUN rm /etc/nginx/conf.d/default.conf /usr/share/nginx/html/*
 COPY dashboard/nginx.conf /etc/nginx/nginx.conf
 COPY --from=build /src/dashboard/dist /usr/share/nginx/html
-# The image's ordinary user, not root. It listens on 8080 (the base image's EXPOSE 80 stays,
-# unused: nothing listens there).
-USER nginx
+# nginx, the image's ordinary user, by its number: Kubernetes cannot tell from a name that it is not root.
+# It listens on 8080 (the base image's EXPOSE 80 stays, unused: nothing listens there).
+USER 101
 EXPOSE 8080
