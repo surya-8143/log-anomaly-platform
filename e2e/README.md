@@ -8,7 +8,7 @@ A Playwright test that uses the dashboard as a reader would (task 8.1, [ADR 0073
 4. open its incident, with the fault as its ground truth;
 5. see the incident resolved within 15 minutes, after the fault healed.
 
-The test runs against a stack of its own, not the everyday one: [deploy/tests/test_e2e.py](../deploy/tests/test_e2e.py) starts the Compose project `log-anomaly-e2e` (ADR 0045), waits until no incident is open, and runs this spec. Then it checks that the API recorded the admin's start, and that platform-db holds the incident the outage opened ([ADR 0082](../docs/adr/0082-one-outage-for-the-end-to-end-tests.md)).
+The test runs against a stack of its own, not the everyday one: [deploy/tests/test_e2e.py](../deploy/tests/test_e2e.py) starts the Compose project `log-anomaly-e2e` (ADR 0045), waits until no incident is open, and runs this spec. Then it checks that the API recorded the admin's start, and that an incident in platform-db holds the outage's error lines ([ADR 0082](../docs/adr/0082-one-outage-for-the-end-to-end-tests.md)).
 
 ## Run it
 

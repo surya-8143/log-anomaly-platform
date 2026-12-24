@@ -4,7 +4,8 @@ import { expect, test, type Locator } from "@playwright/test";
  * A chaos run as a reader watches it in the dashboard (task 8.1, ADR 0073): sign in, start a
  * fault in the Chaos Lab, see it detected within the budget, and its incident resolved after
  * the fault healed. deploy/tests/test_e2e.py starts the stack and runs this once it is quiet
- * (no incident open), so the fault's anomalies open an incident of their own.
+ * (no incident open), so the fault's anomalies open an incident of their own, unless an alarm
+ * comes just before them: they join its incident then, which counts as detected (ADR 0043).
  */
 
 // db_outage: shop-orders loses its database for 60 s. It opened its incident 23 to 48 s
@@ -94,8 +95,10 @@ test("a chaos run, from the Chaos Lab's Start to its incident's end", async ({ p
     await expect(page.getByRole("heading", { level: 1, name: "Incident" })).toBeVisible();
     await expect(page.getByText(`Fault ${fault}: ${FAULT}`)).toBeVisible();
     // Major or critical, by shop-orders' error lines (ADR 0041); lowercase in the text, the
-    // page capitalises it.
-    await expect(page.locator("main header")).toContainText(/on purpose/i);
+    // page capitalises it. It is minor until they come, if a weaker sign came first.
+    await expect(page.locator("main header")).toContainText(/major|critical/i, {
+      timeout: DETECT_BUDGET_S * 1000,
+    });
   });
 
   await test.step("see the incident resolved after the fault healed", async () => {
