@@ -77,7 +77,7 @@ jobs:
 
   # Fails on a serious finding that the pull request adds. GitHub shows a check of its own,
   # CodeQL, but merging cannot depend on that one: it is missing when no code changed, and it
-  # can pass before every language was read.
+  # counts as passed before every language was read.
   code:
     name: code
     needs: codeql

@@ -78,6 +78,8 @@ The API's own contract is `contracts/openapi.json`. CI compares it with the pull
 
 A pull request runs the tests of the components it can affect, not all of them. `scripts/affected.py` works that out from the code's imports: a change in the detector also runs the tests of the correlator, platform-api and `ml`, which use its code. The images are built, and the end-to-end tests run, when something the platform is made of changed. A page alone runs only the linters. `main` always runs everything ([ADR 0081](adr/0081-ci-runs-what-a-change-can-affect.md)), and then publishes the images ([releasing](releasing.md)).
 
+The last job, `ci`, waits for all the others and fails if one did. It is the check that merging needs ([ADR 0086](adr/0086-one-required-check.md)).
+
 - **To see it before you push:** `task affected`, then `task test:cover -- <the components it names>`.
 - **On the pull request:** the run's summary page says which file affects each component, and has the coverage table.
 - **If your code reads another component's file by its path,** a test asks you to add it to `READS` in that script. Imports need nothing.
@@ -89,7 +91,7 @@ A pull request also fails on a password or key in any commit, on an unsafe setti
 - **To see it before you push:** `task security`, about 2 minutes. It scans the images as you last built them. The first run downloads Trivy, gitleaks and a list of vulnerabilities, which takes 1.9 GB in `.cache/trivy`.
 - **If it fails for something you did not change,** a fix was published since the last run. In a Linux package, building again is enough, and CI always does. In a Python, npm or Go package, move the version in its lockfile, in a pull request of its own.
 - **If there is a reason to wait,** add the finding to `.trivyignore.yaml` with that reason and the date it ends.
-- **CodeQL** reads the code for unsafe patterns. Its findings are on the repository's Security page, and a serious new one is a failed check named CodeQL on the pull request.
+- **CodeQL** reads the code for unsafe patterns, and its findings are on the repository's Security page. A serious one that the pull request adds fails the job `security / code`. If it is wrong, dismiss it on its page with the reason, and run the job again ([ADR 0086](adr/0086-one-required-check.md)).
 
 ## What the layers don't say
 

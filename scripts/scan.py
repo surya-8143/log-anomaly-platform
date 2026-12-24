@@ -374,7 +374,7 @@ def code() -> tuple[str, bool]:
     if isinstance(found, str):
         return code_page([], 0, problem=found), True
     known = {alert["number"] for alert in github("alerts", ref=f"refs/heads/{base}", state="open")}
-    added = [one for one in found if one["state"] == "open" and one["number"] not in known]
+    added = [one for one in found if one["state"] != "dismissed" and one["number"] not in known]
     fails = [finding for one in added if (finding := read_alert(one))]
     return code_page(fails, len(added) - len(fails)), bool(fails)
 
@@ -388,8 +388,8 @@ def github(what: str, **asked: str) -> list[dict[str, Any]]:
 
 def findings(ref: str, commit: str) -> list[dict[str, Any]] | str:
     """What CodeQL found in this commit, once GitHub has it from every language, or what is
-    still missing. GitHub's own check, `CodeQL`, does not wait: it can say that there is
-    nothing before the last language is in."""
+    still missing. GitHub's own check, `CodeQL`, does not wait: it ends after the first
+    language, and changes when another brings a finding."""
     until = time.monotonic() + WAIT_S
     while True:
         analyses = [one for one in github("analyses", ref=ref) if one["commit_sha"] == commit]

@@ -61,7 +61,7 @@ On a failed wait the message shows the containers' states, platform-db's counts 
 - Rebuilding images under the tags the everyday stack uses (`log-anomaly-platform/*:local`) changes nothing for it. They are built from the same code, and `task up` rebuilds with `--build` anyway.
 - The test is slow: 6 to 8 minutes on the laptop. Most of it is waiting for quiet: the warm-up minute, 3 scored minutes, and the start's incident resolving (`RESOLVE_AFTER_S`, 180 s). It runs the real setting rather than a shorter one.
 - It can fail by chance. A false alarm right before the fault makes the fault's anomalies join it. In campaign 4 the deployed models opened 1 false alarm in 1.7 hours of normal traffic, so the chance is small, and the failure message names it.
-- The `e2e` job is not a required check until the user adds it in the repository's branch protection.
+- The `e2e` job is not a required check by itself. Since [ADR 0086](0086-one-required-check.md), merging needs `ci`, which waits for it.
 - Running it on the laptop with the everyday stack up needs about 1.5 GB more memory. Without MLflow and Redpanda Console, it fits the 8 GB cap.
 
 ## Alternatives considered

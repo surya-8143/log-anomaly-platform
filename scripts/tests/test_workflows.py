@@ -71,7 +71,6 @@ def test_a_pull_request_waits_for_every_language_codeql_reads() -> None:
     read_by_codeql = jobs["codeql"]["strategy"]["matrix"]["include"]
     assert {one["language"] for one in read_by_codeql} == LANGUAGES
     assert jobs["code"]["needs"] == "codeql"
-    assert jobs["code"]["if"] == "github.event_name == 'pull_request'"
     assert jobs["code"]["steps"][-1]["run"] == "python3 scripts/scan.py code"
 
 

@@ -388,6 +388,12 @@ def test_a_finding_that_was_settled_passes(pull_request: Callable[..., Any], sta
     assert page.endswith(f"{CLEAN}\n")
 
 
+def test_a_state_it_does_not_know_counts_as_open(pull_request: Callable[..., Any]) -> None:
+    """GitHub gives none for a finding that was opened again, when asked for that one alone."""
+    one = {**alert(), "state": None}
+    assert pull_request(GitHub((FOUND, [one])))[1]
+
+
 def test_a_finding_main_already_has_does_not_hold_up_others(
     pull_request: Callable[..., Any],
 ) -> None:
