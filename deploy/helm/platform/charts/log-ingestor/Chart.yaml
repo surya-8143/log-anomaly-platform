@@ -1,0 +1,4 @@
+apiVersion: v2
+name: log-ingestor
+description: Reads the raw lines, finds each one's template and stores them (Python, ADR 0026).
+version: 0.1.0

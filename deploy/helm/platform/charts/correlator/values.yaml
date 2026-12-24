@@ -1,0 +1,27 @@
+port: 8140 # its metrics: nobody calls the service itself, it reads from Kafka
+env:
+  KAFKA_BROKERS: redpanda:9092
+  DATABASE_URL: &database postgresql+psycopg://platform:$(PLATFORM_DB_PASSWORD)@platform-db:5432/platform
+  LOG_LEVEL: info
+secrets:
+  PLATFORM_DB_PASSWORD: platform-db-password
+  DISCORD_WEBHOOK_URL: { key: discord-webhook-url, optional: true }
+migrate:
+  command: [correlator, migrate]
+  env:
+    DATABASE_URL: *database
+  secrets:
+    PLATFORM_DB_PASSWORD: platform-db-password
+probes:
+  live: /metrics
+resources:
+  requests: { cpu: 50m, memory: 96Mi }
+  limits: { memory: 128Mi }
+# Two would each tell Discord the same. While it is replaced, for about 10 s, the anomalies
+# wait in Redpanda.
+single: true
+network:
+  to:
+    platform-db: 5432
+    redpanda: 9092
+  internet: true # Discord

@@ -26,7 +26,7 @@ from sqlalchemy import create_engine, make_url
 from sqlalchemy import exc as sa_exc
 
 from platform_api import openapi
-from platform_api.access import check_not_owner, prepare
+from platform_api.access import alone, check_not_owner, prepare
 from platform_api.app import create_app
 from platform_api.config import SERVICE, Settings
 from platform_api.users import Seeded, seed_admin
@@ -73,8 +73,10 @@ def main(argv: list[str] | None = None) -> int:
         logger.critical("invalid settings", detail=f"SETTINGS: {exc}")
         return 2
     try:
-        revision = migrate(settings.admin_database_url, settings.database_url)
-        admin = seed(settings)
+        # One at a time, until the admin account is there too: several can start at once.
+        with alone(settings.admin_database_url):
+            revision = migrate(settings.admin_database_url, settings.database_url)
+            admin = seed(settings)
     except (psycopg.OperationalError, sa_exc.OperationalError) as exc:
         logger.critical(
             "database migration failed", database=settings.admin_database_for_logs, err=str(exc)

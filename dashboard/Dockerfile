@@ -25,6 +25,10 @@ RUN apk upgrade --no-cache --ignore $(apk info --quiet | grep '^nginx')
 # The image's own site and pages go; nginx.conf replaces its main configuration.
 RUN rm /etc/nginx/conf.d/default.conf /usr/share/nginx/html/*
 COPY dashboard/nginx.conf /etc/nginx/nginx.conf
+# Filled in when the container starts, with API_URL and the container's own DNS server.
+COPY dashboard/api.conf.template /etc/nginx/templates/
+ENV NGINX_ENVSUBST_OUTPUT_DIR=/tmp \
+    NGINX_ENTRYPOINT_LOCAL_RESOLVERS=1
 COPY --from=build /src/dashboard/dist /usr/share/nginx/html
 # nginx, the image's ordinary user, by its number: Kubernetes cannot tell from a name that it is not root.
 # It listens on 8080 (the base image's EXPOSE 80 stays, unused: nothing listens there).

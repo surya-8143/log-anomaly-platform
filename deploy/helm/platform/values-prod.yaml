@@ -1,0 +1,4 @@
+# The platform on a server that is always on (Phase 11): there is always a second copy of the
+# API, so one can be replaced, or moved to another machine, while the other answers.
+platform-api:
+  scale: { min: 2 }
