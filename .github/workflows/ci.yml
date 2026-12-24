@@ -1,8 +1,9 @@
 # Runs on every pull request and on pushes to main.
 # Jobs: affected (what the change can affect, ADR 0081), lint (ruff, mypy, ESLint, tsc,
 # Prettier, golangci-lint), test (pytest, Vitest, go test, with coverage), test-py313 (the ml
-# tests on Kaggle's Python), images (the services' Dockerfiles build), e2e (the whole stack in
-# Compose, integration.yml) and ci (whether all of those that ran passed).
+# tests on Kaggle's Python), ml (the models are as good as recorded, ml.yml), images (the
+# services' Dockerfiles build), e2e (the whole stack in Compose, integration.yml) and ci
+# (whether all of those that ran passed).
 # A pull request runs lint and what it can affect; main runs everything.
 name: ci
 
@@ -31,7 +32,7 @@ jobs:
       tests: ${{ steps.affected.outputs.tests }}
       images: ${{ steps.affected.outputs.images }}
       e2e: ${{ steps.affected.outputs.e2e }}
-      py313: ${{ steps.affected.outputs.py313 }}
+      ml: ${{ steps.affected.outputs.ml }}
     steps:
       # A pull request is checked out as its merge into the base, whose first parent is the
       # base: what differs from that is what the pull request changes.
@@ -159,7 +160,7 @@ jobs:
   test-py313:
     name: test (ml, Python 3.13)
     needs: affected
-    if: needs.affected.outputs.py313 == 'true'
+    if: needs.affected.outputs.ml == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -178,6 +179,13 @@ jobs:
         run: uv run --no-sync pytest ml
         env:
           HYPOTHESIS_PROFILE: ci
+
+  # The models, trained on a small real sample, are as good as recorded (ml.yml, ADR 0083).
+  ml:
+    name: ml
+    needs: affected
+    if: needs.affected.outputs.ml == 'true'
+    uses: ./.github/workflows/ml.yml
 
   # The services' images (ADR 0020, 0026) must keep building: a Dockerfile is code too.
   # Nothing is pushed; task 9.5 adds publishing, signing and multi-arch builds.
@@ -265,7 +273,7 @@ jobs:
   # is what says so.
   ci:
     name: ci
-    needs: [affected, lint, test, test-py313, images, e2e]
+    needs: [affected, lint, test, test-py313, ml, images, e2e]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -275,5 +283,5 @@ jobs:
           RESULTS: ${{ join(needs.*.result, ' ') }}
           FAILED: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
         run: |
-          echo "affected, lint, test, test-py313, images, e2e: $RESULTS"
+          echo "affected, lint, test, test-py313, ml, images, e2e: $RESULTS"
           test "$FAILED" = false

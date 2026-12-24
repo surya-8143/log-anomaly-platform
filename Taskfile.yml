@@ -548,6 +548,18 @@ tasks:
         export PLATFORM_DATABASE_URL="postgresql://platform:${PLATFORM_DB_PASSWORD:-platform-local}@127.0.0.1:5434/platform"
         && uv run logad record-behaviour {{.CLI_ARGS}}
 
+  ml:gate:
+    desc: "Train on the small real sample and compare with the recorded results: fails if a model got worse (ADR 0083, what CI runs); about 40 s. Record new results: task ml:gate -- --record"
+    dir: ml
+    cmds:
+      - uv run logad gate {{.CLI_ARGS}}
+
+  ml:benchmark:
+    desc: "Train on the full HDFS_v1 and compare with the published results (what CI runs weekly); 11 minutes, after ml:download. DVC's files stay as they are"
+    dir: ml
+    cmds:
+      - uv run logad benchmark {{.CLI_ARGS}}
+
   ml:test:
     desc: Run the logad tests
     cmds:

@@ -34,7 +34,7 @@ def test_it_knows_every_component_the_gates_run() -> None:
 @pytest.mark.parametrize("path", ["docs/PLAN.md", "docs/adr/0081-x.md", "README.md", "CLAUDE.md"])
 def test_a_page_runs_no_test_builds_no_image_and_starts_no_stack(path: str) -> None:
     found = plan([path])
-    assert (found.tests, found.images, found.e2e, found.py313) == ((), False, False, False)
+    assert (found.tests, found.images, found.e2e, found.ml) == ((), False, False, False)
 
 
 @pytest.mark.parametrize(
@@ -58,7 +58,7 @@ def test_a_page_runs_no_test_builds_no_image_and_starts_no_stack(path: str) -> N
 def test_what_it_cannot_place_affects_everything(path: str) -> None:
     found = plan(["docs/PLAN.md", path])
     assert found.tests == components()
-    assert (found.images, found.e2e, found.py313) == (True, True, True)
+    assert (found.images, found.e2e, found.ml) == (True, True, True)
     assert set(found.why.values()) == {path}
 
 
@@ -126,9 +126,9 @@ def test_images_and_the_end_to_end_tests_follow_what_runs(
 
 
 def test_ml_runs_on_kaggles_python_whenever_ml_is_tested() -> None:
-    assert plan(["ml/src/logad/models.py"]).py313
-    assert plan(["libs/log-templates/src/log_templates/parser.py"]).py313
-    assert not plan(["dashboard/src/pages/models.tsx"]).py313
+    assert plan(["ml/src/logad/models.py"]).ml
+    assert plan(["libs/log-templates/src/log_templates/parser.py"]).ml
+    assert not plan(["dashboard/src/pages/models.tsx"]).ml
 
 
 # Python files that name another component's folder and need no entry in READS.
@@ -247,7 +247,7 @@ def test_it_writes_what_the_workflow_reads(
         monkeypatch.setenv(variable, str(tmp_path.parent / variable))
     assert affected.main(["--base", base]) == 0
     written = (tmp_path.parent / "GITHUB_OUTPUT").read_text(encoding="utf-8")
-    assert written == "tests=a b\nimages=true\ne2e=true\npy313=false\n"
+    assert written == "tests=a b\nimages=true\ne2e=true\nml=false\n"
     page = (tmp_path.parent / "GITHUB_STEP_SUMMARY").read_text(encoding="utf-8")
     assert "| libs/a | `libs/b/src/b/core.py` |" in page
     assert "libs/c" not in page
@@ -301,11 +301,12 @@ def test_the_workflow_reads_what_the_script_writes() -> None:
     asked = {name: job["if"] for name, job in jobs.items() if "if" in job and name != "ci"}
     assert asked == {
         "test": "needs.affected.outputs.tests != ''",
-        "test-py313": "needs.affected.outputs.py313 == 'true'",
+        "test-py313": "needs.affected.outputs.ml == 'true'",
+        "ml": "needs.affected.outputs.ml == 'true'",
         "images": "needs.affected.outputs.images == 'true'",
         "e2e": "needs.affected.outputs.e2e == 'true'",
     }
-    assert written == {"tests": "", "images": "false", "e2e": "false", "py313": "false"}
+    assert written == {"tests": "", "images": "false", "e2e": "false", "ml": "false"}
 
 
 def test_the_last_job_answers_for_every_other() -> None:

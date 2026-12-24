@@ -1,0 +1,141 @@
+{
+  "source": "127.0.0.1:5434/platform",
+  "since": "2026-12-16T09:40:00+00:00",
+  "until": "2026-12-16T10:50:00+00:00",
+  "campaign": null,
+  "window_s": 60,
+  "margin_s": 120,
+  "events": 7352,
+  "traces": 4527,
+  "windows": 81,
+  "idle_windows_left_out": 43,
+  "keys": 55,
+  "services": {
+    "shop-orders": {
+      "lines": 716,
+      "windows": 27,
+      "silent_windows": 0
+    },
+    "shop-payments": {
+      "lines": 777,
+      "windows": 27,
+      "silent_windows": 0
+    },
+    "shop-storefront": {
+      "lines": 5859,
+      "windows": 27,
+      "silent_windows": 0
+    }
+  },
+  "faults": [
+    {
+      "id": 1,
+      "scenario": "payments_crash",
+      "status": "ended",
+      "campaign_id": null,
+      "requested_at": "2026-12-16T09:48:05.418105+00:00",
+      "ended_at": "2026-12-16T09:48:26.591924+00:00"
+    },
+    {
+      "id": 2,
+      "scenario": "db_outage",
+      "status": "ended",
+      "campaign_id": null,
+      "requested_at": "2026-12-16T09:48:51.869309+00:00",
+      "ended_at": "2026-12-16T09:49:05.486890+00:00"
+    },
+    {
+      "id": 3,
+      "scenario": "slow_payments",
+      "status": "stopped",
+      "campaign_id": null,
+      "requested_at": "2026-12-16T09:50:59.229925+00:00",
+      "ended_at": "2026-12-16T09:51:03.292246+00:00"
+    },
+    {
+      "id": 4,
+      "scenario": "db_outage",
+      "status": "aborted",
+      "campaign_id": null,
+      "requested_at": "2026-12-16T09:51:22.266736+00:00",
+      "ended_at": "2026-12-16T09:51:32.430173+00:00"
+    },
+    {
+      "id": 5,
+      "scenario": "memory_leak",
+      "status": "ended",
+      "campaign_id": null,
+      "requested_at": "2026-12-16T09:52:14.969737+00:00",
+      "ended_at": "2026-12-16T09:54:22.640369+00:00"
+    },
+    {
+      "id": 6,
+      "scenario": "memory_leak",
+      "status": "ended",
+      "campaign_id": null,
+      "requested_at": "2026-12-16T09:56:18.354975+00:00",
+      "ended_at": "2026-12-16T09:58:23.092555+00:00"
+    },
+    {
+      "id": 7,
+      "scenario": "db_latency",
+      "status": "ended",
+      "campaign_id": null,
+      "requested_at": "2026-12-16T10:04:21.302505+00:00",
+      "ended_at": "2026-12-16T10:06:21.330132+00:00"
+    },
+    {
+      "id": 8,
+      "scenario": "payments_crash",
+      "status": "ended",
+      "campaign_id": null,
+      "requested_at": "2026-12-16T10:06:37.653678+00:00",
+      "ended_at": "2026-12-16T10:07:10.509892+00:00"
+    },
+    {
+      "id": 9,
+      "scenario": "payments_crash",
+      "status": "ended",
+      "campaign_id": 1,
+      "requested_at": "2026-12-16T10:44:17.673716+00:00",
+      "ended_at": "2026-12-16T10:44:48.459018+00:00"
+    },
+    {
+      "id": 10,
+      "scenario": "db_outage",
+      "status": "ended",
+      "campaign_id": 1,
+      "requested_at": "2026-12-16T10:45:19.469046+00:00",
+      "ended_at": "2026-12-16T10:45:49.490823+00:00"
+    },
+    {
+      "id": 11,
+      "scenario": "memory_leak",
+      "status": "ended",
+      "campaign_id": 1,
+      "requested_at": "2026-12-16T10:46:24.104227+00:00",
+      "ended_at": "2026-12-16T10:46:54.122537+00:00"
+    },
+    {
+      "id": 12,
+      "scenario": "slow_payments",
+      "status": "stopped",
+      "campaign_id": 2,
+      "requested_at": "2026-12-16T10:47:51.520080+00:00",
+      "ended_at": "2026-12-16T10:47:57.848849+00:00"
+    },
+    {
+      "id": 13,
+      "scenario": "db_outage",
+      "status": "aborted",
+      "campaign_id": 3,
+      "requested_at": "2026-12-16T10:48:11.003903+00:00",
+      "ended_at": "2026-12-16T10:48:20.356510+00:00"
+    }
+  ],
+  "labelled": {
+    "events": 5902,
+    "traces": 3615,
+    "windows": 66
+  }
+}

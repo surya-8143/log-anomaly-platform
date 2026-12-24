@@ -1,0 +1,36 @@
+{
+  "source": "127.0.0.1:5434/platform",
+  "since": "2026-12-16T14:35:00+00:00",
+  "until": "2026-12-17T14:25:00+00:00",
+  "campaign": null,
+  "window_s": 60,
+  "margin_s": 120,
+  "events": 340389,
+  "traces": 216524,
+  "windows": 4242,
+  "idle_windows_left_out": 16,
+  "keys": 36,
+  "services": {
+    "shop-orders": {
+      "lines": 30857,
+      "windows": 1414,
+      "silent_windows": 1
+    },
+    "shop-payments": {
+      "lines": 38268,
+      "windows": 1414,
+      "silent_windows": 1
+    },
+    "shop-storefront": {
+      "lines": 271264,
+      "windows": 1414,
+      "silent_windows": 0
+    }
+  },
+  "faults": [],
+  "labelled": {
+    "events": 0,
+    "traces": 0,
+    "windows": 0
+  }
+}

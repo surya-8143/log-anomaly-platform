@@ -62,7 +62,7 @@ class Plan:
     tests: tuple[str, ...]  # components, for scripts/cover.py
     images: bool  # build the images, and start the API and the dashboard from them
     e2e: bool  # the end-to-end tests
-    py313: bool  # ml's tests on Kaggle's Python
+    ml: bool  # the models' quality gate, and ml's tests on Kaggle's Python
     why: dict[str, str]  # a file that affects each component
 
 
@@ -186,7 +186,7 @@ def plan(changed: Iterable[str]) -> Plan:
         tests=tuple(why),
         images=bool(running) or any(path.startswith("contracts/ts/") for path in files),
         e2e=bool(running or e2e),
-        py313="ml" in why,
+        ml="ml" in why,
         why=why,
     )
 
@@ -225,7 +225,7 @@ def outputs(plan: Plan) -> dict[str, str]:
         "tests": " ".join(component.rsplit("/", 1)[-1] for component in plan.tests),
         "images": json.dumps(plan.images),
         "e2e": json.dumps(plan.e2e),
-        "py313": json.dumps(plan.py313),
+        "ml": json.dumps(plan.ml),
     }
 
 
@@ -237,7 +237,7 @@ def report(plan: Plan) -> str:
         lines += [f"| {component} | `{path}` |" for component, path in plan.why.items()]
     else:
         lines.append("No component's tests.")
-    also = {"images": plan.images, "end-to-end tests": plan.e2e, "ml on Python 3.13": plan.py313}
+    also = {"images": plan.images, "end-to-end tests": plan.e2e, "models' quality gate": plan.ml}
     lines += ["", ", ".join(f"{name}: {'yes' if on else 'no'}" for name, on in also.items()) + "."]
     return "\n".join(lines) + "\n"
 

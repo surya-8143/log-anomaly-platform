@@ -334,6 +334,25 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     register_traces.add_argument("--model-dir", type=Path, default=Path("data/models/shop_traces"))
 
+    gate = commands.add_parser(
+        "gate", help="train on the small sample; fails if a model got worse (needs ml[train])"
+    )
+    gate.add_argument("--sample", type=Path, default=Path("tests/fixtures/quality"))
+    gate.add_argument("--recorded", type=Path, default=Path("reports/quality/metrics.json"))
+    gate.add_argument("--work-dir", type=Path, default=Path("data/interim/gate"))
+    gate.add_argument("--record", action="store_true", help="record the results instead")
+
+    benchmark = commands.add_parser(
+        "benchmark",
+        help="train on the full HDFS_v1; fails if a model is worse than published",
+    )
+    benchmark.add_argument("--raw", type=Path, default=Path("data/raw/HDFS_v1"))
+    benchmark.add_argument("--published", type=Path, default=Path("reports/hdfs_v1/metrics.json"))
+    benchmark.add_argument("--work-dir", type=Path, default=Path("data/interim/benchmark"))
+    for quality in (gate, benchmark):
+        quality.add_argument("--params", type=Path, default=Path("params.yaml"))
+        quality.add_argument("--summary", type=Path, help="also append the table to this file")
+
     return parser
 
 
@@ -630,6 +649,25 @@ def _train_shop_traces(args: argparse.Namespace) -> int:
     return 0
 
 
+def _quality(args: argparse.Namespace) -> int:
+    """The quality gate, or the full benchmark (task 9.3, ADR 0083)."""
+    from logad import quality
+    from logad.params import load_params
+
+    params = load_params(args.params)
+    if args.command == "gate":
+        passed, table = quality.gate(
+            args.sample, args.recorded, args.work_dir, params, record=args.record
+        )
+    else:
+        passed, table = quality.benchmark(args.raw, args.published, args.work_dir, params)
+    print(table)
+    if args.summary is not None:
+        with args.summary.open("a", encoding="utf-8", newline="\n") as file:
+            file.write(table)
+    return 0 if passed else 1
+
+
 def _register_shop(args: argparse.Namespace, register: Any, name: str) -> int:
     from logad.tracking import server_is_up, tracking_uri
 
@@ -810,6 +848,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         from logad import shop_traces
 
         return _register_shop(args, shop_traces.register, shop_traces.REGISTERED_MODEL)
+    elif args.command in ("gate", "benchmark"):
+        return _quality(args)
     elif args.command == "check-parse":
         from logad.reference import check_hdfs_parsing
 
