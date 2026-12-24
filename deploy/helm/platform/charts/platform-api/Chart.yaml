@@ -1,0 +1,4 @@
+apiVersion: v2
+name: platform-api
+description: Answers the dashboard about lines, anomalies, incidents, models and experiments (Python, ADR 0047).
+version: 0.1.0

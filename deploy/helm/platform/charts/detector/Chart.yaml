@@ -1,0 +1,4 @@
+apiVersion: v2
+name: detector
+description: Scores each service's lines and traces with the models from MLflow (Python, ADR 0035).
+version: 0.1.0

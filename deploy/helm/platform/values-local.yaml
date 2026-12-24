@@ -1,0 +1,8 @@
+# The platform on k3d: the images that Compose builds on this machine.
+global:
+  images:
+    log-ingestor: log-anomaly-platform/log-ingestor:local
+    detector: log-anomaly-platform/detector:local
+    correlator: log-anomaly-platform/correlator:local
+    platform-api: log-anomaly-platform/platform-api:local
+    dashboard: log-anomaly-platform/dashboard:local

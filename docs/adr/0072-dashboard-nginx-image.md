@@ -1,6 +1,6 @@
 # 72. The dashboard's production image: nginx, as its own user, on the API's website
 
-- **Status:** Accepted
+- **Status:** Accepted. [ADR 0089](0089-the-platforms-charts.md): the API's address comes from `API_URL`, and the DNS server from the container's own settings, no longer from `nginx.conf`.
 - **Date:** 2026-12-23
 
 ## Context

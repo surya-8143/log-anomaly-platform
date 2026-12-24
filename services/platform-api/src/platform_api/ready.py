@@ -1,5 +1,5 @@
-"""/readyz (ADR 0059): whether the API can serve, for Compose's health check and, later,
-k3s's readiness probe. /healthz says only that the process answers.
+"""/readyz (ADR 0059): whether the API can serve, for Compose's health check and Kubernetes'
+startup probe. /healthz says only that the process answers.
 
 Ready means platform-db answers and the API's own migrations are all applied: without
 either, no route works, signing in included. The tables of the other services the API

@@ -1,0 +1,13 @@
+# Where platform-api is: the only part of nginx's settings that is not the same everywhere
+# (ADR 0089). When the container starts, the image's own script puts the values in and writes
+# /tmp/api.conf, which nginx.conf includes.
+
+# The container's own DNS server, from /etc/resolv.conf: Docker's, or Kubernetes'. Asked at
+# each request, so the dashboard starts without platform-api, and finds it at its new address
+# after a restart.
+resolver ${NGINX_LOCAL_RESOLVERS} valid=10s ipv6=off;
+
+# API_URL, with the host's full name: nginx does not complete a short one, as programs do.
+map "" $api {
+  default "${API_URL}";
+}

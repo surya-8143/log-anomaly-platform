@@ -1,0 +1,20 @@
+apiVersion: v2
+name: platform
+description: What watches the shop, from its log lines to the incidents on the dashboard. In a namespace of its own, `platform` (ADR 0088, 0089).
+version: 0.1.0
+dependencies:
+  # The only one to fetch: `helm dependency build deploy/helm/platform` packs it into charts/.
+  - name: library
+    version: 0.1.0
+    repository: file://../library
+  # These are in charts/ already.
+  - name: log-ingestor
+    version: 0.1.0
+  - name: detector
+    version: 0.1.0
+  - name: correlator
+    version: 0.1.0
+  - name: platform-api
+    version: 0.1.0
+  - name: dashboard
+    version: 0.1.0

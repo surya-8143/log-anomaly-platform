@@ -736,6 +736,8 @@ services:
       dockerfile: dashboard/Dockerfile
     image: log-anomaly-platform/dashboard:local
     profiles: [api]
+    environment:
+      API_URL: http://platform-api:8150
     ports:
       - "127.0.0.1:8160:8080" # http://localhost:8160, this machine only
     healthcheck:

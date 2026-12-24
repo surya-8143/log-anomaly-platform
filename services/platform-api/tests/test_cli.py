@@ -2,7 +2,10 @@
 never with a password in it."""
 
 import json
+import os
 import socket
+import subprocess
+import sys
 import threading
 import time
 from collections.abc import Iterator
@@ -11,10 +14,11 @@ from typing import Any
 import httpx
 import pytest
 from pydantic import SecretStr
+from sqlalchemy import create_engine, text
 
 from api_testing import JWT_SECRET, PASSWORD, ROLE, Logged, as_role
-from ingestor_testing import Database
-from platform_api.access import check_not_owner
+from ingestor_testing import Database, wait_until
+from platform_api.access import alone, check_not_owner
 from platform_api.cli import build_server, main
 from platform_api.config import Settings
 
@@ -84,6 +88,55 @@ def test_migrate_creates_the_admin_account_then_leaves_it(
     ]
     assert ADMIN_PASSWORD not in json.dumps(lines)
     assert database.scalar("SELECT role FROM api.users WHERE username = 'ada'") == "admin"
+
+
+def three_at_once(database: Database) -> list[subprocess.Popen[bytes]]:
+    """As when Kubernetes starts three copies of the API at the same moment (ADR 0089)."""
+    env = os.environ | {
+        "ADMIN_DATABASE_URL": database.url,
+        "DATABASE_URL": as_role(database.url),
+        "API_ADMIN_PASSWORD": ADMIN_PASSWORD,
+    }
+    command = [sys.executable, "-m", "platform_api", "migrate"]
+    return [subprocess.Popen(command, env=env, stdout=subprocess.PIPE) for _ in range(3)]  # noqa: S603
+
+
+def last_words(processes: list[subprocess.Popen[bytes]]) -> list[tuple[int, str]]:
+    told = [json.loads(one.communicate(timeout=60)[0].splitlines()[-1])["msg"] for one in processes]
+    return sorted(zip([one.returncode for one in processes], told, strict=True))
+
+
+def waiting(database: Database) -> tuple[int, int]:
+    """How many wait for another migrate, and how many for a table."""
+    count = "SELECT count(*) FROM pg_locks WHERE NOT granted AND locktype = "
+    return database.scalar(count + "'advisory'"), database.scalar(count + "'relation'")
+
+
+ONE_AFTER_THE_OTHER = [
+    (0, "admin account created"),
+    (0, "admin account unchanged"),
+    (0, "admin account unchanged"),
+]
+
+
+def test_nothing_is_made_while_another_migrate_runs(database: Database) -> None:
+    with alone(database.url):
+        three = three_at_once(database)
+        wait_until(lambda: waiting(database) == (3, 0), timeout_s=30)
+        assert database.scalar("SELECT to_regnamespace('api')::text") is None
+    assert last_words(three) == ONE_AFTER_THE_OTHER
+
+
+def test_the_next_migrate_waits_until_the_admin_account_is_made(
+    api: Database, database: Database
+) -> None:
+    engine = create_engine(database.url)
+    with engine.begin() as connection:  # the first one stops where it makes the account
+        connection.execute(text("LOCK TABLE api.users"))
+        three = three_at_once(database)
+        wait_until(lambda: waiting(database) == (2, 1), timeout_s=30)
+    engine.dispose()
+    assert last_words(three) == ONE_AFTER_THE_OTHER
 
 
 def test_settings_that_would_run_it_as_the_owner_stop_with_exit_code_2(

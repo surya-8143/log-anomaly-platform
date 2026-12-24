@@ -1,0 +1,4 @@
+apiVersion: v2
+name: correlator
+description: Groups anomalies into incidents and tells Discord (Python, ADR 0041).
+version: 0.1.0
