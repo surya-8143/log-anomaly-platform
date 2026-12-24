@@ -1,0 +1,4 @@
+apiVersion: v2
+name: orders-db
+description: The shop's orders (Postgres, ADR 0015).
+version: 0.1.0

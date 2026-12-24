@@ -1,0 +1,4 @@
+apiVersion: v2
+name: platform-db
+description: The platform's own database, lines, verdicts, incidents and accounts (Postgres, ADR 0026).
+version: 0.1.0

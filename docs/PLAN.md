@@ -423,6 +423,8 @@ log-anomaly-platform/
   - Postgres and Redpanda as StatefulSets with PVCs.
   - MLflow (artifacts on a PVC) as **ClusterIP only, not exposed**.
   - The OTel Collector as a DaemonSet.
+  - (a) What keeps data ([ADR 0090](adr/0090-stateful-services-on-kubernetes.md)): the three databases, Redpanda and MLflow as StatefulSets with a disk each, Toxiproxy, and a Job for Redpanda's topics, all from the same library chart. 45 planted mistakes, all caught. Tried on k3d with the running stack's live lines: nothing was lost when all five pods with a disk were deleted, killed, or removed with their release, and a broken update of a database can be taken back.
+  - (b) What moves the lines: the Collector, which reads the pods' logs on the machine, and the shop's traffic.
 - [ ] 10.4 Prometheus and Grafana via Helm, with dashboards and alert rules from `observability/`. chaos-controller gets RBAC that only allows deleting pods in the shop namespace.
 - [ ] 10.5 `task k8s:up`: create the k3d cluster, build and import the images, install the charts. Stay within ~8 GB.
 - [ ] 10.6 CI: helm lint, kubeconform, chart-testing.

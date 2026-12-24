@@ -53,7 +53,7 @@ services:
       - mlflow-db:/var/lib/postgresql/data
     # No published port: only the mlflow service can reach the database.
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U mlflow -d mlflow"]
+      test: [CMD, pg_isready, -h, 127.0.0.1, -U, mlflow, -d, mlflow]
       interval: 5s
       timeout: 3s
       retries: 20
@@ -118,7 +118,7 @@ services:
     volumes:
       - orders-db:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U orders -d orders"]
+      test: [CMD, pg_isready, -h, 127.0.0.1, -U, orders, -d, orders]
       interval: 5s
       timeout: 3s
       retries: 20
@@ -305,6 +305,8 @@ services:
       # Containers reach Kafka as redpanda:9092; programs on this machine as 127.0.0.1:19092.
       - --kafka-addr=internal://0.0.0.0:9092,external://0.0.0.0:19092
       - --advertise-kafka-addr=internal://redpanda:9092,external://127.0.0.1:19092
+      - --rpc-addr=127.0.0.1:33145 # for other nodes, of which there are none
+      - --advertise-rpc-addr=127.0.0.1:33145
     ports:
       - "127.0.0.1:19092:19092" # Kafka, for programs on this machine only
     volumes:
@@ -394,7 +396,7 @@ services:
     volumes:
       - platform-db:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U platform -d platform"]
+      test: [CMD, pg_isready, -h, 127.0.0.1, -U, platform, -d, platform]
       interval: 5s
       timeout: 3s
       retries: 20

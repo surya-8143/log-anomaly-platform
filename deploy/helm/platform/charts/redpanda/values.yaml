@@ -1,0 +1,36 @@
+image: redpandadata/redpanda:v26.3.2
+user: 101 # redpanda
+args:
+  - redpanda
+  - start
+  - --mode=dev-container
+  - --smp=1 # one CPU core
+  - --memory=768M # its own; the container has 1 GB in all
+  # `external` is for `kubectl port-forward`, on the machine that runs it, and for rpk in the
+  # pod, which may not call its own Service: rpk -X brokers=127.0.0.1:19092 topic list
+  - --kafka-addr=internal://0.0.0.0:9092,external://0.0.0.0:19092
+  - --advertise-kafka-addr=internal://redpanda:9092,external://127.0.0.1:19092
+  - --rpc-addr=127.0.0.1:33145 # for other nodes, of which there are none
+  - --advertise-rpc-addr=127.0.0.1:33145
+port: 9092
+ports: { admin: 9644 }
+setup:
+  command: [/bin/sh, /scripts/create-topics.sh]
+  files:
+    /scripts/create-topics.sh: files/create-topics.sh
+  env:
+    RPK_BROKERS: redpanda:9092
+    RPK_ADMIN_HOSTS: redpanda:9644
+  resources:
+    requests: { cpu: 10m, memory: 64Mi }
+    limits: { memory: 128Mi }
+probes:
+  live: [/bin/sh, -c, "rpk cluster health | grep -Eq 'Healthy:.+true'"]
+resources:
+  requests: { cpu: 100m, memory: 384Mi }
+  limits: { memory: 1Gi }
+# The topics may hold 4.6 GB in all (files/create-topics.sh).
+volume: { path: /var/lib/redpanda/data, size: 6Gi }
+scratch: [/etc/redpanda] # where it writes its settings
+network:
+  from: [log-ingestor, detector, correlator, platform-api]
