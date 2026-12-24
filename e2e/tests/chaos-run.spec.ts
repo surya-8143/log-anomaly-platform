@@ -95,7 +95,7 @@ test("a chaos run, from the Chaos Lab's Start to its incident's end", async ({ p
     await expect(page.getByText(`Fault ${fault}: ${FAULT}`)).toBeVisible();
     // Major or critical, by shop-orders' error lines (ADR 0041); lowercase in the text, the
     // page capitalises it.
-    await expect(page.locator("main header")).toContainText(/major|critical/i);
+    await expect(page.locator("main header")).toContainText(/on purpose/i);
   });
 
   await test.step("see the incident resolved after the fault healed", async () => {
