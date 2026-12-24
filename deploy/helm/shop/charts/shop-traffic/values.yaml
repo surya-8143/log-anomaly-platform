@@ -1,0 +1,22 @@
+image: grafana/k6:2.4.0
+user: 12345 # as in the image
+args: [run, --quiet, /scripts/src/traffic.ts]
+# Nobody calls it, so it has no port, and nothing to ask whether it works. It ends after a day
+# and is started again.
+env:
+  K6_NO_USAGE_REPORT: "true" # no usage statistics sent to Grafana Labs
+  TRAFFIC_BASE_URL: http://shop-storefront:8100
+files:
+  /scripts/src/choices.ts: files/choices.ts
+  /scripts/src/journeys.ts: files/journeys.ts
+  /scripts/src/profile.ts: files/profile.ts
+  /scripts/src/settings.ts: files/settings.ts
+  /scripts/src/traffic.ts: files/traffic.ts
+resources:
+  requests: { cpu: 50m, memory: 96Mi }
+  limits: { memory: 256Mi }
+# Two would be twice as many shoppers.
+single: true
+network:
+  to:
+    shop-storefront: 8100

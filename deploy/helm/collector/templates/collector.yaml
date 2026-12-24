@@ -1,0 +1,61 @@
+# One pod on each machine, for the log files there. It is not made by library.service, whose
+# pods never see the machine and are never root.
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  {{- include "library.metadata" . | nindent 2 }}
+spec:
+  revisionHistoryLimit: 3
+  # The old pod is gone before the new one starts: both would write to the same folder.
+  updateStrategy:
+    type: RollingUpdate
+    rollingUpdate: {maxSurge: 0, maxUnavailable: 1}
+  selector:
+    matchLabels:
+      {{- include "library.selector" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "library.selector" . | nindent 8 }}
+        app.kubernetes.io/part-of: log-anomaly-platform
+      # A changed file starts a new pod.
+      annotations:
+        files: {{ include "library.fileTexts" (dict "chart" . "files" .Values.files) | sha256sum }}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      # Only root may read the log files. It is root without any of root's rights: it may
+      # open what belongs to root, and that is all (library.container).
+      securityContext:
+        runAsUser: 0
+        seccompProfile: {type: RuntimeDefault}
+      volumes:
+        - name: tmp
+          emptyDir: {medium: Memory, sizeLimit: 64Mi}
+        - name: files
+          configMap: {name: {{ .Chart.Name }}}
+        - name: logs
+          hostPath: {path: /var/log/pods, type: Directory}
+        # How far each file was read, and the lines that wait for Redpanda. On the machine,
+        # like the files: a new pod goes on where the old one stopped.
+        - name: state
+          hostPath: {path: /var/lib/log-anomaly-collector, type: DirectoryOrCreate}
+      containers:
+        - name: {{ .Chart.Name }}
+          ports:
+            - {name: main, containerPort: {{ .Values.port }}}
+          readinessProbe:
+            {{- include "library.probe" "/" | nindent 12 }}
+            periodSeconds: 5
+          livenessProbe:
+            {{- include "library.probe" "/" | nindent 12 }}
+            initialDelaySeconds: 30
+            periodSeconds: 10
+          {{- include "library.container" (dict "chart" . "settings" .Values) | nindent 10 }}
+            # Two more of the volumeMounts, with which library.container ends.
+            - {name: logs, mountPath: /var/log/pods, readOnly: true}
+            - {name: state, mountPath: /var/lib/otelcol/file_storage}
+---
+{{ include "library.files" (dict "chart" . "name" .Chart.Name "files" .Values.files) }}
+---
+{{ include "library.networkPolicy" . }}

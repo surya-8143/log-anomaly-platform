@@ -14,7 +14,10 @@ migrate:
   secrets:
     ORDERS_DB_PASSWORD: orders-db-password
 probes:
-  live: /healthz
+  # Asked as often as in Compose, since each answer is a line in the log and the detector
+  # knows how many there are a minute. Those of /metrics are not logged.
+  ready: /healthz
+  live: /metrics
   # The database answers. Only at the start: a pod that is taken out of service while the
   # database is down cannot say so, and its error lines are what the detector reads.
   started: /readyz

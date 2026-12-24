@@ -18,3 +18,5 @@ dependencies:
     version: 0.1.0
   - name: shop-storefront
     version: 0.1.0
+  - name: shop-traffic
+    version: 0.1.0

@@ -1,0 +1,4 @@
+apiVersion: v2
+name: shop-traffic
+description: Simulated shoppers (ADR 0019), as many as the time of day asks for.
+version: 0.1.0

@@ -419,12 +419,12 @@ log-anomaly-platform/
   - PodDisruptionBudgets and NetworkPolicies
   - (a) The library chart and the shop ([ADR 0088](adr/0088-helm-charts.md)): one template holds the rules for every service, a service's chart is its settings. Two umbrella charts instead of one, `shop` and `platform`, each with its own namespace. The tests compare the charts with Compose, and the network rules with the addresses in the settings. 25 planted mistakes, all caught. Tried on k3d: a purchase went through, every call that no chart names was refused, and replacing two services under load lost no request.
   - (b) The platform's five services ([ADR 0089](adr/0089-the-platforms-charts.md)). Only the API is scaled and has a PodDisruptionBudget. The ingestor is not, unlike planned: it must run alone, and one keeps up with 2,000 lines a second. It, the detector and the correlator stop before the next one starts, because their lock in the database is lost when the database restarts. 42 planted mistakes, all caught. Tried on k3d with the running stack's live lines: none was lost while the services were replaced, and replacing the API under load failed no request.
-- [ ] 10.3 Stateful parts:
+- [x] 10.3 Stateful parts:
   - Postgres and Redpanda as StatefulSets with PVCs.
   - MLflow (artifacts on a PVC) as **ClusterIP only, not exposed**.
   - The OTel Collector as a DaemonSet.
   - (a) What keeps data ([ADR 0090](adr/0090-stateful-services-on-kubernetes.md)): the three databases, Redpanda and MLflow as StatefulSets with a disk each, Toxiproxy, and a Job for Redpanda's topics, all from the same library chart. 45 planted mistakes, all caught. Tried on k3d with the running stack's live lines: nothing was lost when all five pods with a disk were deleted, killed, or removed with their release, and a broken update of a database can be taken back.
-  - (b) What moves the lines: the Collector, which reads the pods' logs on the machine, and the shop's traffic.
+  - (b) What moves the lines ([ADR 0091](adr/0091-the-collector-on-kubernetes.md)): the Collector as a DaemonSet in a namespace of its own, the only one whose pods may see the machine, with the same configuration as in Compose, and the shop's traffic. 41 planted mistakes; one was missed and has a test now. Tried on k3d with the cluster's own traffic, every line compared with the log files: none was lost when the shop was replaced, the Collector killed or removed, or Redpanda away for 6.5 minutes. That last trial first lost 254 lines: the Collector gave up after 5 minutes, in Compose too, which is corrected.
 - [ ] 10.4 Prometheus and Grafana via Helm, with dashboards and alert rules from `observability/`. chaos-controller gets RBAC that only allows deleting pods in the shop namespace.
 - [ ] 10.5 `task k8s:up`: create the k3d cluster, build and import the images, install the charts. Stay within ~8 GB.
 - [ ] 10.6 CI: helm lint, kubeconform, chart-testing.

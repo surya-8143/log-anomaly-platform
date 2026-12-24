@@ -11,7 +11,8 @@ and its values.yaml says the rest. All of the keys it may have:
   image      of a program that is not ours. Ours are in global.images
   user       the number of the user it runs as, where the image has none
   args       what it is started with, if not as the image says
-  port       the port it answers on
+  port       the port it answers on. One without a port is called by nobody: it has no
+             Service and no probes
   ports      more of them, by name
   env        settings, by the names of the environment variables. One can use a secret's
              variable: postgresql://orders:$(ORDERS_DB_PASSWORD)@...
@@ -23,7 +24,8 @@ and its values.yaml says the rest. All of the keys it may have:
   setup      what runs once the service answers, and again when it has changed: the same, with
              files and resources of its own. It may call this service and nobody else
   probes     a path, or a command as a list. live: the process answers, or it is restarted.
-             started: it can begin to work; the same if not given
+             ready: it gets requests. started: it can begin to work. Both are the same as
+             live if not given
   resources  as in Kubernetes
   scale      min, max: how many copies. cpu: what each may use on average before there is one
              more. Without it there is one copy
@@ -50,8 +52,10 @@ and its values.yaml says the rest. All of the keys it may have:
 {{- fail (printf "%s: volume needs user, who owns the files" .Chart.Name) }}
 {{- end }}
 {{- include "library.workload" . }}
+{{- if .Values.port }}
 ---
 {{ include "library.address" . }}
+{{- end }}
 ---
 {{ include "library.networkPolicy" . }}
 {{- if .Values.files }}
@@ -121,8 +125,9 @@ spec:
         resources:
           requests: {storage: {{ .Values.volume.size }}}
   {{- else if .Values.single }}
-  # The old pod is gone before the new one starts. Its lock in the database is not enough: it
-  # is lost, unnoticed, when the database restarts (ADR 0089).
+  # The old pod is gone before the new one starts: two would do the work twice. The lock that
+  # some hold in the database is not enough: it is lost, unnoticed, when the database restarts
+  # (ADR 0089).
   strategy:
     type: Recreate
   {{- else }}
@@ -158,6 +163,7 @@ spec:
           args: {{ toJson . }}
           {{- end }}
           {{- include "library.container" (dict "chart" . "settings" .Values "folders" true) | nindent 10 }}
+          {{- if .Values.port }}
           ports:
             - {name: main, containerPort: {{ .Values.port }}}
             {{- range $name, $port := .Values.ports }}
@@ -165,12 +171,12 @@ spec:
             {{- end }}
           # Two minutes to start. After that the others take over.
           startupProbe:
-            {{- include "library.probe" ($probes.started | default $probes.live) | nindent 12 }}
+            {{- include "library.probe" ($probes.started | default $probes.ready | default $probes.live) | nindent 12 }}
             periodSeconds: 2
             failureThreshold: 60
           readinessProbe:
-            {{- include "library.probe" $probes.live | nindent 12 }}
-            periodSeconds: 5
+            {{- include "library.probe" ($probes.ready | default $probes.live) | nindent 12 }}
+            periodSeconds: 10
             failureThreshold: 2
           {{- if not .Values.volume }}
           livenessProbe:
@@ -182,6 +188,7 @@ spec:
           lifecycle:
             preStop:
               sleep: {seconds: 5}
+          {{- end }}
 {{- end }}
 
 
@@ -294,6 +301,19 @@ spec:
     {{- range $name, $port := .Values.ports }}
     - {name: {{ $name }}, port: {{ $port }}, targetPort: {{ $name }}}
     {{- end }}
+{{- end }}
+
+
+{{/* In its namespace nobody may call anybody, unless a chart says so (ADR 0088). */}}
+{{- define "library.defaultDeny" -}}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny
+  namespace: {{ .Release.Namespace }}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
 {{- end }}
 
 

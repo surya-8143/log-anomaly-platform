@@ -43,7 +43,7 @@ The same Docker also runs other projects' containers (crop_diagnosis, chronosmes
   - **Batches:** a message is sent after 1 s or at 100 records, with at most 500 records. That stays under Redpanda's 1 MB message limit, even with stack traces. Messages are compressed with zstd.
   - Batching sits in the exporter, because the `batch` processor is deprecated for logs in 0.167.
 - **Restarts:** the `file_storage` extension, on a Docker volume, stores where each file was read up to and the queue of lines waiting for Redpanda. A restart neither sends lines again nor skips any. On the very first start, files already there are read from their end (`start_at: end`); later files are read from their beginning.
-- **Memory:** `memory_limiter` at 200 MiB in a 256 MB container. Above that it stops taking lines, and the reader waits instead of being killed.
+- **Memory:** `memory_limiter` at 200 MiB in a 256 MB container. Above that it stops taking lines, and the reader waits instead of being killed. (_Corrected by [ADR 0091](0091-the-collector-on-kubernetes.md)_: the reader did not wait, it dropped the lines, also when Redpanda was away for more than about 5 minutes. Now it waits.)
 - **Health:** the image holds only the Collector, with no shell to run a Compose health check. The `health_check` extension (`:13133`, not published) is there for Kubernetes' probes in Phase 10.
 - **Tests:** `deploy/tests/test_otel_collector.py` runs the Collector with the real config against a fake Docker log folder and a test Redpanda. It checks:
   - only the shop's lines are sent;
