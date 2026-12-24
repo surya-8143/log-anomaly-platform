@@ -5,6 +5,7 @@
     python scripts/release.py version v1.2.3   name the listed images by a version too
     python scripts/release.py commit           the commit that the listed images were built from
     python scripts/release.py verify           whether the listed images are really ours
+    python scripts/release.py contents <service>   the packages in a listed image
 
 An image is ghcr.io/surya-8143/log-anomaly-platform/<service>:<commit>, for amd64 and arm64.
 The tag says which code it is; the digest, which build: a weekly rebuild takes the updates of
@@ -12,8 +13,8 @@ the Linux packages and moves the tag. So the list, which is what gets deployed, 
 is images.json on the branch `deploy`, a commit for each release.
 
 The signatures are cosign's, without a key: GitHub tells Sigstore which workflow is running, and
-that is what the signature says. `verify` accepts only release.yml on main. It needs no
-account, on any machine with Docker.
+that is what the signature says. `verify` and `contents` accept only release.yml on main. They
+need no account, on any machine with Docker.
 
 Only the standard library, and nothing installed: CI runs this without uv.
 """
@@ -21,6 +22,7 @@ Only the standard library, and nothing installed: CI runs this without uv.
 from __future__ import annotations
 
 import argparse
+import base64
 import json
 import os
 import re
@@ -189,10 +191,15 @@ def check(images: dict[str, str]) -> None:
             raise SystemExit(f"{service} is for {sorted(each)}, not {list(PROCESSORS)}")
         cosign("verify", *SIGNER, published)
         for of_processor in each.values():
-            alone = f"{REGISTRY}/{service}@{of_processor}"
-            cosign("verify-attestation", "--type", "cyclonedx", *SIGNER, alone)
+            signed_contents(service, of_processor)
 
     for_each(one, list(images))
+
+
+def signed_contents(service: str, digest: str) -> str:
+    """One processor's image's SBOM as cosign gives it, once it has verified who signed it."""
+    image = f"{REGISTRY}/{service}@{digest}"
+    return cosign("verify-attestation", "--type", "cyclonedx", *SIGNER, image)
 
 
 def record(listing: dict[str, Any]) -> None:
@@ -279,6 +286,25 @@ def verify() -> None:
     )
 
 
+def contents(service: str) -> None:
+    """What is in an image, from its SBOM. The two processors' have the same packages."""
+    images = listed()["images"]
+    if service not in images:
+        raise SystemExit(f"{service} is not one of {', '.join(images)}")
+    pull(COSIGN)
+    told = signed_contents(service, inspect(images[service])[1][PROCESSORS[0]])
+    # A line of JSON for each signature; the newest build's image has one.
+    statement = json.loads(base64.b64decode(json.loads(told.splitlines()[0])["payload"]))
+    packages = {
+        (one["name"], one.get("version", ""))
+        for one in statement["predicate"]["components"]
+        if one["type"] == "library"
+    }
+    for name, number in sorted(packages):
+        print(f"{name} {number}")
+    print(f"{len(packages)} packages in {images[service]}")
+
+
 # ---------------------------------------------------------------- the command
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=(__doc__ or "").split("\n\n")[0])
@@ -287,9 +313,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     for name in plain:
         steps.add_parser(name)
     steps.add_parser("version").add_argument("name", help="v1.2.3")
+    steps.add_parser("contents").add_argument("service", help="detector, dashboard, ...")
     args = parser.parse_args(argv)
     if args.step == "version":
         version(args.name)
+    elif args.step == "contents":
+        contents(args.service)
     else:
         plain[args.step]()
     return 0

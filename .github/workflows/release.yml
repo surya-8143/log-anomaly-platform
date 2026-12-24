@@ -9,28 +9,23 @@ jobs:
     name: stranger
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    env:
-      INDEX: ghcr.io/surya-8143/log-anomaly-platform/detector@sha256:6f0439cd1efee5d0a5c8f94d5af95baae82ea2a30c5d4dea7ac826e2512d0046
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Without an account, the branch's own signer
-        run: time env -u GITHUB_ACTIONS python3 scripts/release.py verify
-      - name: The real rule refuses them
+      - name: Contents
         run: |
-          sed -i 's#release.yml@refs/heads/ci/release-images#release.yml@refs/heads/main#' scripts/release.py
-          if env -u GITHUB_ACTIONS python3 scripts/release.py verify; then echo "ACCEPTED"; exit 1; fi
-      - name: The contents
-        if: always()
+          env -u GITHUB_ACTIONS python3 scripts/release.py contents detector || true
+          env -u GITHUB_ACTIONS python3 scripts/release.py contents shop-payments || true
+      - name: Shape
         run: |
-          C=$(python3 -c 'import sys; sys.path.insert(0, "scripts"); import release; print(release.COSIGN)')
-          docker image inspect "$C" --format 'cosign {{.Size}}'
-          for how in "download attestation --platform linux/amd64" "download attestation" "tree"; do
-            echo "== $how"; docker run --rm -e HOME=/tmp "$C" $how "$INDEX" > out.txt 2> err.txt || true
-            wc -c out.txt; head -c 400 out.txt; tail -3 err.txt; done
-      - name: The image runs
-        if: always()
-        run: |
-          docker run --rm --network none "$INDEX" python -c "import detector, platform; print('detector on', platform.machine())"
-          docker run --rm --network none "$INDEX" detector --help | head -5
+          python3 - <<'PY'
+          import os, sys, json
+          os.environ.pop("GITHUB_ACTIONS")
+          sys.path.insert(0, "scripts")
+          import release
+          i = release.listed()["images"]["detector"]
+          d = release.inspect(i)[1]
+          t = release.signed_contents("detector", d["amd64"])
+          print(len(t), len(t.splitlines()), t[:300])
+          PY
