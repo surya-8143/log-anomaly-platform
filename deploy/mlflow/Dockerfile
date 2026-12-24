@@ -20,7 +20,7 @@ RUN pip install "mlflow==${MLFLOW_VERSION}" "psycopg2-binary==${PSYCOPG2_VERSION
 # What Debian has fixed since the base image was built (ADR 0084).
 RUN apt-get update && apt-get upgrade -y && rm -rf /var/lib/apt/lists/*
 
-# Run as an ordinary user, not root.
-USER mlflow
+# mlflow, by its number: Kubernetes cannot tell from a name that it is not root.
+USER 10001
 WORKDIR /home/mlflow
 EXPOSE 5000

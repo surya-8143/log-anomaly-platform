@@ -411,7 +411,8 @@ log-anomaly-platform/
 
 ### Phase 10: Kubernetes (local k3d)
 
-- [ ] 10.1 Harden the Dockerfiles: multi-stage, slim, non-root, read-only root filesystem where possible.
+- [x] 10.1 Harden the Dockerfiles: multi-stage, slim, non-root, read-only root filesystem where possible.
+  - [ADR 0087](adr/0087-containers-that-change-nothing.md): every image ends with a numbered user, since Kubernetes cannot tell from a name that it is not root. In Compose, all 16 services that run our images have a read-only file system, a `/tmp` in memory and none of root's rights, so the end-to-end test proves that they work that way. 13 planted mistakes, all caught.
 - [ ] 10.2 Helm: one chart per service plus an umbrella chart, with `values-local.yaml` and `values-prod.yaml`. Each includes:
   - Probes, resource requests and limits
   - HPAs for the API and the ingestor

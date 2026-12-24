@@ -36,8 +36,8 @@ ENV NODE_ENV=production
 WORKDIR /app
 COPY --from=packages /app ./
 COPY --from=build /src/services/shop-storefront/dist services/shop-storefront/dist
-# The image's ordinary user, not root.
-USER node
+# node, the image's ordinary user, by its number: Kubernetes cannot tell from a name that it is not root.
+USER 1000
 WORKDIR /app/services/shop-storefront
 EXPOSE 8100
 CMD ["node", "dist/server.js"]
