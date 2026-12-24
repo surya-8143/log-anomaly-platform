@@ -96,6 +96,8 @@ def test_what_it_cannot_place_affects_everything(path: str) -> None:
         ("deploy/redpanda/create-topics.sh", "libs/py-common", "services/detector"),
         ("deploy/mlflow/Dockerfile", "services/detector", "ml"),
         ("loadtest/src/choices.ts", "deploy", "dashboard"),
+        ("observability/prometheus/alerts.yml", "deploy", "services/detector"),
+        ("services/shop-orders/src/shop_orders/telemetry.py", "deploy", "services/detector"),
     ],
 )
 def test_who_is_affected(path: str, affected: str, spared: str) -> None:
@@ -126,6 +128,7 @@ def test_several_files_affect_what_each_does() -> None:
         ("scripts/cover.py", False, False),
         ("deploy/otel-collector/config.yaml", True, True),
         ("deploy/helm/shop/values.yaml", False, False),  # Compose does not read the charts
+        ("observability/grafana/dashboards/shop.json", False, False),  # not in either
         ("e2e/tests/chaos-run.spec.ts", False, True),
         ("deploy/tests/stack_testing.py", False, True),
         ("services/detector/tests/test_detect.py", False, False),

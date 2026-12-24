@@ -1,0 +1,140 @@
+# When somebody should look at the platform (ADR 0093). Each rule is tried in
+# deploy/tests/alerts_test.yml: that it fires when it should, and not in normal operation.
+#
+# There is none about the shop: what goes wrong there is for the platform to find.
+#
+# critical: detection does not work, or nobody hears of what it finds. warning: it works, and
+# something is wrong.
+groups:
+  - name: platform
+    rules:
+      - alert: ServiceDown
+        # The API is found by asking DNS, so when all its copies are gone there is no `up`.
+        expr: up{part="platform"} == 0 or absent(up{job="platform-api"})
+        for: 2m
+        labels: { severity: critical }
+        annotations:
+          summary: "{{ $labels.job }} does not answer"
+          description: Is it running? If it is, its last log lines say why it stops.
+
+      - alert: ServiceKeepsRestarting
+        expr: changes(process_start_time_seconds{part="platform"}[30m]) >= 3
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $labels.job }} started again {{ $value }} times in half an hour"
+          description: It ends itself when it cannot go on, or was killed for its memory. The log lines before each start say which.
+
+      # ------------------------------------------------------------ from a line to an incident
+      - alert: NoLogLines
+        # Even without shoppers there are some: each answer to a health check is one. After a
+        # start there is no number for a service until its first line, hence the `or`.
+        expr: >-
+          (sum(rate(ingestor_records_total[5m])) or vector(0)) == 0
+          and on () up{job="log-ingestor"} == 1
+        for: 3m
+        labels: { severity: critical }
+        annotations:
+          summary: No log lines arrive
+          description: Either the shop writes none, or the Collector or Redpanda does not pass them on. If messages wait for log-ingestor, it is the one that hangs.
+
+      - alert: DetectionLate
+        # Normally 16 to 23 seconds. By when Prometheus asked, which can be 15 seconds ago, not by
+        # the time now. Without lines the detector's clock stands still, which NoLogLines says.
+        expr: >-
+          timestamp(detector_watermark_timestamp_seconds) - detector_watermark_timestamp_seconds > 120
+          and on () sum(rate(ingestor_records_total[5m])) > 0
+        for: 3m
+        labels: { severity: critical }
+        annotations:
+          summary: "The detector is {{ $value | humanizeDuration }} behind"
+          description: An incident would be found that much later. Whose messages wait shows who is slow, the ingestor or the detector.
+
+      - alert: IncidentsLate
+        # Normally up to 65 seconds: the detector tells it once a minute how far it is.
+        expr: >-
+          detector_watermark_timestamp_seconds
+          - on () correlator_judged_until_timestamp_seconds > 180
+        for: 3m
+        labels: { severity: critical }
+        annotations:
+          summary: "The correlator is {{ $value | humanizeDuration }} behind the detector"
+          description: Anomalies are found and not made into incidents.
+
+      - alert: MessagesBroken
+        # Skipped by whoever reads them. The topics' contracts are in contracts/.
+        expr: >-
+          (
+            increase(ingestor_rejected_messages_total[15m])
+            + increase(ingestor_rejected_records_total[15m])
+            + increase(ingestor_contract_violations_total[15m])
+          ) > 0
+          or increase(detector_invalid_messages_total[15m]) > 0
+          or increase(correlator_invalid_messages_total[15m]) > 0
+          or sum by (job) (increase(platform_api_live_messages_total{outcome="broken"}[15m])) > 0
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $labels.job }} skips messages it cannot read"
+          description: A mistake in the service that wrote them. The log lines of {{ $labels.job }} say what is wrong with each.
+
+      - alert: LogStorageFilling
+        # Three quarters of platform-db's disk in Kubernetes, 5 GiB.
+        expr: ingestor_stored_bytes > 4e9
+        labels: { severity: warning }
+        annotations:
+          summary: "The log lines take {{ $value | humanize1024 }}B"
+          description: Keep fewer days (RETENTION_DAYS of log-ingestor), or give platform-db a larger disk.
+
+      # ------------------------------------------------------------ models
+      - alert: ModelRefused
+        # Stays until the detector is started again: it never tries that version twice.
+        expr: detector_model_versions_refused_total > 0
+        labels: { severity: warning }
+        annotations:
+          summary: "The detector refused the newest champion of {{ $labels.model }}"
+          description: It goes on with the version before. The dashboard's page Models says why.
+
+      - alert: RegistryUnreachable
+        # It asks MLflow every half minute.
+        expr: increase(detector_registry_errors_total[15m]) >= 5
+        labels: { severity: warning }
+        annotations:
+          summary: The detector cannot reach MLflow
+          description: It goes on with the models it has. A new one is not noticed.
+
+      # ------------------------------------------------------------ who is told
+      - alert: DiscordRefuses
+        expr: correlator_notifier_stopped == 1
+        labels: { severity: critical }
+        annotations:
+          summary: Discord refuses the webhook, so nobody is told of incidents
+          description: It was deleted, or its address is wrong. After a correction, start the correlator again.
+
+      - alert: IncidentNotTold
+        expr: sum by (job) (increase(correlator_notifications_total{outcome!="sent"}[1h])) > 0
+        labels: { severity: warning }
+        annotations:
+          summary: Discord was not told of an incident
+          description: The message was refused, or too old when Discord could be reached again. The incident is on the dashboard.
+
+      - alert: ApiFailing
+        expr: >-
+          sum by (job) (rate(http_server_request_duration_seconds_count{job="platform-api", status_code=~"5.."}[5m]))
+          / sum by (job) (rate(http_server_request_duration_seconds_count{job="platform-api"}[5m]))
+          > 0.05
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $value | humanizePercentage }} of the API's answers are errors"
+          description: The dashboard shows gaps. The API's log lines name the request and the reason.
+
+      - alert: ApiSlow
+        # The load test's limit is 0.3 s (docs/results/performance.md).
+        expr: >-
+          histogram_quantile(0.95, sum by (job, le) (
+            rate(http_server_request_duration_seconds_bucket{job="platform-api", route!~"/healthz|/readyz"}[5m])
+          )) > 0.5
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "One in twenty of the API's answers takes {{ $value | humanizeDuration }} or more"
+          description: Too many requests for its copies, or a slow database.

@@ -1,0 +1,4 @@
+apiVersion: v2
+name: prometheus
+description: Reads the numbers of every service, keeps them for two weeks and checks the alert rules (ADR 0093).
+version: 0.1.0

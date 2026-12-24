@@ -1,8 +1,9 @@
 {{/*
 A service (ADR 0088): its Deployment, the Service that others reach it by, and the
 NetworkPolicy that says who they are; with `scale`, also what changes the number of its copies
-and what protects them (ADR 0089); with `volume`, a StatefulSet and its disk (ADR 0090); with
-`kubernetes`, an account (ADR 0092).
+and what protects them (ADR 0089), and `<name>-copies`, a name in DNS that leads to each of
+them (ADR 0093); with `volume`, a StatefulSet and its disk (ADR 0090); with `kubernetes`, an
+account (ADR 0092).
 A chart's templates/service.yaml is one line,
 
   {{ include "library.service" . }}
@@ -36,13 +37,14 @@ and its values.yaml says the rest. All of the keys it may have:
   scratch    folders it can write to, like /tmp: in memory, and gone with the pod
   kubernetes true: it may talk to Kubernetes, as an account with its name. The account may do
              nothing until a Role somewhere says so
+  namespaces where else a name such as `detector` is looked for, after its own namespace
   network    from:     who may call it, as `name` or `namespace/name`, on another port than
                        the first with `:port` after it
              to:       whom it may call, and on which port. DNS is always allowed
              internet: whether it may call addresses outside, by HTTPS
 */}}
 {{- define "library.service" -}}
-{{- $keys := list "global" "image" "user" "args" "port" "ports" "env" "secrets" "files" "migrate" "setup" "probes" "resources" "scale" "single" "volume" "scratch" "kubernetes" "network" }}
+{{- $keys := list "global" "image" "user" "args" "port" "ports" "env" "secrets" "files" "migrate" "setup" "probes" "resources" "scale" "single" "volume" "scratch" "kubernetes" "namespaces" "network" }}
 {{- range $key := keys .Values | sortAlpha }}
 {{- if not (has $key $keys) }}
 {{- fail (printf "%s: no such setting: %s" $.Chart.Name $key) }}
@@ -74,6 +76,8 @@ and its values.yaml says the rest. All of the keys it may have:
 {{ include "library.setup" . }}
 {{- end }}
 {{- if .Values.scale }}
+---
+{{ include "library.copies" . }}
 ---
 {{ include "library.scaler" . }}
 ---
@@ -224,6 +228,13 @@ serviceAccountName: {{ .chart.Chart.Name }}
 # Otherwise Kubernetes sets variables such as MLFLOW_PORT=tcp://10.43.0.7:5000 for every
 # Service, and a program with a setting of that name reads it.
 enableServiceLinks: false
+{{- with $values.namespaces }}
+dnsConfig:
+  searches:
+    {{- range . }}
+    - {{ . }}.svc.cluster.local
+    {{- end }}
+{{- end }}
 securityContext:
   runAsNonRoot: true
   seccompProfile: {type: RuntimeDefault}
@@ -324,6 +335,26 @@ spec:
     {{- range $name, $port := .Values.ports }}
     - {name: {{ $name }}, port: {{ $port }}, targetPort: {{ $name }}}
     {{- end }}
+{{- end }}
+
+
+{{/* The usual address leads to one copy, another each time. This one has no address of its own:
+DNS answers with those of all the pods, also of one that is not ready, which is the one to hear
+of. */}}
+{{- define "library.copies" -}}
+{{- $name := printf "%s-copies" .Chart.Name -}}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "library.labels" (dict "chart" . "name" $name) | nindent 4 }}
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector:
+    {{- include "library.selector" . | nindent 4 }}
 {{- end }}
 
 

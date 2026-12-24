@@ -43,6 +43,13 @@ def test_only_the_chaos_controller_reaches_docker() -> None:
     assert reaching == {"chaos-controller"}
 
 
+def test_nothing_is_published_beyond_this_machine() -> None:
+    """Without an address in front, a port is open to the whole network, past the firewall."""
+    published = [port for service in SERVICES.values() for port in service.get("ports", [])]
+    assert published
+    assert [port for port in published if not port.startswith("127.0.0.1:")] == []
+
+
 def test_our_images_are_all_looked_at() -> None:
     assert len(DOCKERFILES) == 10
     found = {

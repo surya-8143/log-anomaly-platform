@@ -1,0 +1,4 @@
+apiVersion: v2
+name: grafana
+description: Draws what Prometheus has read. All of its settings and dashboards are files (ADR 0093).
+version: 0.1.0

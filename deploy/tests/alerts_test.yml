@@ -1,0 +1,378 @@
+# The alert rules (observability/prometheus/alerts.yml, ADR 0093) on made-up numbers, for
+# `promtool test rules` (test_observability.py). Each rule fires when it should, with these
+# words, and stays quiet in the first test, which is normal operation. The clock starts at 0,
+# so a time is also the number of seconds since.
+#
+# "0+3x40" is 0, then 3 more every 30 seconds, 40 times; "_x2 1x20" is 1 from the third time on.
+rule_files: [/etc/prometheus/alerts.yml]
+evaluation_interval: 30s
+fuzzy_compare: true
+
+tests:
+  - name: normal operation
+    interval: 30s
+    input_series:
+      - { series: 'up{job="shop-orders", part="shop"}', values: "1x240" }
+      - { series: 'up{job="log-ingestor", part="platform"}', values: "1x240" }
+      - { series: 'up{job="detector", part="platform"}', values: "1x240" }
+      - { series: 'up{job="platform-api", part="platform"}', values: "1x240" }
+      # An update of the detector after 50 minutes.
+      - series: 'process_start_time_seconds{job="detector", part="platform"}'
+        values: "10x100 3010x140"
+      - { series: 'ingestor_records_total{service="shop-orders"}', values: "0+10x240" }
+      - { series: ingestor_rejected_messages_total, values: "0x240" }
+      - { series: ingestor_rejected_records_total, values: "0x240" }
+      - { series: ingestor_contract_violations_total, values: "0x240" }
+      - { series: detector_invalid_messages_total, values: "0x240" }
+      - { series: correlator_invalid_messages_total, values: "0x240" }
+      - {
+          series: 'platform_api_live_messages_total{job="platform-api", outcome="broken"}',
+          values: "0x240",
+        }
+      - {
+          series: 'platform_api_live_messages_total{job="platform-api", outcome="framed"}',
+          values: "0+9x240",
+        }
+      - { series: ingestor_stored_bytes, values: "4e8x240" }
+      # 18 seconds behind, and the correlator 65 more.
+      - { series: 'detector_watermark_timestamp_seconds{job="detector"}', values: "-18+30x240" }
+      - {
+          series: 'correlator_judged_until_timestamp_seconds{job="correlator"}',
+          values: "-83+30x240",
+        }
+      # MLflow away for a minute.
+      - { series: detector_registry_errors_total, values: "0x50 1 2x189" }
+      - { series: correlator_notifier_stopped, values: "0x240" }
+      - {
+          series: 'correlator_notifications_total{job="correlator", outcome="sent"}',
+          values: "0x50 2x190",
+        }
+      - {
+          series: 'correlator_notifications_total{job="correlator", outcome="expired"}',
+          values: "0x240",
+        }
+      # The dashboard is open, with one failed answer.
+      - {
+          series: 'http_server_request_duration_seconds_count{job="platform-api", route="/api/logs", status_code="200"}',
+          values: "0+3x240",
+        }
+      - {
+          series: 'http_server_request_duration_seconds_count{job="platform-api", route="/api/logs", status_code="500"}',
+          values: "0x60 1x180",
+        }
+      - {
+          series: 'http_server_request_duration_seconds_bucket{job="platform-api", route="/api/logs", le="0.25"}',
+          values: "0+3x240",
+        }
+      - {
+          series: 'http_server_request_duration_seconds_bucket{job="platform-api", route="/api/logs", le="1"}',
+          values: "0+3x240",
+        }
+      - {
+          series: 'http_server_request_duration_seconds_bucket{job="platform-api", route="/api/logs", le="+Inf"}',
+          values: "0+3x240",
+        }
+    promql_expr_test:
+      # Of all rules together, at every one of the 240 times.
+      - expr: count_over_time(ALERTS[2h])
+        eval_time: 2h
+        exp_samples: []
+
+  - name: a service stops
+    interval: 30s
+    input_series:
+      - { series: 'up{job="detector", part="platform"}', values: "1x10 0x30" }
+      - { series: 'up{job="shop-orders", part="shop"}', values: "1x10 0x30" } # not for us
+      - { series: 'up{job="platform-api", part="platform"}', values: "1x40" }
+    alert_rule_test:
+      - { eval_time: 6m30s, alertname: ServiceDown, exp_alerts: [] } # not yet
+      - eval_time: 8m
+        alertname: ServiceDown
+        exp_alerts:
+          - exp_labels: { job: detector, part: platform, severity: critical }
+            exp_annotations:
+              summary: detector does not answer
+              description: &running Is it running? If it is, its last log lines say why it stops.
+
+  - name: the API is gone, and with it its name
+    interval: 30s
+    input_series:
+      - { series: 'up{job="platform-api", part="platform"}', values: "1x10 stale" }
+    alert_rule_test:
+      - eval_time: 8m
+        alertname: ServiceDown
+        exp_alerts:
+          - exp_labels: { job: platform-api, severity: critical }
+            exp_annotations:
+              summary: platform-api does not answer
+              description: *running
+
+  - name: a service starts again and again
+    interval: 30s
+    input_series:
+      - series: 'process_start_time_seconds{job="correlator", part="platform"}'
+        values: "10x10 300x10 600x10 900x30"
+    alert_rule_test:
+      - { eval_time: 16m, alertname: ServiceKeepsRestarting, exp_alerts: [] } # twice so far
+      - eval_time: 17m
+        alertname: ServiceKeepsRestarting
+        exp_alerts:
+          - exp_labels: { job: correlator, part: platform, severity: warning }
+            exp_annotations:
+              summary: correlator started again 3 times in half an hour
+              description: It ends itself when it cannot go on, or was killed for its memory. The log lines before each start say which.
+
+  - name: the Collector stops
+    interval: 30s
+    input_series:
+      - { series: 'up{job="log-ingestor", part="platform"}', values: "1x60" }
+      - { series: 'ingestor_records_total{service="shop-orders"}', values: "0+10x10 100x50" }
+      # The detector's clock stands still, which is no second alarm.
+      - {
+          series: 'detector_watermark_timestamp_seconds{job="detector"}',
+          values: "-18+30x10 282x50",
+        }
+    alert_rule_test:
+      - { eval_time: 8m, alertname: NoLogLines, exp_alerts: [] }
+      - eval_time: 14m
+        alertname: NoLogLines
+        exp_alerts: &silence
+          - exp_labels: { severity: critical }
+            exp_annotations:
+              summary: No log lines arrive
+              description: Either the shop writes none, or the Collector or Redpanda does not pass them on. If messages wait for log-ingestor, it is the one that hangs.
+      - { eval_time: 29m, alertname: DetectionLate, exp_alerts: [] }
+
+  - name: no line since log-ingestor started, so it has no number for them
+    interval: 30s
+    input_series:
+      - { series: 'up{job="log-ingestor", part="platform"}', values: "1x60" }
+    alert_rule_test:
+      - { eval_time: 14m, alertname: NoLogLines, exp_alerts: *silence }
+
+  - name: log-ingestor is down, which ServiceDown says
+    interval: 30s
+    input_series:
+      - { series: 'up{job="log-ingestor", part="platform"}', values: "0x60" }
+    alert_rule_test:
+      - { eval_time: 14m, alertname: NoLogLines, exp_alerts: [] }
+
+  - name: the detector does not keep up
+    interval: 30s
+    input_series:
+      - { series: 'ingestor_records_total{service="shop-orders"}', values: "0+10x60" }
+      # From the 5th minute on it does half of the work.
+      - {
+          series: 'detector_watermark_timestamp_seconds{job="detector"}',
+          values: "-18+30x10 282+15x50",
+        }
+    alert_rule_test:
+      - { eval_time: 8m, alertname: DetectionLate, exp_alerts: [] }
+      - eval_time: 13m
+        alertname: DetectionLate
+        exp_alerts:
+          - exp_labels: { job: detector, severity: critical }
+            exp_annotations:
+              summary: The detector is 4m 33s behind
+              description: An incident would be found that much later. Whose messages wait shows who is slow, the ingestor or the detector.
+
+  - name: the correlator hangs
+    interval: 30s
+    input_series:
+      - { series: 'detector_watermark_timestamp_seconds{job="detector"}', values: "-18+30x60" }
+      - {
+          series: 'correlator_judged_until_timestamp_seconds{job="correlator"}',
+          values: "-83+30x10 217x50",
+        }
+    alert_rule_test:
+      - { eval_time: 8m, alertname: IncidentsLate, exp_alerts: [] }
+      - eval_time: 11m
+        alertname: IncidentsLate
+        exp_alerts:
+          - exp_labels: { severity: critical }
+            exp_annotations:
+              summary: The correlator is 7m 5s behind the detector
+              description: Anomalies are found and not made into incidents.
+
+  - name: each reader finds a message it cannot read
+    interval: 30s
+    input_series:
+      - { series: 'ingestor_rejected_messages_total{job="log-ingestor"}', values: "0x60" }
+      - { series: 'ingestor_rejected_records_total{job="log-ingestor"}', values: "0x60" }
+      - { series: 'ingestor_contract_violations_total{job="log-ingestor"}', values: "0x10 1x50" }
+      - { series: 'detector_invalid_messages_total{job="detector"}', values: "0x10 1x50" }
+      - { series: 'correlator_invalid_messages_total{job="correlator"}', values: "0x10 1x50" }
+      - {
+          series: 'platform_api_live_messages_total{job="platform-api", channel="logs", outcome="broken"}',
+          values: "0x10 1x50",
+        }
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: MessagesBroken
+        exp_alerts:
+          - exp_labels: { job: log-ingestor, severity: warning }
+            exp_annotations:
+              summary: log-ingestor skips messages it cannot read
+              description: A mistake in the service that wrote them. The log lines of log-ingestor say what is wrong with each.
+          - exp_labels: { job: detector, severity: warning }
+            exp_annotations:
+              summary: detector skips messages it cannot read
+              description: A mistake in the service that wrote them. The log lines of detector say what is wrong with each.
+          - exp_labels: { job: correlator, severity: warning }
+            exp_annotations:
+              summary: correlator skips messages it cannot read
+              description: A mistake in the service that wrote them. The log lines of correlator say what is wrong with each.
+          - exp_labels: { job: platform-api, severity: warning }
+            exp_annotations:
+              summary: platform-api skips messages it cannot read
+              description: A mistake in the service that wrote them. The log lines of platform-api say what is wrong with each.
+      - { eval_time: 21m, alertname: MessagesBroken, exp_alerts: [] } # it was once
+
+  - name: the other two that log-ingestor counts
+    interval: 30s
+    input_series:
+      - { series: 'ingestor_rejected_messages_total{job="log-ingestor"}', values: "0x10 1x50" }
+      - { series: 'ingestor_rejected_records_total{job="log-ingestor"}', values: "0x40 1x20" }
+      - { series: 'ingestor_contract_violations_total{job="log-ingestor"}', values: "0x60" }
+    promql_expr_test:
+      - expr: count by (job) (ALERTS{alertname="MessagesBroken", alertstate="firing"})
+        eval_time: 6m
+        exp_samples: [{ labels: '{job="log-ingestor"}', value: 1 }]
+      - expr: count by (job) (ALERTS{alertname="MessagesBroken", alertstate="firing"})
+        eval_time: 21m
+        exp_samples: [{ labels: '{job="log-ingestor"}', value: 1 }]
+
+  - name: the log lines fill the disk
+    interval: 30s
+    input_series:
+      - { series: 'ingestor_stored_bytes{job="log-ingestor"}', values: "3.9e9x10 4294967296x10" }
+    alert_rule_test:
+      - { eval_time: 4m, alertname: LogStorageFilling, exp_alerts: [] }
+      - eval_time: 6m
+        alertname: LogStorageFilling
+        exp_alerts:
+          - exp_labels: { job: log-ingestor, severity: warning }
+            exp_annotations:
+              summary: The log lines take 4GiB
+              description: Keep fewer days (RETENTION_DAYS of log-ingestor), or give platform-db a larger disk.
+
+  - name: a champion is refused when the detector starts, before its numbers are first read
+    interval: 30s
+    input_series:
+      - {
+          series: 'detector_model_versions_refused_total{job="detector", model="shop_windows"}',
+          values: "_x2 1x20",
+        }
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: ModelRefused
+        exp_alerts:
+          - exp_labels: { job: detector, model: shop_windows, severity: warning }
+            exp_annotations:
+              summary: The detector refused the newest champion of shop_windows
+              description: It goes on with the version before. The dashboard's page Models says why.
+
+  - name: MLflow is away
+    interval: 30s
+    input_series:
+      - { series: 'detector_registry_errors_total{job="detector"}', values: "0x10 0+1x50" }
+    alert_rule_test:
+      - { eval_time: 6m, alertname: RegistryUnreachable, exp_alerts: [] }
+      - eval_time: 10m
+        alertname: RegistryUnreachable
+        exp_alerts:
+          - exp_labels: { job: detector, severity: warning }
+            exp_annotations:
+              summary: The detector cannot reach MLflow
+              description: It goes on with the models it has. A new one is not noticed.
+
+  - name: Discord refuses the webhook
+    interval: 30s
+    input_series:
+      - { series: 'correlator_notifier_stopped{job="correlator"}', values: "0x10 1x10" }
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: DiscordRefuses
+        exp_alerts:
+          - exp_labels: { job: correlator, severity: critical }
+            exp_annotations:
+              summary: Discord refuses the webhook, so nobody is told of incidents
+              description: It was deleted, or its address is wrong. After a correction, start the correlator again.
+
+  - name: Discord was away for too long
+    interval: 30s
+    input_series:
+      - {
+          series: 'correlator_notifications_total{job="correlator", outcome="expired"}',
+          values: "0x10 1x20",
+        }
+      - {
+          series: 'correlator_notifications_total{job="correlator", outcome="rejected"}',
+          values: "0x30",
+        }
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: IncidentNotTold
+        exp_alerts:
+          - exp_labels: { job: correlator, severity: warning }
+            exp_annotations:
+              summary: Discord was not told of an incident
+              description: The message was refused, or too old when Discord could be reached again. The incident is on the dashboard.
+
+  - name: the API's database is away
+    interval: 30s
+    input_series:
+      - {
+          series: 'http_server_request_duration_seconds_count{job="platform-api", status_code="200"}',
+          values: "0+9x60",
+        }
+      - {
+          series: 'http_server_request_duration_seconds_count{job="platform-api", status_code="503"}',
+          values: "0x10 0+3x50",
+        }
+      - {
+          series: 'http_server_request_duration_seconds_count{job="shop-orders", status_code="500"}',
+          values: "0+9x60",
+        } # not for us
+    alert_rule_test:
+      - { eval_time: 8m, alertname: ApiFailing, exp_alerts: [] }
+      - eval_time: 20m
+        alertname: ApiFailing
+        exp_alerts:
+          - exp_labels: { job: platform-api, severity: warning }
+            exp_annotations:
+              summary: "25% of the API's answers are errors"
+              description: The dashboard shows gaps. The API's log lines name the request and the reason.
+
+  - name: the API has more requests than it can answer
+    interval: 30s
+    input_series:
+      - {
+          series: 'http_server_request_duration_seconds_bucket{job="platform-api", route="/healthz", le="0.25"}',
+          values: "0+900x60",
+        } # quick, and left out
+      - {
+          series: 'http_server_request_duration_seconds_bucket{job="platform-api", route="/healthz", le="+Inf"}',
+          values: "0+900x60",
+        }
+      - {
+          series: 'http_server_request_duration_seconds_bucket{job="platform-api", route="/api/logs", le="0.25"}',
+          values: "0+3x60",
+        }
+      - {
+          series: 'http_server_request_duration_seconds_bucket{job="platform-api", route="/api/logs", le="2.5"}',
+          values: "0+30x60",
+        }
+      - {
+          series: 'http_server_request_duration_seconds_bucket{job="platform-api", route="/api/logs", le="+Inf"}',
+          values: "0+30x60",
+        }
+    alert_rule_test:
+      - { eval_time: 9m, alertname: ApiSlow, exp_alerts: [] }
+      - eval_time: 15m
+        alertname: ApiSlow
+        exp_alerts:
+          - exp_labels: { job: platform-api, severity: warning }
+            exp_annotations:
+              summary: One in twenty of the API's answers takes 2.375s or more
+              description: Too many requests for its copies, or a slow database.

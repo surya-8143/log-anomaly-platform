@@ -1,0 +1,36 @@
+# Whose numbers Prometheus reads, and how often (ADR 0093). The same file in Compose and in
+# Kubernetes, where the pod is told in which namespaces to look for the names.
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+rule_files: [/etc/prometheus/alerts.yml]
+
+scrape_configs:
+  # By name, not discovered: a service that is gone is then "down", not forgotten.
+  - job_name: services
+    static_configs:
+      - labels: { part: shop }
+        targets: [shop-storefront:8100, shop-orders:8101, shop-payments:8102]
+      - labels: { part: platform }
+        targets: [log-ingestor:8110, chaos-controller:8120, detector:8130, correlator:8140]
+    relabel_configs:
+      # `job` is the service's name.
+      - source_labels: [__address__]
+        regex: (.+):\d+
+        target_label: job
+
+  # It may have several copies, and each counts for itself: this name leads to every one.
+  - job_name: platform-api
+    dns_sd_configs:
+      - names: [platform-api-copies]
+        type: A
+        port: 8151
+        refresh_interval: 15s
+    relabel_configs:
+      - target_label: part
+        replacement: platform
+
+  - job_name: prometheus
+    static_configs:
+      - targets: [localhost:9090]

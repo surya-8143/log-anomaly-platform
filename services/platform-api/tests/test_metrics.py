@@ -16,7 +16,7 @@ from prometheus_client import REGISTRY
 from api_testing import FakeFeed, example, log_line
 from platform_api.cli import start_metrics
 from platform_api.config import Settings
-from platform_api.feed import Item, read
+from platform_api.feed import CHANNELS, Item, read
 from platform_api.live import Channels, Subscriber
 from platform_api.users import User
 
@@ -128,6 +128,14 @@ def test_the_live_feeds_messages_are_counted_by_outcome(feed: FakeFeed) -> None:
     read("incidents", example("events.live", "resolved").__str__().encode(), [("kind", b"later")])
 
     assert (framed(), broken(), skipped()) == (1, 1, 1)
+
+
+@pytest.mark.parametrize("channel", CHANNELS)
+def test_broken_messages_are_counted_from_0(channel: str) -> None:
+    """The alert MessagesBroken looks for an increase (observability/prometheus/alerts.yml): a
+    number that is not there before the first one does not increase when it comes."""
+    labels = {"channel": channel, "outcome": "broken"}
+    assert REGISTRY.get_sample_value("platform_api_live_messages_total", labels) is not None
 
 
 def test_frames_dropped_for_a_dashboard_behind_are_counted() -> None:
