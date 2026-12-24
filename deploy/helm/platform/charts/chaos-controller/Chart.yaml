@@ -1,0 +1,4 @@
+apiVersion: v2
+name: chaos-controller
+description: Breaks the shop on purpose, one named fault at a time, and records when (Python, ADR 0030, 0092).
+version: 0.1.0

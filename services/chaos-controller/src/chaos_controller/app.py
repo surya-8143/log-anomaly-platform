@@ -30,7 +30,7 @@ from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from starlette.exceptions import HTTPException
 
-from chaos_controller.backend import DockerBackend
+from chaos_controller.backend import DockerBackend, KubernetesBackend
 from chaos_controller.campaigns import SEED_LIMIT, Campaigns
 from chaos_controller.config import Settings
 from chaos_controller.faults import BusyError, NotRunningError, Runner
@@ -82,7 +82,7 @@ class CampaignRequest(BaseModel):
 
 
 def real_targets(settings: Settings) -> Targets:
-    """Toxiproxy, the three shop services' hooks and the Docker API, from the settings."""
+    """Toxiproxy, the three shop services' hooks and what can crash them, from the settings."""
     token = settings.fault_token.get_secret_value()
     return Targets(
         toxiproxy=Toxiproxy(settings.toxiproxy_url, settings.toxiproxy_proxy),
@@ -91,7 +91,9 @@ def real_targets(settings: Settings) -> Targets:
             "shop-orders": Hooks("shop-orders", settings.orders_url, token),
             "shop-payments": Hooks("shop-payments", settings.payments_url, token),
         },
-        backend=DockerBackend(settings.compose_project),
+        backend=KubernetesBackend(settings.kubernetes_url, settings.shop_namespace)
+        if settings.kubernetes_url
+        else DockerBackend(settings.compose_project),
     )
 
 
@@ -120,8 +122,7 @@ def create_app(settings: Settings, targets: Targets | None = None) -> FastAPI:
                 await used.toxiproxy.close()
                 for hooks in used.hooks.values():
                     await hooks.close()
-                if isinstance(used.backend, DockerBackend):
-                    used.backend.close()
+                used.backend.close()
 
     app = FastAPI(title="chaos-controller", lifespan=lifespan, docs_url=None, redoc_url=None)
 

@@ -1,0 +1,38 @@
+port: 8120
+env:
+  DATABASE_URL: &database postgresql+psycopg://platform:$(PLATFORM_DB_PASSWORD)@platform-db:5432/platform
+  TOXIPROXY_URL: http://toxiproxy.shop.svc.cluster.local:8474
+  STOREFRONT_URL: http://shop-storefront.shop.svc.cluster.local:8100
+  ORDERS_URL: http://shop-orders.shop.svc.cluster.local:8101
+  PAYMENTS_URL: http://shop-payments.shop.svc.cluster.local:8102
+  # Here a crash is a deleted pod. In Compose it is a container killed through Docker.
+  KUBERNETES_URL: https://kubernetes.default.svc:443
+  SHOP_NAMESPACE: shop
+  LOG_LEVEL: info
+secrets:
+  FAULT_TOKEN: fault-token # the shop's: with another one, or none there, the hooks refuse it
+  PLATFORM_DB_PASSWORD: platform-db-password
+migrate:
+  command: [chaos-controller, migrate]
+  env:
+    DATABASE_URL: *database
+  secrets:
+    FAULT_TOKEN: fault-token
+    PLATFORM_DB_PASSWORD: platform-db-password
+probes:
+  live: /healthz
+resources:
+  requests: { cpu: 20m, memory: 96Mi }
+  limits: { memory: 256Mi }
+# When it starts it heals whatever is broken, and so the fault that another one had just put in.
+single: true
+# What it may do there: deploy/helm/shop/templates/chaos-controller.yaml.
+kubernetes: true
+network:
+  from: [platform-api]
+  to:
+    platform-db: 5432
+    shop/toxiproxy: 8474
+    shop/shop-storefront: 8100
+    shop/shop-orders: 8101
+    shop/shop-payments: 8102

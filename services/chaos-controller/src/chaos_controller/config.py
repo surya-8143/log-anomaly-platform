@@ -43,9 +43,20 @@ class Settings(BaseSettings):
     payments_url: str = "http://127.0.0.1:8102"
     # Only this Compose project's containers are ever touched (backend.py).
     compose_project: str = Field(default="log-anomaly-platform", min_length=1)
+    # In Kubernetes, its API: a crash then deletes the service's pods in the shop's namespace
+    # instead of killing its containers.
+    kubernetes_url: str = ""
+    shop_namespace: str = Field(default="shop", min_length=1)
     host: str = "0.0.0.0"  # noqa: S104 (in a container, every interface is the point)
     port: int = Field(default=8120, ge=0, le=65_535)
     log_level: LogLevel = "info"
+
+    @property
+    def crashes_in(self) -> str:
+        """Where a crash finds the shop's services."""
+        if self.kubernetes_url:
+            return f"Kubernetes namespace {self.shop_namespace}"
+        return f"Compose project {self.compose_project}"
 
     @property
     def database_for_logs(self) -> str:

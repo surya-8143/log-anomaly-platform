@@ -1,12 +1,12 @@
 # chaos-controller
 
-Breaks the demo shop on purpose, one named fault at a time, and records in platform-db when each fault really started and ended: the **ground truth** that the detector is evaluated against (Phase 5). A **campaign** runs many faults in a row, drawn at random from a seed, with quiet gaps between them. Design and reasons: [ADR 0030](../../docs/adr/0030-chaos-controller.md) (faults) and [ADR 0031](../../docs/adr/0031-chaos-campaigns.md) (campaigns).
+Breaks the demo shop on purpose, one named fault at a time, and records in platform-db when each fault really started and ended: the **ground truth** that the detector is evaluated against (Phase 5). A **campaign** runs many faults in a row, drawn at random from a seed, with quiet gaps between them. Design and reasons: [ADR 0030](../../docs/adr/0030-chaos-controller.md) (faults) and [ADR 0031](../../docs/adr/0031-chaos-campaigns.md) (campaigns), [ADR 0092](../../docs/adr/0092-the-chaos-controller-on-kubernetes.md) (Kubernetes).
 
 | Scenario         | Target          | What happens                                                     | Default |
 | ---------------- | --------------- | ---------------------------------------------------------------- | ------- |
 | `db_outage`      | orders-db       | Toxiproxy cuts shop-orders off its database                      | 60 s    |
 | `db_latency`     | orders-db       | Toxiproxy delays every answer of the database by 500 ± 100 ms    | 120 s   |
-| `payments_crash` | shop-payments   | killed and started again at once, then every 15 s (Docker API)   | 60 s    |
+| `payments_crash` | shop-payments   | killed and replaced at once, then again every 15 s               | 60 s    |
 | `error_spike`    | shop-orders     | 30 % of its requests fail (fault hook)                           | 120 s   |
 | `memory_leak`    | shop-storefront | leaks 2 MB a second until its memory limit kills it (fault hook) | 120 s   |
 | `slow_payments`  | shop-payments   | every payment request takes 2 s longer (fault hook)              | 120 s   |
@@ -23,7 +23,7 @@ Breaks the demo shop on purpose, one named fault at a time, and records in platf
 
 Commands (`chaos-controller --help`):
 
-- Server side: `migrate`, `serve`. Settings are environment variables (`config.py`): `FAULT_TOKEN`, `DATABASE_URL`, `TOXIPROXY_URL`, `STOREFRONT_URL`, `ORDERS_URL`, `PAYMENTS_URL`, `COMPOSE_PROJECT`, `PORT`, `LOG_LEVEL`.
+- Server side: `migrate`, `serve`. Settings are environment variables (`config.py`): `FAULT_TOKEN`, `DATABASE_URL`, `TOXIPROXY_URL`, `STOREFRONT_URL`, `ORDERS_URL`, `PAYMENTS_URL`, `COMPOSE_PROJECT`, `PORT`, `LOG_LEVEL`. On Kubernetes `KUBERNETES_URL` and `SHOP_NAMESPACE` take the place of `COMPOSE_PROJECT`: a crash then deletes the service's pods.
 - Client side: `scenarios`, `inject`, `faults`, `stop`, `campaign`, `campaigns`, `stop-campaign`. They use `CHAOS_URL` (default http://127.0.0.1:8120) and `FAULT_TOKEN`.
 
 ## Look at it
@@ -34,4 +34,4 @@ Commands (`chaos-controller --help`):
 
 ## Tests
 
-`uv run pytest services/chaos-controller`. They need Docker running: Testcontainers starts a throwaway Postgres and Toxiproxy, and small containers that the Docker backend may, or may not, touch.
+`uv run pytest services/chaos-controller`. They need Docker running: Testcontainers starts a throwaway Postgres and Toxiproxy, small containers that the Docker backend may, or may not, touch, and the API of a real Kubernetes (k3s, which starts no pods) with the rights that the shop's chart gives the controller.

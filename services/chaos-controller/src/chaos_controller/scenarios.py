@@ -137,7 +137,7 @@ SCENARIOS: dict[str, Scenario] = {
         CrashLoop(
             "payments_crash",
             "shop-payments",
-            "shop-payments is killed, then started again, again and again (Docker API)",
+            "shop-payments is killed, then started again, again and again",
             60,
             every_s=15.0,
         ),

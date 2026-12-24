@@ -53,6 +53,8 @@ READS: dict[str, tuple[str, ...]] = {
     ),
     "services/platform-api": ("contracts/",),  # it writes and checks openapi.json
     "services/detector/tests/conftest.py": ("deploy/mlflow/",),  # it starts MLflow's image
+    # The rights that the shop gives the controller, which the test uses.
+    "services/chaos-controller/tests/test_kubernetes.py": ("deploy/helm/shop/templates/",),
     "dashboard": ("contracts/",),  # the types made from the schemas, and the examples
     "loadtest": ("services/detector/tests/fixtures/",),  # a recorded minute
     "deploy/tests/test_helm.py": ("loadtest/src/",),  # the shoppers' chart has copies of them

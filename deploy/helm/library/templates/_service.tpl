@@ -1,7 +1,8 @@
 {{/*
 A service (ADR 0088): its Deployment, the Service that others reach it by, and the
 NetworkPolicy that says who they are; with `scale`, also what changes the number of its copies
-and what protects them (ADR 0089); with `volume`, a StatefulSet and its disk (ADR 0090).
+and what protects them (ADR 0089); with `volume`, a StatefulSet and its disk (ADR 0090); with
+`kubernetes`, an account (ADR 0092).
 A chart's templates/service.yaml is one line,
 
   {{ include "library.service" . }}
@@ -33,13 +34,15 @@ and its values.yaml says the rest. All of the keys it may have:
   volume     path, size: a folder on a disk that stays when the pod goes. Needs `user`, who
              owns it. Never two at once, and never restarted for being slow
   scratch    folders it can write to, like /tmp: in memory, and gone with the pod
+  kubernetes true: it may talk to Kubernetes, as an account with its name. The account may do
+             nothing until a Role somewhere says so
   network    from:     who may call it, as `name` or `namespace/name`, on another port than
                        the first with `:port` after it
              to:       whom it may call, and on which port. DNS is always allowed
              internet: whether it may call addresses outside, by HTTPS
 */}}
 {{- define "library.service" -}}
-{{- $keys := list "global" "image" "user" "args" "port" "ports" "env" "secrets" "files" "migrate" "setup" "probes" "resources" "scale" "single" "volume" "scratch" "network" }}
+{{- $keys := list "global" "image" "user" "args" "port" "ports" "env" "secrets" "files" "migrate" "setup" "probes" "resources" "scale" "single" "volume" "scratch" "kubernetes" "network" }}
 {{- range $key := keys .Values | sortAlpha }}
 {{- if not (has $key $keys) }}
 {{- fail (printf "%s: no such setting: %s" $.Chart.Name $key) }}
@@ -58,6 +61,10 @@ and its values.yaml says the rest. All of the keys it may have:
 {{- end }}
 ---
 {{ include "library.networkPolicy" . }}
+{{- if .Values.kubernetes }}
+---
+{{ include "library.account" . }}
+{{- end }}
 {{- if .Values.files }}
 ---
 {{ include "library.files" (dict "chart" . "name" .Chart.Name "files" .Values.files) }}
@@ -208,8 +215,12 @@ timeoutSeconds: 5
 are in the ConfigMap `name`. */}}
 {{- define "library.pod" -}}
 {{- $values := .chart.Values -}}
-# None of them talks to Kubernetes.
+# None is given a login to Kubernetes. Who needs one has it as a volume, which its migration
+# does not get.
 automountServiceAccountToken: false
+{{- if $values.kubernetes }}
+serviceAccountName: {{ .chart.Chart.Name }}
+{{- end }}
 # Otherwise Kubernetes sets variables such as MLFLOW_PORT=tcp://10.43.0.7:5000 for every
 # Service, and a program with a setting of that name reads it.
 enableServiceLinks: false
@@ -237,12 +248,21 @@ volumes:
   - name: files
     configMap: {name: {{ .name }}}
   {{- end }}
+  {{- if $values.kubernetes }}
+  # As Kubernetes itself would give it: the account's token, replaced about once an hour, and
+  # what to know Kubernetes by.
+  - name: kubernetes
+    projected:
+      sources:
+        - serviceAccountToken: {path: token, expirationSeconds: 3607}
+        - configMap: {name: kube-root-ca.crt, items: [{key: ca.crt, path: ca.crt}]}
+  {{- end }}
 {{- end }}
 
 
 {{/* What the service's container has in common with those of its migration and its setup.
 `settings`: the env, secrets and files of the one that is meant. `folders`: whether it has the
-service's own, its disk and its scratch folders. */}}
+service's own: its disk, its scratch folders and its login to Kubernetes. */}}
 {{- define "library.container" -}}
 {{- $global := .chart.Values.global }}
 {{- $name := .chart.Chart.Name -}}
@@ -281,6 +301,9 @@ volumeMounts:
   {{- range $number, $path := .chart.Values.scratch }}
   - {name: scratch-{{ $number }}, mountPath: {{ $path }}}
   {{- end }}
+  {{- if .chart.Values.kubernetes }}
+  - {name: kubernetes, mountPath: /var/run/secrets/kubernetes.io/serviceaccount, readOnly: true}
+  {{- end }}
   {{- end }}
   {{- range $path, $_ := .settings.files }}
   - {name: files, mountPath: {{ $path }}, subPath: {{ base $path }}, readOnly: true}
@@ -301,6 +324,15 @@ spec:
     {{- range $name, $port := .Values.ports }}
     - {name: {{ $name }}, port: {{ $port }}, targetPort: {{ $name }}}
     {{- end }}
+{{- end }}
+
+
+{{- define "library.account" -}}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  {{- include "library.metadata" . | nindent 2 }}
+automountServiceAccountToken: false
 {{- end }}
 
 
@@ -361,6 +393,14 @@ spec:
             except: [10.0.0.0/8, 100.64.0.0/10, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16]
       ports:
         - {port: 443}
+    {{- end }}
+    {{- if .Values.kubernetes }}
+    # Kubernetes is no pod, so it cannot be named. It is on the machine, on this port, which
+    # nobody else here has.
+    - to:
+        - ipBlock: {cidr: 0.0.0.0/0}
+      ports:
+        - {port: 6443}
     {{- end }}
 {{- end }}
 

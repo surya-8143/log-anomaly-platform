@@ -1,0 +1,25 @@
+# What the platform's chaos controller may do here: delete a pod, which is how a service crashes
+# in Kubernetes, and see which there are (ADR 0092). It has no rights anywhere else.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: chaos-controller
+  namespace: {{ .Release.Namespace }}
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [list, delete]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: chaos-controller
+  namespace: {{ .Release.Namespace }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: chaos-controller
+subjects:
+  - kind: ServiceAccount
+    name: chaos-controller
+    namespace: platform
