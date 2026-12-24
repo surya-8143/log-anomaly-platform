@@ -1,0 +1,375 @@
+"""The security scans (ADR 0084): the same on a laptop and in CI (security.yml).
+
+    python scripts/scan.py images    known vulnerabilities in the images Compose builds
+    python scripts/scan.py config    unsafe settings in Dockerfiles, Kubernetes, Terraform
+    python scripts/scan.py secrets   passwords and keys in the repository, and in its history
+
+`images` and `config` fail on what Trivy rates HIGH or CRITICAL: for a vulnerability, only
+one with a fix, since the others leave nothing to do but wait. A finding accepted for a while
+goes into .trivyignore.yaml, with the reason and the date it expires. `secrets` fails on
+anything gitleaks finds.
+
+The scanners read files that anyone may have written, and one of them (Trivy) was itself
+taken over in March 2026. So each runs from an image pinned by its digest, without a network,
+without Docker's socket and without rights, and sees only what it scans: never `.env`. The
+one step with a network downloads Trivy's list of vulnerabilities, and has nothing else in
+its container.
+
+What Trivy scans is sent to it through a pipe and unpacked in its container. Read through
+Docker Desktop's shared folders instead, the largest image took 130 seconds, not 9.
+
+Only the standard library, and nothing installed: CI runs this without uv.
+"""
+
+from __future__ import annotations
+
+import argparse
+import io
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tarfile
+from collections.abc import Callable, Iterable, Sequence
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import IO, Any
+
+ROOT = Path(__file__).resolve().parent.parent
+LIST = ROOT / ".cache/trivy"  # Trivy's list of vulnerabilities, 1.9 GB; renewed daily
+EXCEPTIONS = ".trivyignore.yaml"
+
+# The linux/amd64 images, pinned by digest: a tag can be moved to other code, and
+# trivy:0.69.5 and 0.69.6 on Docker Hub were an attacker's. Moved by hand (ADR 0084).
+TRIVY = (
+    "ghcr.io/aquasecurity/trivy:0.77.0"
+    "@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36"
+)
+# The version of the pre-commit hook (.pre-commit-config.yaml).
+GITLEAKS = (
+    "ghcr.io/gitleaks/gitleaks:v8.30.1"
+    "@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f"
+)
+
+SERIOUS = ("CRITICAL", "HIGH")
+AT_ONCE = 3  # images scanned at the same time: each takes up to 1 GB of memory
+
+
+@dataclass(frozen=True, order=True)
+class Finding:
+    """A row of the report."""
+
+    severity: str  # CRITICAL sorts before HIGH
+    id: str
+    what: str  # the package, or the file and line
+    details: tuple[str, ...]
+
+
+@dataclass
+class Report:
+    """What a scan found in one image, or in the repository's files."""
+
+    fails: list[Finding] = field(default_factory=list)
+    unfixed: set[str] = field(default_factory=set)  # vulnerabilities without a fix yet
+    problem: str | None = None  # why the scan says nothing: that fails too
+
+
+# ---------------------------------------------------------------- programs and containers
+def program(name: str) -> str:
+    """A program's full path."""
+    found = shutil.which(name)
+    if found is None:
+        raise SystemExit(f"this scan needs {name}: install or start it first")
+    return found
+
+
+def run(*command: str, sent: IO[bytes] | bytes | None = None) -> subprocess.CompletedProcess[str]:
+    """`sent`: what the program reads as its input."""
+    with (
+        subprocess.Popen(  # noqa: S603 (fixed programs; arguments made here)
+            [program(command[0]), *command[1:]],
+            cwd=ROOT,
+            stdin=subprocess.PIPE if isinstance(sent, bytes) else sent or subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        ) as running
+    ):
+        out, err = running.communicate(sent if isinstance(sent, bytes) else None)
+    texts = (text.decode("utf-8", errors="replace") for text in (out, err))
+    return subprocess.CompletedProcess(command, running.returncode, *texts)
+
+
+def output(*command: str) -> str:
+    done = run(*command)
+    if done.returncode != 0:
+        raise SystemExit(f"{' '.join(command[:2])} failed: {done.stderr.strip()}")
+    return done.stdout
+
+
+def pull(image: str) -> None:
+    """Once, if Docker does not have it yet."""
+    if run("docker", "image", "inspect", image).returncode != 0:
+        output("docker", "pull", "--quiet", image)
+
+
+def contained(
+    image: str, *args: str, options: Sequence[str] = (), network: bool = False
+) -> list[str]:
+    """The command that runs a scanner. `options`: more of `docker run`'s, such as what it
+    sees of this machine."""
+    command = ["docker", "run", "--rm", "--interactive", "--pull", "never"]
+    command += ["--cap-drop", "ALL", "--security-opt", "no-new-privileges"]
+    if not network:
+        command += ["--network", "none"]
+    if sys.platform != "win32":  # Docker Desktop shares files with no owner to match
+        command += ["--user", f"{os.getuid()}:{os.getgid()}"]
+    return [*command, *options, image, *args]
+
+
+def volume(ours: Path, inside: str) -> tuple[str, str]:
+    """What a container sees of this machine, and cannot change."""
+    return "--volume", f"{ours.as_posix()}:{inside}:ro"
+
+
+def trivy(unpack: str, *args: str, sent: IO[bytes] | bytes) -> dict[str, Any] | str:
+    """Trivy's report on what it is sent, or why there is none. `unpack` puts it in place, in
+    the container's folder for temporary files."""
+    found = run(
+        *contained(
+            TRIVY, "-c", f'{unpack} && exec trivy "$@"', "trivy", *args,
+            "--severity", ",".join(SERIOUS), "--ignorefile", f"/{EXCEPTIONS}",
+            "--format", "json", "--quiet",
+            options=[
+                "--entrypoint", "sh", "--workdir", "/tmp",  # noqa: S108 (in the container)
+                *volume(LIST, "/list"), *volume(ROOT / EXCEPTIONS, f"/{EXCEPTIONS}"),
+            ],
+        ),
+        sent=sent,
+    )  # fmt: skip
+    if found.returncode != 0:
+        return f"Trivy failed: {found.stderr.strip()}"
+    report: dict[str, Any] = json.loads(found.stdout)
+    return report
+
+
+# ---------------------------------------------------------------- the images
+def built_images() -> list[str]:
+    """What Compose builds, in any profile; the others are made by somebody else. No
+    variable is filled in, so no secret of `.env` is read."""
+    config = output(
+        "docker", "compose", "--profile", "*", "config",
+        "--no-interpolate", "--no-env-resolution", "--format", "json",
+    )  # fmt: skip
+    services = json.loads(config)["services"].values()
+    return sorted({service["image"] for service in services if "build" in service})
+
+
+def short(image: str) -> str:
+    """log-anomaly-platform/detector:local is `detector`."""
+    return image.rsplit("/", 1)[-1].split(":")[0]
+
+
+def update_list() -> None:
+    LIST.mkdir(parents=True, exist_ok=True)
+    download = ("image", "--download-db-only", "--cache-dir", "/list", "--quiet")
+    share = ("--volume", f"{LIST.as_posix()}:/list")
+    output(*contained(TRIVY, *download, options=share, network=True))
+
+
+def scan_image(image: str) -> Report:
+    with subprocess.Popen(  # noqa: S603 (a fixed program; arguments made here)
+        [program("docker"), "save", image], stdout=subprocess.PIPE
+    ) as saved:
+        told = trivy(
+            "cat > image.tar",
+            "image", "--input", "image.tar", "--scanners", "vuln",
+            "--cache-dir", "/list", "--cache-backend", "memory",
+            "--skip-db-update", "--skip-java-db-update", "--offline-scan",
+            sent=saved.stdout or b"",
+        )  # fmt: skip
+    if isinstance(told, str):
+        return Report(problem=told)
+    if saved.returncode != 0:
+        return Report(problem="Docker did not export all of it")
+    return read_vulnerabilities(told)
+
+
+def read_vulnerabilities(told: dict[str, Any]) -> Report:
+    """Trivy's report on one image."""
+    results = told.get("Results") or []
+    system = (told.get("Metadata") or {}).get("OS") or {}
+    if not results:
+        return Report(problem="Trivy recognised nothing in it")
+    if system.get("EOSL"):
+        # Nothing would have a fix any more, and the scan would always pass.
+        named = f"{system.get('Family')} {system.get('Name')}"
+        return Report(problem=f"{named} is no longer maintained: move to a newer base image")
+    report = Report()
+    for one in (one for result in results for one in result.get("Vulnerabilities") or []):
+        if fixed := one.get("FixedVersion"):
+            details = (one["InstalledVersion"], fixed)
+            finding = Finding(one["Severity"], one["VulnerabilityID"], one["PkgName"], details)
+            report.fails.append(finding)
+        else:
+            report.unfixed.add(one["VulnerabilityID"])
+    return report
+
+
+def images() -> tuple[str, bool]:
+    names = built_images()
+    absent = [name for name in names if run("docker", "image", "inspect", name).returncode != 0]
+    if absent:
+        raise SystemExit(
+            f"not built here: {', '.join(absent)}\n"
+            'build them first: docker compose --profile "*" build'
+        )
+    pull(TRIVY)
+    update_list()
+    with ThreadPoolExecutor(AT_ONCE) as pool:
+        reports = dict(zip(names, pool.map(scan_image, names), strict=True))
+    return images_page(reports), any(r.fails or r.problem for r in reports.values())
+
+
+def images_page(reports: dict[str, Report]) -> str:
+    """Markdown: a vulnerability once, with the images that have it."""
+    where: dict[Finding, list[str]] = {}
+    for image, report in reports.items():
+        for finding in sorted(set(report.fails)):
+            where.setdefault(finding, []).append(short(image))
+    lines = ["### Known vulnerabilities in the images", ""]
+    if where:
+        lines += table(
+            ("Severity", "Vulnerability", "Package", "Installed", "Fixed in", "Images"),
+            ((f.severity, f.id, f.what, *f.details, ", ".join(where[f])) for f in sorted(where)),
+        )
+    else:
+        lines.append("None that is high or critical and has a fix.")
+    lines += [f"- **{short(i)}**: {r.problem}" for i, r in reports.items() if r.problem]
+    unfixed = {one for report in reports.values() for one in report.unfixed}
+    lines += [
+        "",
+        f"Scanned: {', '.join(short(image) for image in reports)}. {len(unfixed)} more, high or"
+        " critical, have no fix yet; they do not fail this check (ADR 0084).",
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def table(titles: Sequence[str], rows: Iterable[Sequence[str]]) -> list[str]:
+    lines = [f"| {' | '.join(titles)} |", f"| {' | '.join('---' for _ in titles)} |"]
+    for row in rows:
+        cells = [" ".join(cell.split()).replace("|", "\\|") for cell in row]
+        lines.append(f"| {' | '.join(cells)} |")
+    return lines
+
+
+# ---------------------------------------------------------------- the settings
+def config() -> tuple[str, bool]:
+    pull(TRIVY)
+    LIST.mkdir(parents=True, exist_ok=True)
+    told = trivy(
+        "mkdir repo && tar -xf - -C repo",
+        "config", "repo", "--skip-check-update", "--cache-dir", "cache",
+        sent=files(),
+    )  # fmt: skip
+    if isinstance(told, str):
+        raise SystemExit(told)
+    scanned, report = read_settings(told)
+    return config_page(scanned, report), bool(report.fails or report.problem)
+
+
+def files() -> bytes:
+    """A tar archive of the repository's files as they are now, those not added yet too, and
+    none that git ignores."""
+    listed = output("git", "ls-files", "-z", "--cached", "--others", "--exclude-standard")
+    archive = io.BytesIO()
+    with tarfile.open(fileobj=archive, mode="w") as tar:
+        for path in filter(None, listed.split("\0")):
+            if (ROOT / path).is_file():  # not one that is deleted and not committed yet
+                tar.add(ROOT / path, arcname=path)
+    return archive.getvalue()
+
+
+def read_settings(told: dict[str, Any]) -> tuple[list[str], Report]:
+    """The files that Trivy looked at, and what it says of them."""
+    results = told.get("Results") or []
+    if not results:
+        return [], Report(problem="Trivy found no file to look at")
+    report = Report()
+    for result in results:
+        for one in result.get("Misconfigurations") or []:
+            line = (one.get("CauseMetadata") or {}).get("StartLine")
+            place = f"{result['Target']}:{line}" if line else result["Target"]
+            details = (one["Title"], one.get("Resolution", ""))
+            report.fails.append(Finding(one["Severity"], one["ID"], place, details))
+    return sorted({result["Target"] for result in results}), report
+
+
+def config_page(scanned: list[str], report: Report) -> str:
+    lines = ["### Unsafe settings", ""]
+    if report.fails:
+        lines += table(
+            ("Severity", "Rule", "Where", "What", "Instead"),
+            ((f.severity, f.id, f.what, *f.details) for f in sorted(set(report.fails))),
+        )
+    else:
+        lines.append(report.problem or "None that is high or critical.")
+    return "\n".join([*lines, "", f"Files looked at: {len(scanned)}."]) + "\n"
+
+
+# ---------------------------------------------------------------- the secrets
+def secrets() -> tuple[str, bool]:
+    if output("git", "rev-parse", "--is-shallow-repository").strip() == "true":
+        raise SystemExit("this clone has only the last commits: git fetch --unshallow")
+    pull(GITLEAKS)
+    history = Path(output("git", "rev-parse", "--path-format=absolute", "--git-dir").strip())
+    # git refuses a repository that belongs to another user, unless told so.
+    trusted = [
+        "--env", "GIT_CONFIG_COUNT=1",
+        "--env", "GIT_CONFIG_KEY_0=safe.directory",
+        "--env", "GIT_CONFIG_VALUE_0=*",
+    ]  # fmt: skip
+    found = run(
+        *contained(
+            GITLEAKS, "git", "/repo", "--redact", "--verbose", "--no-banner", "--no-color",
+            options=[*volume(history, "/repo/.git"), *trusted],
+        )
+    )  # fmt: skip
+    return read_secrets(found)
+
+
+def read_secrets(found: subprocess.CompletedProcess[str]) -> tuple[str, bool]:
+    """gitleaks' own words, each secret already hidden. It passes only if it says that it
+    read some commits: a history it could not open has no secrets either."""
+    commits = re.search(r"\b([1-9]\d*) commits scanned", found.stderr)
+    clean = found.returncode == 0 and commits is not None
+    if clean and commits:
+        told = f"None, in {commits[1]} commits."
+    else:
+        told = f"```text\n{found.stdout.strip()}\n{found.stderr.strip()}\n```"
+    return f"### Passwords and keys in the repository\n\n{told}\n", not clean
+
+
+# ---------------------------------------------------------------- the command
+SCANS: dict[str, Callable[[], tuple[str, bool]]] = {
+    "images": images,
+    "config": config,
+    "secrets": secrets,
+}
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=(__doc__ or "").split("\n\n")[0])
+    parser.add_argument("scan", choices=SCANS)
+    page, failed = SCANS[parser.parse_args(argv).scan]()
+    print(page)
+    if summary := os.environ.get("GITHUB_STEP_SUMMARY"):  # the run's page, in GitHub Actions
+        with Path(summary).open("a", encoding="utf-8", newline="\n") as file:
+            file.write(page)
+    return int(failed)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

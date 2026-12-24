@@ -1,0 +1,12 @@
+# Findings that `task security:images` and `task security:config` accept for a while (ADR 0084).
+# Each needs a reason and the date it stops counting; a test checks that both are there.
+#
+#   vulnerabilities:
+#     - id: CVE-2026-12345
+#       statement: Why it cannot hurt here, or what the fix waits for.
+#       expired_at: 2027-01-31
+#
+# A Dockerfile, Kubernetes or Terraform rule goes under `misconfigurations`, with the files it
+# is accepted in: `paths: [deploy/...]`.
+vulnerabilities: []
+misconfigurations: []

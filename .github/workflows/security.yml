@@ -1,0 +1,119 @@
+# Security scans (ADR 0084). Jobs: codeql (unsafe code: GitHub's own analysis), secrets
+# (passwords and keys in the whole history), config (unsafe settings in Dockerfiles, later
+# Kubernetes and Terraform), images (known vulnerabilities in what the images hold).
+#
+# ci.yml calls it on every pull request, with what the change can affect. On Mondays, and by
+# hand (Actions, security, Run workflow), it checks everything on main: a vulnerability is
+# usually found in what was built long before.
+#
+# All but codeql are scripts/scan.py, the same on a laptop (`task security`). The scanners run
+# as containers pinned by digest, without a network or a token. They are not used as Actions:
+# Trivy's were taken over in March 2026 and stole the secrets of the workflows that used them.
+name: security
+
+on:
+  workflow_call:
+    inputs:
+      code:
+        description: The change can affect code
+        type: boolean
+        required: true
+      images:
+        description: The change can affect the images
+        type: boolean
+        required: true
+  workflow_dispatch:
+  schedule:
+    - cron: "41 2 * * 1" # Mondays, 08:11 in India; GitHub may start it later
+
+permissions:
+  contents: read
+
+jobs:
+  # What it finds is on GitHub's Security page, and a pull request that adds something serious
+  # gets a failed check named CodeQL, apart from this job, which fails only if it cannot run.
+  codeql:
+    name: codeql (${{ matrix.language }})
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || inputs.code
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      security-events: write # to hand in what it found: the only job that may write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - language: python
+            build-mode: none
+          - language: javascript-typescript
+            build-mode: none
+          - language: actions # these workflows
+            build-mode: none
+          - language: go
+            build-mode: autobuild
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        if: matrix.language == 'go'
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.work
+          cache: false
+
+      - name: Set up CodeQL
+        uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.build-mode }}
+
+      - name: Analyse
+        uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          category: /language:${{ matrix.language }}
+
+  secrets:
+    name: secrets
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # every commit: one that was removed again can still be read
+          persist-credentials: false
+
+      - name: Passwords and keys, in the whole history
+        run: python3 scripts/scan.py secrets
+
+  config:
+    name: config
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Unsafe settings
+        run: python3 scripts/scan.py config
+
+  images:
+    name: images
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || inputs.images
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Every image of the project, MLflow's too. Nothing is kept from an earlier build, so
+      # each has today's updates of its Linux packages.
+      - name: Build the images
+        run: docker compose --profile "*" build
+
+      - name: Known vulnerabilities
+        run: python3 scripts/scan.py images

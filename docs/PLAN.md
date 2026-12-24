@@ -393,7 +393,9 @@ log-anomaly-platform/
   - When `ml/` changes: train and evaluate on the fixture data, with an **F1 quality gate**.
   - Weekly: run the full HDFS benchmark (dataset cached) and post the results to the job summary.
   - [ADR 0083](adr/0083-quality-gate-for-the-models.md): `task ml:gate` trains on a real sample of 0.7 MB in 30 s and fails if a model is worse than recorded: 2,041 HDFS sessions with every template of the full log, and the shop's minutes, so that the platform's own window models are gated too. `ci.yml` calls it as its job `ml`. The benchmark (3 minutes of training on GitHub's machine) runs on Mondays and fails when a model is more than 0.02 of F1 below the published result. 12 planted mistakes: 11 caught by the gate, the other by unit tests.
-- [ ] 9.4 `security.yml`: CodeQL, Trivy (images and infrastructure-as-code), gitleaks. Pin third-party actions to commit SHAs.
+- [x] 9.4 `security.yml`: CodeQL, Trivy (images and infrastructure-as-code), gitleaks. Pin third-party actions to commit SHAs.
+  - [ADR 0084](adr/0084-security-scans.md): `ci.yml` calls `security.yml` as its job `security`, and it runs on Mondays. A pull request fails on a secret, on an unsafe setting, and on a high or critical vulnerability that has a fix. `task security` runs the same scans on the laptop. The scanners are containers pinned by digest, without a network, a token or access to Docker, since Trivy's own Actions were taken over in March 2026. Every Action is pinned to a commit (a test checks it).
+  - The first scan found such vulnerabilities in 8 of the 10 images, all in Linux packages of the base images and in npm. The images now install the updates of the day they are built, and all 10 pass. 14 planted mistakes, all caught.
 - [ ] 9.5 `release.yml` on main:
   - Build **amd64 + arm64** images (the Oracle free VM is ARM).
   - Push to GHCR tagged with the git SHA; generate an SBOM and sign with cosign (keyless).

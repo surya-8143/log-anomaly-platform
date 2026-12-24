@@ -24,8 +24,8 @@ There are many quick tests, and only a few that start the whole platform. `task 
 
 | Layer           | What it proves                                                                               | What it needs                                                          | Tests | Time    |
 | --------------- | -------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- | ----: | ------- |
-| **Unit**        | One component's rules: a parser, a verdict, a page as the user sees it                       | Nothing outside its process                                            | 1,631 | 7 min   |
-| **Integration** | The component works with the real thing: its SQL in Postgres, its offsets in Redpanda        | Docker; Testcontainers starts Postgres, Redpanda, Toxiproxy and MLflow |   618 | 11 min  |
+| **Unit**        | One component's rules: a parser, a verdict, a page as the user sees it                       | Nothing outside its process                                            | 1,741 | 7 min   |
+| **Integration** | The component works with the real thing: its SQL in Postgres, its offsets in Redpanda        | Docker; Testcontainers starts Postgres, Redpanda, Toxiproxy and MLflow |   623 | 11 min  |
 | **Contract**    | Every writer and reader of a message agrees with its schema; the API breaks no client        | Mostly nothing; Docker for oasdiff                                     |   235 | 1.5 min |
 | **End to end**  | A database outage in the running platform becomes an incident, in the database and on screen | Docker, about 1.5 GB more memory, Chrome or Edge                       |     2 | 12 min  |
 
@@ -48,7 +48,7 @@ Vitest's and Go's tests need no Docker, and all run in the unit layer.
 | Component          | Language   | Unit | Integration | Contract | What to know                                                                      |
 | ------------------ | ---------- | ---: | ----------: | -------: | --------------------------------------------------------------------------------- |
 | `platform-api`     | Python     |  141 |         382 |       60 | Mostly integration: what a route returns is what its SQL returns                  |
-| `ml`               | Python     |  393 |          14 |        – | Trains tiny models on made-up data; also run on Python 3.13, which Kaggle uses    |
+| `ml`               | Python     |  407 |          14 |        – | Trains tiny models on made-up data; also run on Python 3.13, which Kaggle uses    |
 | `detector`         | Python     |  221 |          29 |       28 | Checked against `ml` and on recorded minutes, see below                           |
 | `correlator`       | Python     |   94 |          30 |       28 | Discord is a local web server in the tests                                        |
 | `log-ingestor`     | Python     |   67 |          46 |        5 | Its test helpers for Postgres and Redpanda are used by other services too         |
@@ -58,7 +58,7 @@ Vitest's and Go's tests need no Docker, and all run in the unit layer.
 | `log-templates`    | Python     |   16 |           – |        – |                                                                                   |
 | `deploy`           | Python     |   10 |          11 |        – | The real configuration of Redpanda and the OpenTelemetry Collector; the e2e tests |
 | `contracts`        | Python, TS |   76 |           – |       17 | The OpenAPI breaking-change check; the generated TypeScript types                 |
-| `scripts`          | Python     |   27 |           – |        – | The coverage gates and the layers themselves                                      |
+| `scripts`          | Python     |  123 |           5 |        – | What CI runs: the coverage gates, the layers, what a change affects, the scans    |
 | `dashboard`        | TypeScript |  292 |           – |        – | `*.test.ts` in Node, `*.test.tsx` in jsdom with the API faked at the network      |
 | `shop-storefront`  | TypeScript |   89 |           – |        – |                                                                                   |
 | `loadtest`         | TypeScript |   44 |           – |        – | The data and the arithmetic; k6 runs the scripts themselves                       |
@@ -81,6 +81,15 @@ A pull request runs the tests of the components it can affect, not all of them. 
 - **To see it before you push:** `task affected`, then `task test:cover -- <the components it names>`.
 - **On the pull request:** the run's summary page says which file affects each component, and has the coverage table.
 - **If your code reads another component's file by its path,** a test asks you to add it to `READS` in that script. Imports need nothing.
+
+### The security scans
+
+A pull request also fails on a password or key in any commit, on an unsafe setting in a Dockerfile, and on a high or critical vulnerability in an image if there is a fix for it. The run's summary page has a table of what was found ([ADR 0084](adr/0084-security-scans.md)).
+
+- **To see it before you push:** `task security`, about 2 minutes. It scans the images as you last built them. The first run downloads Trivy, gitleaks and a list of vulnerabilities, which takes 1.9 GB in `.cache/trivy`.
+- **If it fails for something you did not change,** a fix was published since the last run. In a Linux package, building again is enough, and CI always does. In a Python, npm or Go package, move the version in its lockfile, in a pull request of its own.
+- **If there is a reason to wait,** add the finding to `.trivyignore.yaml` with that reason and the date it ends.
+- **CodeQL** reads the code for unsafe patterns. Its findings are on the repository's Security page, and a serious new one is a failed check named CodeQL on the pull request.
 
 ## What the layers don't say
 

@@ -23,6 +23,9 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen --no-dev --no-editable --package shop-orders
 
 FROM python:3.12-slim-bookworm
+# What Debian has fixed since this base image was built (ADR 0084). The same line in every
+# service's image, right after FROM: they share the layer.
+RUN apt-get update && apt-get upgrade -y && rm -rf /var/lib/apt/lists/*
 # An ordinary user, not root.
 RUN useradd --uid 10001 --no-create-home --shell /usr/sbin/nologin orders
 COPY --from=build /app/.venv /app/.venv

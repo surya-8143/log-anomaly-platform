@@ -60,7 +60,7 @@ class Plan:
     """What CI runs."""
 
     tests: tuple[str, ...]  # components, for scripts/cover.py
-    images: bool  # build the images, and start the API and the dashboard from them
+    images: bool  # build the images, scan them, and start the API and the dashboard from them
     e2e: bool  # the end-to-end tests
     ml: bool  # the models' quality gate, and ml's tests on Kaggle's Python
     why: dict[str, str]  # a file that affects each component
@@ -180,11 +180,13 @@ def plan(changed: Iterable[str]) -> Plan:
             if owner(path) == component or node(path) in nodes or path.startswith(read):
                 why.setdefault(component, path)
     running = [path for path in files if path.startswith(STACK) and not is_test(path)]
+    # The dashboard's image is built with the types. The scan looks at the images (ADR 0084).
+    in_images = [path for path in files if path.startswith(("contracts/ts/", "scripts/scan.py"))]
     # The end-to-end tests' own files, which are tests and still change what they do.
     e2e = [path for path in files if path.startswith(("deploy/tests/", "e2e/"))]
     return Plan(
         tests=tuple(why),
-        images=bool(running) or any(path.startswith("contracts/ts/") for path in files),
+        images=bool(running or in_images),
         e2e=bool(running or e2e),
         ml="ml" in why,
         why=why,
