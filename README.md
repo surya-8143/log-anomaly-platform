@@ -20,7 +20,7 @@ Requires: [uv](https://docs.astral.sh/uv/), [Task](https://taskfile.dev/), Node 
 task setup   # install dependencies and git hooks
 task lint    # run every linter
 task test    # run the tests (Docker for those with a real Postgres or Redpanda)
-task test:all  # every layer in order, the whole stack in a browser last (about 40 minutes)
+task test:all  # every layer in order, the whole stack in a browser last (about 30 minutes)
 ```
 
 ## Docs

@@ -132,7 +132,7 @@ tasks:
       - uv run python scripts/cover.py run {{.CLI_ARGS}}
 
   test:all:
-    desc: "Everything, from the quickest to the slowest (docs/testing.md): unit, integration and contract tests, the coverage gates, then the end-to-end tests; about 40 minutes, needs Docker"
+    desc: "Everything, from the quickest to the slowest (docs/testing.md): unit, integration and contract tests, the coverage gates, then the end-to-end tests; about 30 minutes, needs Docker"
     cmds:
       - task: test:cover
       - task: test:e2e
@@ -152,15 +152,10 @@ tasks:
       - npm test -w dashboard -- src/live/contract.test.ts src/pages/live-logs.test.tsx
 
   test:e2e:
-    desc: "The end-to-end tests (ADR 0045, 0073): the whole stack as its own Compose project (log-anomaly-e2e), a database outage and the incident it must open, then the same through the dashboard in a browser (Playwright); about 20 minutes, needs Docker and npm ci"
+    desc: "The end-to-end tests (ADR 0045, 0073, 0082): the whole stack as its own Compose project (log-anomaly-e2e); a browser (Playwright) starts a database outage in the dashboard and sees it detected and its incident resolved, and platform-db must hold that incident; about 12 minutes, needs Docker and npm ci"
     cmds:
-      # -rP prints how long each fault took to be detected, and to resolve in the browser.
+      # -rP prints how long the fault took to be detected, and its incident to resolve.
       - uv run pytest -m e2e -rP deploy/tests/test_e2e.py
-
-  test:e2e:ui:
-    desc: "The browser's end-to-end test alone (ADR 0073): Playwright signs in to the dashboard of its own stack, starts a database outage in the Chaos Lab, sees it detected and its incident resolved; about 15 minutes, needs Docker and npm ci"
-    cmds:
-      - uv run pytest -m e2e -rP deploy/tests/test_e2e.py -k dashboard
 
   perf:
     desc: "The load tests (ADR 0074, 0076): in their own Compose project (log-anomaly-perf), k6 sends log lines at rising rates and finds where log-ingestor and the detector stop keeping up, then asks the API the dashboard's reads at rising rates (p95 per route); writes docs/results/performance.md; about 25 minutes, needs Docker; run `task down` first"

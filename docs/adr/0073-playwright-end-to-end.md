@@ -1,6 +1,6 @@
 # 73. The end to end in a browser: Playwright, an installed browser, the Compose test's stack
 
-- **Status:** Accepted
+- **Status:** Accepted. [ADR 0082](0082-one-outage-for-the-end-to-end-tests.md): both end-to-end tests now share one outage, which the browser starts.
 - **Date:** 2026-12-23
 
 ## Context

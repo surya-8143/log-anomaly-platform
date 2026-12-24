@@ -1,0 +1,70 @@
+# The platform end to end (ADR 0045, 0073, 0082): the whole stack in Compose as its own project,
+# one database outage started and watched in the dashboard by a browser (Playwright), and the
+# incident it must open in platform-db. The test builds the images itself, as on the laptop.
+#
+# ci.yml calls it when a change can affect the running platform. It can also be started by
+# hand (Actions, integration, Run workflow), on any branch.
+#
+# Python's integration tests, against single containers, are in ci.yml's `test` job: their
+# coverage counts with the unit tests' (ADR 0080).
+name: integration
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  stack:
+    name: stack
+    runs-on: ubuntu-latest
+    # The page waits up to 15 minutes for the incident to resolve, after up to 15 for the
+    # start's own incident; a usual run takes about 12.
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v10.4.2
+
+      - name: Set up Node
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install Task
+        uses: go-task/setup-task@v2
+        with:
+          version: 3.55.0
+
+      # No extras: the test needs pytest and psycopg, not PyTorch.
+      - name: Install Python dependencies (exactly as locked)
+        run: uv sync --all-packages --locked
+
+      # Playwright, without its own browsers: it drives the runner's Google Chrome.
+      - name: Install JS dependencies (exactly as locked)
+        run: npm ci
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+
+      - name: The browser Playwright drives
+        run: google-chrome --version
+
+      - name: End-to-end tests
+        run: task test:e2e
+
+      # The browser test's trace and screenshot, and its report, when it failed. The admin
+      # password the trace may hold went with the test's stack.
+      - name: Keep Playwright's results
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright
+          path: |
+            e2e/test-results/
+            e2e/playwright-report/
+          retention-days: 7
+          if-no-files-found: ignore

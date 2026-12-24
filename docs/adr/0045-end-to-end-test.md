@@ -1,6 +1,6 @@
 # 45. The end-to-end test: a fault in a separate Compose stack must open an incident
 
-- **Status:** Accepted
+- **Status:** Accepted. [ADR 0082](0082-one-outage-for-the-end-to-end-tests.md): both end-to-end tests now share one outage, which the browser starts.
 - **Date:** 2026-12-22
 
 ## Context

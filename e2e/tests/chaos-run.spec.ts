@@ -25,7 +25,7 @@ const VERDICT = /Starting|Watching|Detected|Missed|Not judged|Not injected/;
 function setting(name: string): string {
   const value = process.env[name];
   if (value === undefined || value === "") {
-    throw new Error(`${name} is not set: deploy/tests/test_e2e.py sets it (task test:e2e:ui)`);
+    throw new Error(`${name} is not set: deploy/tests/test_e2e.py sets it (task test:e2e)`);
   }
   return value;
 }
