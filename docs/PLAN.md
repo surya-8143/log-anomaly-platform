@@ -427,7 +427,7 @@ log-anomaly-platform/
   - (b) What moves the lines ([ADR 0091](adr/0091-the-collector-on-kubernetes.md)): the Collector as a DaemonSet in a namespace of its own, the only one whose pods may see the machine, with the same configuration as in Compose, and the shop's traffic. 41 planted mistakes; one was missed and has a test now. Tried on k3d with the cluster's own traffic, every line compared with the log files: none was lost when the shop was replaced, the Collector killed or removed, or Redpanda away for 6.5 minutes. That last trial first lost 254 lines: the Collector gave up after 5 minutes, in Compose too, which is corrected.
 - [ ] 10.4 Prometheus and Grafana via Helm, with dashboards and alert rules from `observability/`. chaos-controller gets RBAC that only allows deleting pods in the shop namespace.
 - [ ] 10.5 `task k8s:up`: create the k3d cluster, build and import the images, install the charts. Stay within ~8 GB.
-- [ ] 10.6 CI: helm lint, kubeconform, chart-testing.
+- [ ] 10.6 CI: helm lint, kubeconform, chart-testing. Also give Trivy the rendered charts: its scan of the settings (9.4) sees only the Dockerfiles, since the library is not packed when it runs. Scanned once by hand, all three releases: nothing high or critical.
 - **Done when:** the full platform and a chaos test work on k3d, and Grafana shows data.
 
 ### Phase 11: Free cloud deployment + GitOps
