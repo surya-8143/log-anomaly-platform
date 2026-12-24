@@ -34,7 +34,6 @@ NOTHING = (
     "CLAUDE.md",
     "LICENSE",
     "CHANGELOG.md",
-    "version.txt",
     ".github/release-please-manifest.json",
 )
 

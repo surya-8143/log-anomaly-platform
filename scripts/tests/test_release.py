@@ -143,7 +143,6 @@ def test_the_joined_image_is_signed_and_verified_before_it_is_listed(
     }
     (joined,) = [line for line in registry.said("imagetools create") if "/detector" in line]
     assert joined.endswith(f"{REGISTRY}/detector:{COMMIT}-amd64 {REGISTRY}/detector:{COMMIT}-arm64")
-    assert f"index:org.opencontainers.image.revision={COMMIT}" in joined
     assert any(line.endswith(f"sign --yes {DETECTOR}") for line in registry.asked)
     verified = [line for line in asked_before if " verify " in line]
     assert any(line.endswith(DETECTOR) for line in verified)

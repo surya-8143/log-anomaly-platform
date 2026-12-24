@@ -145,18 +145,8 @@ def publish() -> None:
 
     def one(service: str) -> str:
         name = f"{REGISTRY}/{service}:{commit}"
-        about = {
-            "source": f"https://github.com/{REPOSITORY}",
-            "revision": commit,
-            "licenses": "MIT",
-            "description": f"{service} of the log anomaly platform",
-        }
-        labels = [f"index:org.opencontainers.image.{key}={text}" for key, text in about.items()]
-        output(
-            "docker", "buildx", "imagetools", "create", "--tag", name,
-            *[part for label in labels for part in ("--annotation", label)],
-            *[f"{name}-{processor}" for processor in PROCESSORS],
-        )  # fmt: skip
+        each = [f"{name}-{processor}" for processor in PROCESSORS]
+        output("docker", "buildx", "imagetools", "create", "--tag", name, *each)
         published = f"{name}@{inspect(name)[0]}"
         cosign("sign", "--yes", published)
         return published
