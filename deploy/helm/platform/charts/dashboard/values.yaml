@@ -1,0 +1,12 @@
+port: 8080
+env:
+  # The whole name: nginx does not complete a short one, as programs do.
+  API_URL: http://platform-api.platform.svc.cluster.local:8150
+probes:
+  live: /healthz
+resources:
+  requests: { cpu: 10m, memory: 16Mi }
+  limits: { memory: 64Mi }
+network:
+  to:
+    platform-api: 8150

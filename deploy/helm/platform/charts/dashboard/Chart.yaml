@@ -1,0 +1,4 @@
+apiVersion: v2
+name: dashboard
+description: The page itself, and the way to the API (nginx, ADR 0072).
+version: 0.1.0

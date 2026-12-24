@@ -1,6 +1,7 @@
 {{/*
 A service of ours (ADR 0088): its Deployment, the Service that others reach it by, and the
-NetworkPolicy that says who they are. A chart's templates/service.yaml is one line,
+NetworkPolicy that says who they are; with `scale`, also what changes the number of its copies
+and what protects them (ADR 0089). A chart's templates/service.yaml is one line,
 
   {{ include "library.service" . }}
 
@@ -16,21 +17,35 @@ and its values.yaml says the rest. All of the keys it may have:
   probes     paths. live: the process answers, or it is restarted. started: it can begin to
              work; the same path if not given
   resources  as in Kubernetes
-  network    from: who may call it, as `name` or `namespace/name`
-             to:   whom it may call, and on which port. DNS is always allowed
+  scale      min, max: how many copies. cpu: what each may use on average before there is one
+             more. Without it there is one copy
+  single     true: never two at once, not even during an update
+  cache      a folder for files that it can fetch again: they are gone with the pod
+  network    from:     who may call it, as `name` or `namespace/name`
+             to:       whom it may call, and on which port. DNS is always allowed
+             internet: whether it may call addresses outside, by HTTPS
 */}}
 {{- define "library.service" -}}
-{{- $keys := list "global" "port" "env" "secrets" "migrate" "probes" "resources" "network" }}
+{{- $keys := list "global" "port" "env" "secrets" "migrate" "probes" "resources" "scale" "single" "cache" "network" }}
 {{- range $key := keys .Values | sortAlpha }}
 {{- if not (has $key $keys) }}
 {{- fail (printf "%s: no such setting: %s" $.Chart.Name $key) }}
 {{- end }}
+{{- end }}
+{{- if and .Values.scale .Values.single }}
+{{- fail (printf "%s: scale and single contradict each other" .Chart.Name) }}
 {{- end }}
 {{- include "library.deployment" . }}
 ---
 {{ include "library.address" . }}
 ---
 {{ include "library.networkPolicy" . }}
+{{- if .Values.scale }}
+---
+{{ include "library.scaler" . }}
+---
+{{ include "library.disruptionBudget" . }}
+{{- end }}
 {{- end }}
 
 
@@ -57,13 +72,23 @@ kind: Deployment
 metadata:
   {{- include "library.metadata" . | nindent 2 }}
 spec:
-  # One: a fault is switched on inside one process (ADR 0018), and carts are in its memory.
+  {{- if not .Values.scale }}
+  # One. The shop: a fault is switched on inside one process (ADR 0018), and carts are in its
+  # memory. The platform: a second one would have nothing to do (ADR 0089).
   replicas: 1
+  {{- end }}
   revisionHistoryLimit: 3
+  {{- if .Values.single }}
+  # The old pod is gone before the new one starts. Its lock in the database is not enough: it
+  # is lost, unnoticed, when the database restarts (ADR 0089).
+  strategy:
+    type: Recreate
+  {{- else }}
   # The new pod answers before the old one goes.
   strategy:
     type: RollingUpdate
     rollingUpdate: {maxSurge: 1, maxUnavailable: 0}
+  {{- end }}
   selector:
     matchLabels:
       {{- include "library.selector" . | nindent 6 }}
@@ -89,7 +114,7 @@ spec:
       {{- end }}
       containers:
         - name: {{ .Chart.Name }}
-          {{- include "library.container" (dict "chart" . "settings" .Values) | nindent 10 }}
+          {{- include "library.container" (dict "chart" . "settings" .Values "cache" .Values.cache) | nindent 10 }}
           ports:
             - {name: http, containerPort: {{ .Values.port }}}
           # Two minutes to start. After that the other two take over.
@@ -115,11 +140,15 @@ spec:
       volumes:
         - name: tmp
           emptyDir: {medium: Memory, sizeLimit: 64Mi}
+        {{- if .Values.cache }}
+        - name: cache
+          emptyDir: {sizeLimit: 256Mi}
+        {{- end }}
 {{- end }}
 
 
 {{/* What the service's container and its migration have in common. `settings`: the env and the
-secrets of the one that is meant. */}}
+secrets of the one that is meant. `cache`: its folder, if it has one. */}}
 {{- define "library.container" -}}
 {{- $global := .chart.Values.global }}
 {{- $name := .chart.Chart.Name -}}
@@ -148,6 +177,9 @@ securityContext:
   capabilities: {drop: [ALL]}
 volumeMounts:
   - {name: tmp, mountPath: /tmp}
+  {{- with .cache }}
+  - {name: cache, mountPath: {{ . }}}
+  {{- end }}
 {{- end }}
 
 
@@ -198,6 +230,49 @@ spec:
       ports:
         - {port: {{ $port }}}
     {{- end }}
+    {{- if .Values.network.internet }}
+    # Every address but the private ones, which the cluster's own are among.
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except: [10.0.0.0/8, 100.64.0.0/10, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16]
+      ports:
+        - {port: 443}
+    {{- end }}
+{{- end }}
+
+
+{{- define "library.scaler" -}}
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  {{- include "library.metadata" . | nindent 2 }}
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: {{ .Chart.Name }}
+  minReplicas: {{ .Values.scale.min }}
+  maxReplicas: {{ .Values.scale.max }}
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target: {type: AverageValue, averageValue: {{ .Values.scale.cpu }}}
+{{- end }}
+
+
+{{/* What moves pods on purpose, such as emptying a machine to update it, takes one at a time. */}}
+{{- define "library.disruptionBudget" -}}
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  {{- include "library.metadata" . | nindent 2 }}
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      {{- include "library.selector" . | nindent 6 }}
 {{- end }}
 
 

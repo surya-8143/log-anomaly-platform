@@ -1,0 +1,48 @@
+port: 8150
+env:
+  # A role of its own, which can change nothing but the API's tables (ADR 0047).
+  DATABASE_URL: &database postgresql+psycopg://platform_api:$(PLATFORM_API_DB_PASSWORD)@platform-db:5432/platform
+  ACCESS_TOKEN_MINUTES: 15
+  REFRESH_TOKEN_DAYS: 7
+  DEMO_ENABLED: true
+  # Without one of these three, the routes that need it say so and the others work.
+  REGISTRY_URL: http://mlflow:5000
+  CHAOS_URL: http://chaos-controller:8120
+  KAFKA_BROKERS: redpanda:9092
+  HOST: 0.0.0.0
+  # Whoever calls it may say for which browser. Only the dashboard's nginx can call it (network).
+  FORWARDED_ALLOW_IPS: "*"
+  LOG_LEVEL: info
+secrets:
+  PLATFORM_API_DB_PASSWORD: platform-api-db-password
+  JWT_SECRET: jwt-secret
+  FAULT_TOKEN: { key: fault-token, optional: true }
+migrate:
+  command: [platform-api, migrate]
+  env:
+    DATABASE_URL: *database
+    # Makes that role, and the API's schema. The service itself never gets this login.
+    ADMIN_DATABASE_URL: postgresql+psycopg://platform:$(PLATFORM_DB_PASSWORD)@platform-db:5432/platform
+    API_ADMIN_USERNAME: admin
+  secrets:
+    PLATFORM_DB_PASSWORD: platform-db-password
+    PLATFORM_API_DB_PASSWORD: platform-api-db-password
+    API_ADMIN_PASSWORD: { key: api-admin-password, optional: true }
+probes:
+  live: /healthz
+  # The database answers and has the API's tables. Only at the start: with the database down
+  # every copy would be taken out of service, and nobody would get the API's own answer.
+  started: /readyz
+resources:
+  requests: { cpu: 100m, memory: 128Mi }
+  limits: { memory: 320Mi }
+# It is one process, which can use one core: at 100 requests a second that was not enough, and
+# every answer took 2.6 s (ADR 0077). So another copy starts at half a core.
+scale: { min: 1, max: 3, cpu: 500m }
+network:
+  from: [dashboard]
+  to:
+    platform-db: 5432
+    redpanda: 9092
+    mlflow: 5000
+    chaos-controller: 8120

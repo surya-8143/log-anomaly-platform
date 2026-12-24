@@ -24,8 +24,8 @@ There are many quick tests, and only a few that start the whole platform. `task 
 
 | Layer           | What it proves                                                                               | What it needs                                                          | Tests | Time    |
 | --------------- | -------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- | ----: | ------- |
-| **Unit**        | One component's rules: a parser, a verdict, a page as the user sees it                       | Nothing outside its process                                            | 1,844 | 7 min   |
-| **Integration** | The component works with the real thing: its SQL in Postgres, its offsets in Redpanda        | Docker; Testcontainers starts Postgres, Redpanda, Toxiproxy and MLflow |   623 | 11 min  |
+| **Unit**        | One component's rules: a parser, a verdict, a page as the user sees it                       | Nothing outside its process                                            | 1,910 | 7 min   |
+| **Integration** | The component works with the real thing: its SQL in Postgres, its offsets in Redpanda        | Docker; Testcontainers starts Postgres, Redpanda, Toxiproxy and MLflow |   625 | 11 min  |
 | **Contract**    | Every writer and reader of a message agrees with its schema; the API breaks no client        | Mostly nothing; Docker for oasdiff                                     |   235 | 1.5 min |
 | **End to end**  | A database outage in the running platform becomes an incident, in the database and on screen | Docker, about 1.5 GB more memory, Chrome or Edge                       |     2 | 12 min  |
 
@@ -47,7 +47,7 @@ Vitest's and Go's tests need no Docker, and all run in the unit layer.
 
 | Component          | Language   | Unit | Integration | Contract | What to know                                                                      |
 | ------------------ | ---------- | ---: | ----------: | -------: | --------------------------------------------------------------------------------- |
-| `platform-api`     | Python     |  141 |         382 |       60 | Mostly integration: what a route returns is what its SQL returns                  |
+| `platform-api`     | Python     |  141 |         384 |       60 | Mostly integration: what a route returns is what its SQL returns                  |
 | `ml`               | Python     |  408 |          14 |        – | Trains tiny models on made-up data; also run on Python 3.13, which Kaggle uses    |
 | `detector`         | Python     |  222 |          29 |       28 | Checked against `ml` and on recorded minutes, see below                           |
 | `correlator`       | Python     |   94 |          30 |       28 | Discord is a local web server in the tests                                        |
@@ -56,7 +56,7 @@ Vitest's and Go's tests need no Docker, and all run in the unit layer.
 | `shop-orders`      | Python     |   53 |          33 |        – |                                                                                   |
 | `py-common`        | Python     |   23 |           – |       97 | Every message schema against its valid and invalid examples                       |
 | `log-templates`    | Python     |   16 |           – |        – |                                                                                   |
-| `deploy`           | Python     |   59 |          11 |        – | The real configuration of Redpanda and the OpenTelemetry Collector; the e2e tests |
+| `deploy`           | Python     |  125 |          11 |        – | The real configuration of Redpanda and the OpenTelemetry Collector; the e2e tests |
 | `contracts`        | Python, TS |   76 |           – |       17 | The OpenAPI breaking-change check; the generated TypeScript types                 |
 | `scripts`          | Python     |  175 |           5 |        – | What CI runs: coverage gates, layers, what a change affects, scans, releases      |
 | `dashboard`        | TypeScript |  292 |           – |        – | `*.test.ts` in Node, `*.test.tsx` in jsdom with the API faked at the network      |

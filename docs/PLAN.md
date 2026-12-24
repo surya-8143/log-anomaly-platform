@@ -413,12 +413,12 @@ log-anomaly-platform/
 
 - [x] 10.1 Harden the Dockerfiles: multi-stage, slim, non-root, read-only root filesystem where possible.
   - [ADR 0087](adr/0087-containers-that-change-nothing.md): every image ends with a numbered user, since Kubernetes cannot tell from a name that it is not root. In Compose, all 16 services that run our images have a read-only file system, a `/tmp` in memory and none of root's rights, so the end-to-end test proves that they work that way. 13 planted mistakes, all caught.
-- [ ] 10.2 Helm: one chart per service plus an umbrella chart, with `values-local.yaml` and `values-prod.yaml`. Each includes:
+- [x] 10.2 Helm: one chart per service plus an umbrella chart, with `values-local.yaml` and `values-prod.yaml`. Each includes:
   - Probes, resource requests and limits
   - HPAs for the API and the ingestor
   - PodDisruptionBudgets and NetworkPolicies
   - (a) The library chart and the shop ([ADR 0088](adr/0088-helm-charts.md)): one template holds the rules for every service, a service's chart is its settings. Two umbrella charts instead of one, `shop` and `platform`, each with its own namespace. The tests compare the charts with Compose, and the network rules with the addresses in the settings. 25 planted mistakes, all caught. Tried on k3d: a purchase went through, every call that no chart names was refused, and replacing two services under load lost no request.
-  - (b) The platform's services, with scaling and PodDisruptionBudgets.
+  - (b) The platform's five services ([ADR 0089](adr/0089-the-platforms-charts.md)). Only the API is scaled and has a PodDisruptionBudget. The ingestor is not, unlike planned: it must run alone, and one keeps up with 2,000 lines a second. It, the detector and the correlator stop before the next one starts, because their lock in the database is lost when the database restarts. 42 planted mistakes, all caught. Tried on k3d with the running stack's live lines: none was lost while the services were replaced, and replacing the API under load failed no request.
 - [ ] 10.3 Stateful parts:
   - Postgres and Redpanda as StatefulSets with PVCs.
   - MLflow (artifacts on a PVC) as **ClusterIP only, not exposed**.
