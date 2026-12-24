@@ -144,6 +144,11 @@ tasks:
     cmds:
       - uv run python scripts/affected.py --base {{.BASE}}
 
+  release:verify:
+    desc: "Whether the published images are really ours (ADR 0085): each signed by release.yml on main, with a signed list of its contents. Needs Docker, no account"
+    cmds:
+      - uv run python scripts/release.py verify
+
   security:
     desc: "Every security scan that CI runs but CodeQL (ADR 0084), about 2 minutes: secrets in the git history, unsafe settings, known vulnerabilities in the images built here. Needs Docker"
     cmds:
