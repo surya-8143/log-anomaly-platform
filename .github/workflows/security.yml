@@ -1,6 +1,7 @@
-# Security scans (ADR 0084). Jobs: codeql (unsafe code: GitHub's own analysis), secrets
-# (passwords and keys in the whole history), config (unsafe settings in Dockerfiles, later
-# Kubernetes and Terraform), images (known vulnerabilities in what the images hold).
+# Security scans (ADR 0084). Jobs: codeql (unsafe code: GitHub's own analysis), code (whether
+# codeql found something serious in a pull request, ADR 0086), secrets (passwords and keys in
+# the whole history), config (unsafe settings in Dockerfiles, later Kubernetes and Terraform),
+# images (known vulnerabilities in what the images hold).
 #
 # ci.yml calls it on every pull request, with what the change can affect. On Mondays, and by
 # hand (Actions, security, Run workflow), it checks everything on main: a vulnerability is
@@ -30,8 +31,7 @@ permissions:
   contents: read
 
 jobs:
-  # What it finds is on GitHub's Security page, and a pull request that adds something serious
-  # gets a failed check named CodeQL, apart from this job, which fails only if it cannot run.
+  # What it finds is on GitHub's Security page. This job fails only if it cannot run.
   codeql:
     name: codeql (${{ matrix.language }})
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || inputs.code
@@ -74,6 +74,29 @@ jobs:
         uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           category: /language:${{ matrix.language }}
+
+  # Fails on a serious finding that the pull request adds. GitHub shows a check of its own,
+  # CodeQL, but merging cannot depend on that one: it is missing when no code changed, and it
+  # can pass before every language was read.
+  code:
+    name: code
+    needs: codeql
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      security-events: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Unsafe code
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: python3 scripts/scan.py code
 
   secrets:
     name: secrets

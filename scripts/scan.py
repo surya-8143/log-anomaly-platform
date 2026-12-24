@@ -3,11 +3,13 @@
     python scripts/scan.py images    known vulnerabilities in the images Compose builds
     python scripts/scan.py config    unsafe settings in Dockerfiles, Kubernetes, Terraform
     python scripts/scan.py secrets   passwords and keys in the repository, and in its history
+    python scripts/scan.py code      what CodeQL found in a pull request; only in its CI run
 
 `images` and `config` fail on what Trivy rates HIGH or CRITICAL: for a vulnerability, only
 one with a fix, since the others leave nothing to do but wait. A finding accepted for a while
 goes into .trivyignore.yaml, with the reason and the date it expires. `secrets` fails on
-anything gitleaks finds.
+anything gitleaks finds. `code` fails on a serious finding that the pull request adds (ADR
+0086).
 
 The scanners read files that anyone may have written, and one of them (Trivy) was itself
 taken over in March 2026. So each runs from an image pinned by its digest, without a network,
@@ -32,11 +34,13 @@ import shutil
 import subprocess
 import sys
 import tarfile
+import time
 from collections.abc import Callable, Iterable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import IO, Any
+from urllib.parse import urlencode
 
 ROOT = Path(__file__).resolve().parent.parent
 LIST = ROOT / ".cache/trivy"  # Trivy's list of vulnerabilities, 1.9 GB; renewed daily
@@ -355,11 +359,94 @@ def read_secrets(found: subprocess.CompletedProcess[str]) -> tuple[str, bool]:
     return f"### Passwords and keys in the repository\n\n{told}\n", not clean
 
 
+# ---------------------------------------------------------------- the code
+# What security.yml has CodeQL read; a test compares the two.
+LANGUAGES = {"actions", "go", "javascript-typescript", "python"}
+WAIT_S = 120  # for GitHub to take in what CodeQL handed in: it has, before the jobs end
+
+
+def code() -> tuple[str, bool]:
+    asked = [os.environ.get(name, "") for name in ("GITHUB_REF", "GITHUB_SHA", "GITHUB_BASE_REF")]
+    ref, commit, base = asked
+    if not all(asked):
+        raise SystemExit("CodeQL runs on GitHub: this reads its findings in a pull request's run")
+    found = findings(ref, commit)
+    if isinstance(found, str):
+        return code_page([], 0, problem=found), True
+    known = {alert["number"] for alert in github("alerts", ref=f"refs/heads/{base}", state="open")}
+    added = [one for one in found if one["state"] == "open" and one["number"] not in known]
+    fails = [finding for one in added if (finding := read_alert(one))]
+    return code_page(fails, len(added) - len(fails)), bool(fails)
+
+
+def github(what: str, **asked: str) -> list[dict[str, Any]]:
+    """All pages of what GitHub knows of CodeQL's `alerts` or `analyses`."""
+    path = f"repos/{{owner}}/{{repo}}/code-scanning/{what}?{urlencode({**asked, 'per_page': 100})}"
+    pages = json.loads(output("gh", "api", "--paginate", "--slurp", path))
+    return [one for page in pages for one in page]
+
+
+def findings(ref: str, commit: str) -> list[dict[str, Any]] | str:
+    """What CodeQL found in this commit, once GitHub has it from every language, or what is
+    still missing. GitHub's own check, `CodeQL`, does not wait: it can say that there is
+    nothing before the last language is in."""
+    until = time.monotonic() + WAIT_S
+    while True:
+        analyses = [one for one in github("analyses", ref=ref) if one["commit_sha"] == commit]
+        found = [one for one in github("alerts", ref=ref) if one["state"] != "fixed"]
+        missing = LANGUAGES - {language(one) for one in analyses}
+        # An analysis with results whose findings are not listed yet.
+        listed = {language(one["most_recent_instance"]) for one in found}
+        missing |= {language(one) for one in analyses if one["results_count"]} - listed
+        if not missing:
+            return found
+        if time.monotonic() > until:
+            return f"GitHub does not have CodeQL's findings yet for: {', '.join(sorted(missing))}"
+        time.sleep(5)
+
+
+def language(one: dict[str, Any]) -> str:
+    """Of an analysis, or of the place of a finding."""
+    return str(one["category"]).removeprefix("/language:")
+
+
+def read_alert(alert: dict[str, Any]) -> Finding | None:
+    """None if it is not serious. A finding about security has a level; others, such as a
+    comparison that is always true, only say whether they are errors. GitHub's own check draws
+    the line at the same place."""
+    rule = alert["rule"]
+    level = str(rule.get("security_severity_level") or rule["severity"]).upper()
+    if level not in (*SERIOUS, "ERROR"):
+        return None
+    place = alert["most_recent_instance"]["location"]
+    where = f"{place['path']}:{place['start_line']}"
+    return Finding(level, rule["id"], where, (rule["description"], alert["html_url"]))
+
+
+def code_page(fails: list[Finding], others: int, problem: str | None = None) -> str:
+    lines = ["### Unsafe code", ""]
+    if fails:
+        lines += table(
+            ("Severity", "Rule", "Where", "What", "On GitHub"),
+            ((f.severity, f.id, f.what, *f.details) for f in sorted(fails)),
+        )
+        lines += [
+            "",
+            "If one is wrong, dismiss it on its page, with the reason, and run this again.",
+        ]
+    else:
+        lines.append(problem or "This pull request adds nothing serious.")
+    if others:
+        lines += ["", f"{others} less serious, which do not fail this check (ADR 0086)."]
+    return "\n".join(lines) + "\n"
+
+
 # ---------------------------------------------------------------- the command
 SCANS: dict[str, Callable[[], tuple[str, bool]]] = {
     "images": images,
     "config": config,
     "secrets": secrets,
+    "code": code,
 }
 
 
