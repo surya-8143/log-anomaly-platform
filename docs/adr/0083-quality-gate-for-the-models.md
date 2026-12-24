@@ -48,7 +48,7 @@ The dataset (178 MB) comes from Zenodo and is kept in GitHub's cache. Its checks
 
 ## What was checked
 
-The benchmark reproduced every published number on the laptop, to the last digit, in 11 minutes.
+The benchmark reproduced every published number on the laptop, to the last digit, in 11 minutes. On GitHub's Linux machine it took 3, and one F1 differed: the logistic regression's, by 0.002. The gate gave the same results on both, and its job took 47 seconds in all.
 
 12 mistakes were planted in the pipeline, one at a time. The gate caught 11, among them anomalies in the training data (PCA's F1 fell to 0.21), sessions cut short, a looser parser, too little training, and four wrong settings of the shop's model.
 
@@ -59,7 +59,7 @@ It missed one: the events of a session in the wrong order. DeepLog learned the w
 - **A pull request that touches `ml/` is told what it did to the models,** in a table.
 - **The gate sees large losses, not small ones.** One anomaly more or less is 0.016 of F1 on the sample. The benchmark is the finer measure.
 - **The shop's trace model is not gated.** It is a list of the 15 known patterns, and its training data is 5 MB.
-- **A cache that nothing read for 7 days is dropped,** by GitHub's default, and the benchmark runs every 7 days. The repository's settings allow up to 90 days for a public one. Without that, a run may ask Zenodo again.
+- **The cached dataset will often be gone.** GitHub keeps 10 GB of caches for a repository and drops those that nothing read for longest, or for 7 days. This one was at 10.9 GB, most of it installed packages, and the benchmark reads its dataset once a week. Then Zenodo is asked again, which took 54 seconds. The cache still serves runs close together.
 - **GitHub stops the schedule** of a public repository after 60 days without activity in it, and says so by email.
 - After retraining on new shop data, the sample is cut again and the results recorded.
 
@@ -67,6 +67,6 @@ It missed one: the events of a session in the wrong order. DeepLog learned the w
 
 - **A fixed floor, such as F1 ≥ 0.9:** the models differ too much for one number, and a drop from 0.98 to 0.91 would pass.
 - **Synthetic data:** small and free of licences, but its anomalies would be the ones we thought of.
-- **The full dataset on every pull request:** 11 minutes of training on the laptop, for a question the sample answers in half a minute.
+- **The full dataset on every pull request:** 3 minutes of training turned out to be possible. But each run would depend on Zenodo or a cache, nobody could run it without the 178 MB, and it says nothing about the shop's models.
 - **The gate as a test in `ml/tests`:** simpler, but a worse model would look like a broken test, without a table, and the Python 3.13 job would train a second time.
 - **A report without a failure:** nobody reads a green run's page every week.

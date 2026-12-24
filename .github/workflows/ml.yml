@@ -38,19 +38,14 @@ jobs:
       - name: Install Python dependencies (exactly as locked)
         run: uv sync --all-packages --all-extras --locked
 
-      - name: TRIAL, reverted next, a recorded result that no model reaches
-        run: |
-          sed -i 's/"f1": 0.9841/"f1": 1.0841/' ml/reports/quality/metrics.json
-          git diff --stat
-
       - name: Train on the sample, and compare
         run: task ml:gate -- --summary "$GITHUB_STEP_SUMMARY"
 
   benchmark:
     name: benchmark
-    if: always() # TRIAL, reverted next: the benchmark on this pull request
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 30 # it takes about 5
     steps:
       - uses: actions/checkout@v7
 
@@ -66,8 +61,8 @@ jobs:
         run: uv sync --all-packages --all-extras --locked
 
       # The archive as published (178 MB). datasets.py has its checksum, which `logad download`
-      # verifies every time, so a kept copy goes with that file. GitHub drops a cache that nothing read for more than 7 days,
-      # unless the repository keeps them longer (ADR 0083): then Zenodo is asked again.
+      # verifies every time, so a kept copy goes with that file. GitHub drops the caches that
+      # nothing read for longest (ADR 0083): then Zenodo is asked again, which takes a minute.
       - name: The dataset, if a run has kept it
         id: dataset
         uses: actions/cache/restore@v6

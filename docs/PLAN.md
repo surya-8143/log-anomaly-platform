@@ -392,7 +392,7 @@ log-anomaly-platform/
 - [x] 9.3 `ml.yml`:
   - When `ml/` changes: train and evaluate on the fixture data, with an **F1 quality gate**.
   - Weekly: run the full HDFS benchmark (dataset cached) and post the results to the job summary.
-  - [ADR 0083](adr/0083-quality-gate-for-the-models.md): `task ml:gate` trains on a real sample of 0.7 MB in 30 s and fails if a model is worse than recorded: 2,041 HDFS sessions with every template of the full log, and the shop's minutes, so that the platform's own window models are gated too. `ci.yml` calls it as its job `ml`. The benchmark runs on Mondays and fails when a model is more than 0.02 of F1 below the published result. 12 planted mistakes: 11 caught by the gate, the other by unit tests.
+  - [ADR 0083](adr/0083-quality-gate-for-the-models.md): `task ml:gate` trains on a real sample of 0.7 MB in 30 s and fails if a model is worse than recorded: 2,041 HDFS sessions with every template of the full log, and the shop's minutes, so that the platform's own window models are gated too. `ci.yml` calls it as its job `ml`. The benchmark (3 minutes of training on GitHub's machine) runs on Mondays and fails when a model is more than 0.02 of F1 below the published result. 12 planted mistakes: 11 caught by the gate, the other by unit tests.
 - [ ] 9.4 `security.yml`: CodeQL, Trivy (images and infrastructure-as-code), gitleaks. Pin third-party actions to commit SHAs.
 - [ ] 9.5 `release.yml` on main:
   - Build **amd64 + arm64** images (the Oracle free VM is ARM).
