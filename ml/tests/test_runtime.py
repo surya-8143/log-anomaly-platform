@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import os
+import subprocess
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -128,3 +131,24 @@ def test_load_detector_refuses_an_unknown_model_kind(
 
     with pytest.raises(ValueError, match="mystery"):
         load_detector(tmp_path / "mystery.onnx")
+
+
+# What is set when Python looks for ONNX Runtime, in a process of its own.
+AT_LOADING = """
+import os, sys
+class Watch:
+    def find_spec(self, name, path=None, target=None):
+        if name == "onnxruntime":
+            print(os.environ.get("ORT_DISABLE_TELEMETRY"))
+sys.meta_path.insert(0, Watch())
+import logad.runtime
+"""
+
+
+def test_onnx_runtime_does_not_report_its_usage() -> None:
+    """It would tell Microsoft, unless this is set before it is loaded (ADR 0006)."""
+    clean = {k: v for k, v in os.environ.items() if k != "ORT_DISABLE_TELEMETRY"}
+    ran = subprocess.run(  # noqa: S603 (this Python; the code above)
+        [sys.executable, "-c", AT_LOADING], env=clean, capture_output=True, text=True, check=True
+    )
+    assert ran.stdout.split() == ["1"]

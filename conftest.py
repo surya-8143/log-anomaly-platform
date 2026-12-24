@@ -41,6 +41,9 @@ STACK = {*re.findall(r"\$\{(\w+)", COMPOSE), "MLFLOW_TRACKING_URI"}
 for name in STACK:
     os.environ.pop(name, None)
 
+# Some tests load ONNX Runtime before the package that turns its telemetry off (ADR 0006).
+os.environ["ORT_DISABLE_TELEMETRY"] = "1"
+
 
 MARKED = ("contract", "e2e", "perf")
 
