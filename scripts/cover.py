@@ -8,7 +8,8 @@ without any; it is not a target, and what the tests leave out is still read (ADR
 
 `run` goes from the quickest tests to the slowest (docs/testing.md) and stops at the first
 layer that fails: the unit tests of every language, then Python's integration tests, then
-its contract tests. With no component it runs everything but the end-to-end tests.
+its contract tests. With no component it runs everything but the end-to-end tests. CI names
+the components that a pull request can affect (scripts/affected.py, ADR 0081).
 """
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ from __future__ import annotations
 import argparse
 import io
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -37,7 +39,7 @@ NO_TESTS = 5  # pytest's exit code when a component has none in a layer
 class Component:
     folder: str  # from the repo's root
     language: str
-    source: str  # Python: the folder measured
+    source: str  # Python: the folder measured, or "" when it has tests and no code of its own
 
     @property
     def name(self) -> str:
@@ -75,6 +77,16 @@ def components() -> list[Component]:
         for module in sorted(ROOT.glob("services/*/go.mod"))
     ]
     return [*python, *typescript, *go]
+
+
+def unmeasured(measured: Sequence[Component]) -> list[Component]:
+    """pytest's folders that are no component's: deploy/, whose tests check configuration."""
+    settings = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    return [
+        Component(folder, "Python", "")
+        for folder in settings["tool"]["pytest"]["ini_options"]["testpaths"]
+        if not any(f"{component.folder}/".startswith(f"{folder}/") for component in measured)
+    ]
 
 
 def has_tests(workspace: str) -> bool:
@@ -188,6 +200,9 @@ def percent(covered: int, total: int) -> float:
 def check(chosen: Sequence[Component]) -> bool:
     """Prints each component against its floor; whether they all pass."""
     results = [measure(component) for component in chosen]
+    if not results:
+        print("Nothing here is measured.")
+        return True
     width = max(len(result.component.name) for result in results)
     for result in results:
         said = result.problem or ", ".join(f"{p:.1f} % {what}" for what, p in measures(result))
@@ -195,12 +210,31 @@ def check(chosen: Sequence[Component]) -> bool:
         verdict = "ok  " if result.passed else "FAIL"
         print(f"{verdict} {result.component.name:<{width}}  floor {floor:.0f} %: {said}")
     failed = [result.component.name for result in results if not result.passed]
+    if summary := os.environ.get("GITHUB_STEP_SUMMARY"):  # the run's page, in GitHub Actions
+        with Path(summary).open("a", encoding="utf-8", newline="\n") as file:
+            file.write(table(results))
     if failed:
         print(
             f"\nBelow its floor, or not measured: {', '.join(failed)}."
             f" `task test:cover -- {failed[0]}` shows what its tests leave out (ADR 0080)."
         )
     return not failed
+
+
+def table(results: Sequence[Measured]) -> str:
+    """The gate in Markdown."""
+    lines = [
+        "### Coverage, each component by its own tests",
+        "",
+        "| Component | Covered | Floor | |",
+        "| --- | --- | ---: | --- |",
+    ]
+    for result in results:
+        said = result.problem or ", ".join(f"{p:.1f} % {what}" for what, p in measures(result))
+        floor = FLOORS[result.component.language]
+        verdict = "ok" if result.passed else "**below its floor**"
+        lines.append(f"| {result.component.name} | {said} | {floor:.0f} % | {verdict} |")
+    return "\n".join(lines) + "\n"
 
 
 def measures(result: Measured) -> list[tuple[str, float]]:
@@ -264,7 +298,8 @@ def run_layer(layer: str, chosen: Sequence[Component], everything: bool) -> int:
         if code != 0:
             return code
     # The contracts' TypeScript is types only: tests, but nothing to measure.
-    return call("npm", "test", "-w", "contracts", cwd=ROOT) if everything else 0
+    contracts = everything or any(component.folder == "contracts" for component in chosen)
+    return call("npm", "test", "-w", "contracts", cwd=ROOT) if contracts else 0
 
 
 def run(chosen: Sequence[Component], *, everything: bool) -> int:
@@ -276,9 +311,10 @@ def run(chosen: Sequence[Component], *, everything: bool) -> int:
             print(f"\nThe {layer} tests failed: the coverage gates were not checked.")
             return code
     print("\n== coverage gates\n", flush=True)
+    measured = [component for component in chosen if component.source or component.language == "Go"]
     if not everything:
-        show_missing(chosen)
-    return 0 if check(chosen) else 1
+        show_missing(measured)
+    return 0 if check(measured) else 1
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -286,16 +322,20 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("action", choices=["run", "check", "erase"])
     parser.add_argument("components", nargs="*", help="their folders' names; none: every one")
     args = parser.parse_args(argv)
-    known = {component.name: component for component in components()}
+    measured = components()
+    known = {component.name: component for component in measured}
+    if args.action == "run":
+        known |= {component.name: component for component in unmeasured(measured)}
     if unknown := [name for name in args.components if name not in known]:
         parser.error(f"no component {', '.join(unknown)}; there are {', '.join(known)}")
     chosen = [known[name] for name in args.components] or list(known.values())
+    everything = len(chosen) == len(known)  # named or not: CI names every one it runs
     if args.action == "erase":
         erase(chosen)
         return 0
     if args.action == "check":
         return 0 if check(chosen) else 1
-    return run(chosen, everything=not args.components)
+    return run(chosen, everything=everything)
 
 
 if __name__ == "__main__":

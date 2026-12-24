@@ -26,7 +26,10 @@ MODULE = "".join(f"line_{n} = {n}\n" for n in range(1, 11))
 @pytest.fixture
 def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """An empty repository in the script's place, with component a's one module."""
-    (tmp_path / "pyproject.toml").write_text("[tool.coverage.run]\n", encoding="utf-8")
+    (tmp_path / "pyproject.toml").write_text(
+        '[tool.coverage.run]\n[tool.pytest.ini_options]\ntestpaths = ["services", "deploy"]\n',
+        encoding="utf-8",
+    )
     module = tmp_path / PYTHON.source / "module.py"
     module.parent.mkdir(parents=True)
     module.write_text(MODULE, encoding="utf-8")
@@ -204,6 +207,55 @@ def test_run_takes_components_and_those_alone(ran: Callable[..., Calls]) -> None
     cover.main(["run", "a"])
     assert [call[-1] for call in calls] == ["services/a"] * 3
     assert all("--cov" in call for call in calls)
+
+
+def test_run_takes_a_folder_of_tests_with_nothing_to_measure(
+    ran: Callable[..., Calls], capsys: pytest.CaptureFixture[str]
+) -> None:
+    """deploy/: its tests must pass, and it has no floor. The others are not run for it."""
+    calls = ran()
+    assert cover.main(["run", "deploy"]) == 0
+    assert [call[-1] for call in calls] == ["deploy"] * 3
+    assert "Nothing here is measured" in capsys.readouterr().out
+    assert cover.main(["run", "deploy", "a"]) == 1  # a wrote no report
+    assert calls[-1][-2:] == ("deploy", "services/a")
+
+
+def test_naming_every_component_is_a_run_of_everything(ran: Callable[..., Calls]) -> None:
+    calls = ran()
+    cover.main(["run"])
+    whole = list(calls)
+    calls.clear()
+    cover.main(["run", "deploy", "a", "dashboard", "pay"])
+    assert calls == whole
+
+
+def test_the_contracts_types_are_tested_with_the_contracts(
+    ran: Callable[..., Calls], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    contracts = Component("contracts", "Python", "contracts")
+    calls = ran()
+    monkeypatch.setattr(cover, "components", lambda: [PYTHON, contracts])
+    cover.main(["run", "a"])
+    assert not any("npm" in call for call in calls)
+    cover.main(["run", "contracts"])
+    assert ("npm", "test", "-w", "contracts") in calls
+
+
+def test_the_gates_are_a_table_on_the_runs_page(
+    repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    page = tmp_path / "summary.md"
+    page.write_text("what another step wrote\n", encoding="utf-8")
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(page))
+    typescript_ran(repo, branches=79)
+    assert not check([TYPESCRIPT, GO])
+    written = page.read_text(encoding="utf-8")
+    assert written.startswith("what another step wrote\n")
+    assert (
+        "| dashboard | 90.0 % lines, 90.0 % statements, 79.0 % branches | 80 % |"
+        " **below its floor** |\n| pay | no report | 80 % | **below its floor** |\n"
+    ) in written
 
 
 def test_run_never_reads_an_earlier_runs_reports(repo: Path, ran: Callable[..., Calls]) -> None:

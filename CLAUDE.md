@@ -51,6 +51,7 @@ Run everything through Task (`task --list` shows all tasks):
 | `task test`                               | pytest, Vitest, go test                                                                                                                                                                 |
 | `task test:unit`, `task test:integration` | One layer of `docs/testing.md`: the tests that need nothing, or Python's that need Docker                                                                                               |
 | `task test:cover`                         | What CI runs: unit, integration and contract tests with coverage, then each component against its floor (ADR 0080). `task test:cover -- detector` runs one and shows its untested lines |
+| `task affected`                           | The components your branch can affect, and why: what CI will test (ADR 0081)                                                                                                            |
 | `task test:all`                           | `test:cover`, then `test:e2e` (40 min)                                                                                                                                                  |
 | `task test:contract`                      | The contract tests alone (ADR 0078): every message's writers and readers in `contracts/parties.json`, and the OpenAPI check's rules (ADR 0079; Docker for oasdiff), about 50 s          |
 | `task test:e2e`                           | End-to-end (ADR 0045, 0073): a fault in its own stack must open an incident, seen in a browser (20 min)                                                                                 |
@@ -168,7 +169,7 @@ ML (`logad`, run from the repo root). `task ml:repro` runs the whole pipeline (`
 | `ml/`                 | `logad` package: parsing, sessionizing, features, models, evaluation, ONNX                        |
 | `contracts/`          | JSON Schemas of the messages (ADR 0027), and the API's `openapi.json` (ADR 0060)                  |
 | `deploy/`             | Configs mounted into Compose containers (and their tests); later Helm, k3d                        |
-| `scripts/`            | `cover.py`, the coverage gates (ADR 0080)                                                         |
+| `scripts/`            | `cover.py`, the coverage gates (ADR 0080), and `affected.py`, what a change can affect (ADR 0081) |
 | `docs/`               | Plan, ADRs, results, runbooks, and `testing.md`: the layers of tests                              |
 
 ## Tooling
@@ -181,6 +182,7 @@ ML (`logad`, run from the repo root). `task ml:repro` runs the whole pipeline (`
 ## Conventions
 
 - Conventional commits: `feat:`, `fix:`, `chore:`, `docs:`, `test:`, `ci:`, `refactor:`.
+- CI (ADR 0081): a pull request runs `lint` and what `scripts/affected.py` says it can affect, `main` everything. Imports are read from the code; a file read by its path (another component's folder) goes into its `READS` (a test fails without it). A new job goes into the `needs` of the last job, `ci`, which answers for all of them.
 - Coverage (ADR 0080): each component must reach its language's floor (Python 85 %, TypeScript and Go 80 %; `FLOORS` in `scripts/cover.py`, nowhere else) by its own tests. A floor is not a target: read what the tests leave out (`task test:cover -- <component>`), then test it or say why not. A new Python package goes into `[tool.coverage.run]` `source`; a new Vitest workspace writes the `json-summary` report (tests fail without either).
 - Branch names: `feat/...`, `fix/...`, `chore/...`, `ci/...`, `docs/...`.
 - Services log JSON to stdout. Every line carries `service` and `level`; lines written while handling a request also carry `request_id`, `trace_id` and `span_id`. The full format (fixed `msg` text, values in fields, level names) is in ADR 0014. Library log lines with values inside the text (httpx, uvicorn, Alembic) are turned down to warnings.
