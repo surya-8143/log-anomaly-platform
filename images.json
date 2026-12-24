@@ -1,17 +1,17 @@
 {
-  "commit": "80c86ae81e8b900eef3379dae40982c9e0e15c13",
-  "built": "2026-12-24T19:16:54+00:00",
-  "run": "https://github.com/surya-8143/log-anomaly-platform/actions/runs/51650553562",
+  "commit": "3a06cca92c5be43a3f294b121ffbb52566b57829",
+  "built": "2026-12-24T22:09:57+00:00",
+  "run": "https://github.com/surya-8143/log-anomaly-platform/actions/runs/51675180140",
   "images": {
-    "chaos-controller": "ghcr.io/surya-8143/log-anomaly-platform/chaos-controller:80c86ae81e8b900eef3379dae40982c9e0e15c13@sha256:5f907dc54017e8ff8dec51e977c143f3c696b221a929de60e9bada7b223b020c",
-    "correlator": "ghcr.io/surya-8143/log-anomaly-platform/correlator:80c86ae81e8b900eef3379dae40982c9e0e15c13@sha256:f5a56dd699b9d816a3d23a124132a8142846148c968cee12fee317e0418fcecd",
-    "dashboard": "ghcr.io/surya-8143/log-anomaly-platform/dashboard:80c86ae81e8b900eef3379dae40982c9e0e15c13@sha256:17745f1b1743d3471975ba5bab65595bd097d824377ff7917afb9b62f304ccee",
-    "detector": "ghcr.io/surya-8143/log-anomaly-platform/detector:80c86ae81e8b900eef3379dae40982c9e0e15c13@sha256:de9a1fdf52ac4e7ee53d1f31d99a2e8a8cfa8f07eb24c93fbebc862ed06dedf7",
-    "log-ingestor": "ghcr.io/surya-8143/log-anomaly-platform/log-ingestor:80c86ae81e8b900eef3379dae40982c9e0e15c13@sha256:30ea3de6370dbfe0d1187a0a46a05fecdb196059e4ab15906ed12aa1bcda8564",
-    "mlflow": "ghcr.io/surya-8143/log-anomaly-platform/mlflow:80c86ae81e8b900eef3379dae40982c9e0e15c13@sha256:ea780cf501d11fc8b0d503ebda216e7b36a38a8720567ee713818fadf8791d8e",
-    "platform-api": "ghcr.io/surya-8143/log-anomaly-platform/platform-api:80c86ae81e8b900eef3379dae40982c9e0e15c13@sha256:fb9d96076b7bdaed17ea95eec861af1c33747dfa6081954308473799bea29261",
-    "shop-orders": "ghcr.io/surya-8143/log-anomaly-platform/shop-orders:80c86ae81e8b900eef3379dae40982c9e0e15c13@sha256:d6c6a415b7d571e07836597ed7575c5c262472931fca9fe3e35492198c535643",
-    "shop-payments": "ghcr.io/surya-8143/log-anomaly-platform/shop-payments:80c86ae81e8b900eef3379dae40982c9e0e15c13@sha256:b131bd8805e72d8d09224b6a79957a148e84e938ae60b74620bd1774886d6e6c",
-    "shop-storefront": "ghcr.io/surya-8143/log-anomaly-platform/shop-storefront:80c86ae81e8b900eef3379dae40982c9e0e15c13@sha256:ac2aefab86a30f398f4f2f4f1df29c9f93482aa68822da1bd6913902e91b78b6"
+    "chaos-controller": "ghcr.io/surya-8143/log-anomaly-platform/chaos-controller:3a06cca92c5be43a3f294b121ffbb52566b57829@sha256:453346a6b6d280b6273090663ed0e204656d625eeb91ebbfaf78c4ce22f558e8",
+    "correlator": "ghcr.io/surya-8143/log-anomaly-platform/correlator:3a06cca92c5be43a3f294b121ffbb52566b57829@sha256:839ddc9e80dac41c92d2f852596c24152421984c02f50928de00456e165701eb",
+    "dashboard": "ghcr.io/surya-8143/log-anomaly-platform/dashboard:3a06cca92c5be43a3f294b121ffbb52566b57829@sha256:bfba94edd1e52eb3d5cd227540153656bc02c42e8603df2bc1f58c30e7095f10",
+    "detector": "ghcr.io/surya-8143/log-anomaly-platform/detector:3a06cca92c5be43a3f294b121ffbb52566b57829@sha256:d7d4c16bde864300fd4b84f05023dce398251bc0826f58d1b171092c4f85ad0f",
+    "log-ingestor": "ghcr.io/surya-8143/log-anomaly-platform/log-ingestor:3a06cca92c5be43a3f294b121ffbb52566b57829@sha256:2418ed3d0c3b6e47c5215fd124c0f93c7a021b0e803dab4428237eb7ae0c732a",
+    "mlflow": "ghcr.io/surya-8143/log-anomaly-platform/mlflow:3a06cca92c5be43a3f294b121ffbb52566b57829@sha256:574310a28581f6edf90f191b7f5764c7b5e27ea75e27ec4599e7366ea1d82a3b",
+    "platform-api": "ghcr.io/surya-8143/log-anomaly-platform/platform-api:3a06cca92c5be43a3f294b121ffbb52566b57829@sha256:38fc8f7fdd9802e4a27b57046811065e46576ecb3eecd4d24611ebb74f9b9fe3",
+    "shop-orders": "ghcr.io/surya-8143/log-anomaly-platform/shop-orders:3a06cca92c5be43a3f294b121ffbb52566b57829@sha256:4578d92e12c561a772f808fc9756763d1aeec1159d1af492f2ac51c415eeb1d1",
+    "shop-payments": "ghcr.io/surya-8143/log-anomaly-platform/shop-payments:3a06cca92c5be43a3f294b121ffbb52566b57829@sha256:11e91d8c7bd952371bd9af34128ca205e95508865788c8f1a5f33d7c18b7903f",
+    "shop-storefront": "ghcr.io/surya-8143/log-anomaly-platform/shop-storefront:3a06cca92c5be43a3f294b121ffbb52566b57829@sha256:f5964ab8746ab82279a0bec0fab0467c90dcdf8952843fdfdf1cf4865d2fbfce"
   }
 }
