@@ -1,8 +1,9 @@
-"""The platform end to end (task 5.7, ADR 0045): the whole stack in Compose, a database
-outage injected through chaos-controller, and the incident it must open in platform-db.
-Then the same in a browser (task 8.1, ADR 0073): Playwright (e2e/) signs in to the
-dashboard as the admin, starts a database outage in the Chaos Lab, and watches it be
-detected and its incident resolve.
+"""The platform end to end (tasks 5.7, 8.1 and 9.2; ADR 0045, 0073, 0082): the whole stack in
+Compose, and one database outage. Playwright (e2e/) starts it as a person would: it signs in
+to the dashboard as the admin, starts the outage in the Chaos Lab, and watches it be detected
+and its incident resolve. Then one test says whether the dashboard showed all that, and
+another whether platform-db holds the incident as it should: when one fails, the other says
+on which side to look.
 
 The stack runs as its own Compose project, log-anomaly-e2e (deploy/e2e/compose.yml): its
 own containers, network and volumes, nothing on a fixed port, so it can run next to the
@@ -10,10 +11,9 @@ everyday stack. Its detector runs the copy of the deployed models (ADR 0044), an
 none of .env's settings: no Discord webhook, and a new random FAULT_TOKEN, admin password
 and JWT secret, which only the test knows and which go with the stack.
 
-The end-to-end tests take about 20 minutes and the whole stack's memory, so pytest leaves
-them out unless asked (`-m e2e`, the root pyproject's addopts): `task test:e2e` runs both,
-`task test:e2e:ui` the browser's alone, and CI's e2e job both. The check of the project's
-settings is quick and always runs.
+The end-to-end tests take about 12 minutes and the whole stack's memory, so pytest leaves
+them out unless asked (`-m e2e`, the root pyproject's addopts): `task test:e2e` runs them,
+and CI's e2e job. The check of the project's settings is quick and always runs.
 """
 
 import json
@@ -21,6 +21,7 @@ import shutil
 import subprocess
 import time
 from collections.abc import Callable, Iterator
+from dataclasses import dataclass
 from datetime import timedelta
 
 import pytest
@@ -61,11 +62,12 @@ FAULT_S = 60
 MARGIN_S = 120  # a fault's effects count until this long after its end (ADR 0043)
 # Scored minutes before the fault. The stack's own start can open an incident (three
 # services starting at once look like a crash: docs/runbooks/chaos-eval.md); by the third
-# scored minute it has been opened if it is coming, and the test waits for it to resolve,
-# so that the fault's anomalies open an incident of their own rather than join that one.
+# scored minute it has usually been opened if it is coming, and the test waits for it to
+# resolve, so that the fault is seen apart from it. An alarm can still come between this
+# wait and the fault, which then joins its incident: that counts as caught (ADR 0043).
 SCORED_FIRST = 3
 POLL_S = 5.0
-# The browser's test (ADR 0073), run with the Playwright in the root's node_modules (npm ci).
+# The browser's part (ADR 0073), run with the Playwright in the root's node_modules (npm ci).
 PLAYWRIGHT_DIR = ROOT / "e2e"
 PLAYWRIGHT = ROOT / "node_modules" / "@playwright" / "test" / "cli.js"
 PLAYWRIGHT_TIMEOUT_S = 25 * 60  # its own limit is 20 minutes (e2e/playwright.config.ts)
@@ -77,21 +79,24 @@ SELECT count(DISTINCT start_at) >= %(scored)s
 FROM detector.window_scores
 """
 
-FAULT_SQL = "SELECT id, status, started_at FROM chaos.faults ORDER BY id DESC LIMIT 1"
+# In a new stack, only what the browser started.
+FAULTS_SQL = "SELECT id, status FROM chaos.faults ORDER BY id"
 
-# The anomalies whose lines' time meets the fault's span (from its injection to MARGIN_S
-# after its end), with the incident each joined; `opened` when it was that incident's first
-# (an incident's ID is its first anomaly's).
-SIGNALS_SQL = """
-SELECT a.incident_id, a.anomaly_id = a.incident_id AS opened, i.opened_at,
-       a.joined_at - f.started_at
+# What a database outage leaves and normal traffic hardly ever does (ADR 0082): a minute of
+# shop-orders with error lines, judged anomalous, whose time meets the fault's span (from its
+# injection to MARGIN_S after its end). With it the incident that took it, whether the
+# fault opened that one or it was open already (ADR 0043).
+CAUGHT_SQL = """
+SELECT a.incident_id, a.joined_at - f.started_at, i.opened_at < f.started_at
 FROM chaos.faults AS f
 JOIN incidents.incident_anomalies AS a
   ON a.start_at <= COALESCE(f.ended_at, now()) + make_interval(secs => %(margin)s)
  AND a.end_at > f.started_at
 JOIN incidents.incidents AS i ON i.incident_id = a.incident_id
 WHERE f.id = %(fault)s
+  AND a.kind = 'window' AND 'shop-orders' = ANY(a.services) AND a.errors > 0
 ORDER BY a.joined_at
+LIMIT 1
 """
 
 INCIDENT_SQL = """
@@ -101,13 +106,11 @@ WHERE incident_id = %(id)s
 
 SENT_SQL = "SELECT count(*) FROM incidents.incident_events WHERE notification = 'sent'"
 INCIDENTS_SQL = "SELECT count(*) FROM incidents.incidents"
-LAST_FAULT_SQL = "SELECT COALESCE(max(id), 0) FROM chaos.faults"
 
-# Who started the faults after one, through the API (ADR 0054): its record of each start.
+# Who started the faults, through the API (ADR 0054): its record of each start.
 STARTED_SQL = """
 SELECT u.username, s.role, s.scenario
 FROM api.chaos_starts AS s JOIN api.users AS u USING (user_id)
-WHERE s.fault_id > %(after)s
 ORDER BY s.start_id
 """
 
@@ -209,7 +212,7 @@ def wait_for[T](stack: Stack, what: str, check: Callable[[], T | None], timeout_
 
 def wait_for_quiet(stack: Stack) -> None:
     """Until the detector has scored SCORED_FIRST minutes and no incident is open: the
-    stack's start, or the test before, has opened what it opens, and it has resolved."""
+    stack's start has opened what it opens, and it has resolved."""
 
     def ready() -> bool | None:
         ((done,),) = stack.query(READY_SQL, scored=SCORED_FIRST)
@@ -223,69 +226,24 @@ def wait_for_quiet(stack: Stack) -> None:
     )
 
 
-@pytest.mark.e2e
-def test_a_database_outage_opens_an_incident(stack: Stack) -> None:
-    wait_for_quiet(stack)
+@dataclass(frozen=True)
+class ChaosRun:
+    """What the browser did: Playwright's output, and the faults it left in platform-db."""
 
-    # As `task chaos -- db_outage` does, but from inside the container: its API is
-    # published nowhere. The CLI there finds the controller and the token by itself.
-    stack.compose(
-        "exec", "-T", "chaos-controller",
-        "chaos-controller", "inject", FAULT, "--duration", str(FAULT_S),
-    )  # fmt: skip
-
-    def injected() -> int | None:
-        ((fault, status, started_at),) = stack.query(FAULT_SQL)
-        assert status not in ("failed", "aborted"), f"fault {fault} {status}"
-        return int(fault) if started_at is not None else None
-
-    fault = wait_for(stack, "injected fault", injected, 60)
-
-    def opened() -> tuple[str, timedelta] | None:
-        signals = stack.query(SIGNALS_SQL, fault=fault, margin=MARGIN_S)
-        firsts = [(incident, after) for incident, first, _, after in signals if first]
-        if firsts:
-            return firsts[0]
-        if signals:  # the fault's anomalies joined an incident opened before it
-            incident, _, opened_at, _ = signals[0]
-            pytest.fail(
-                f"fault {fault}'s anomalies joined incident {incident}, opened at"
-                f" {opened_at:%H:%M:%S} before the fault: a false alarm in the quiet"
-                f" minutes\n\n{stack.diagnosis()}"
-            )
-        return None
-
-    incident, detected_after = wait_for(
-        stack, f"incident opened by fault {fault}", opened, FAULT_S + MARGIN_S + 60
-    )
-    print(f"fault {fault} ({FAULT}) opened incident {incident} after {detected_after}")
-
-    # A database outage: shop-orders' own lines are errors, so the incident is at least
-    # major (ADR 0041). Its later anomalies may still be joining: wait for them.
-    def errors() -> tuple[str, list[str]] | None:
-        ((severity, services, error_services),) = stack.query(INCIDENT_SQL, id=incident)
-        return (severity, services) if "shop-orders" in error_services else None
-
-    severity, services = wait_for(
-        stack, f"error lines of shop-orders in incident {incident}", errors, FAULT_S + 180
-    )
-    assert severity in ("major", "critical")
-    assert "shop-orders" in services
-    # No webhook: the correlator only logged it.
-    assert stack.query(SENT_SQL) == [(0,)]
+    exit_code: int
+    output: str
+    faults: list[tuple[int, str]]  # id, status
 
 
-@pytest.mark.e2e
-def test_the_dashboard_follows_a_chaos_run(stack: Stack) -> None:
-    """Playwright (e2e/tests/chaos-run.spec.ts, ADR 0073) drives a browser through the
-    dashboard's nginx and platform-api: sign in as the admin by the form, start a database
-    outage in the Chaos Lab, see it detected within 120 s and its incident resolved within
-    15 minutes."""
+@pytest.fixture(scope="module")
+def chaos_run(stack: Stack) -> ChaosRun:
+    """The one outage of these tests, in a browser (e2e/tests/chaos-run.spec.ts, ADR 0073)
+    through the dashboard's nginx and platform-api. A failure there is for the tests to
+    tell: what the platform did with the fault is worth knowing all the more."""
     node = shutil.which("node")
     if node is None or not PLAYWRIGHT.exists():
         pytest.fail("no Playwright: install the JS packages first (npm ci, in the repo root)")
     wait_for_quiet(stack)
-    ((last,),) = stack.query(LAST_FAULT_SQL)
     host, port = stack.address("dashboard", 8080)
     env = without_settings(E2E.files) | {
         "DASHBOARD_URL": f"http://{host}:{port}",
@@ -302,12 +260,53 @@ def test_the_dashboard_follows_a_chaos_run(stack: Stack) -> None:
         timeout=PLAYWRIGHT_TIMEOUT_S,
         check=False,
     )
-    print(result.stdout)
-    if result.returncode != 0:
+    output = f"{result.stdout[-6000:]}{result.stderr[-2000:]}"
+    return ChaosRun(result.returncode, output, stack.query(FAULTS_SQL))
+
+
+@pytest.mark.e2e
+def test_the_dashboard_follows_a_chaos_run(stack: Stack, chaos_run: ChaosRun) -> None:
+    """Sign in as the admin by the form, start a database outage in the Chaos Lab, see it
+    detected within 120 s and its incident resolved within 15 minutes."""
+    print(chaos_run.output)
+    if chaos_run.exit_code != 0:
         pytest.fail(
-            f"Playwright failed ({result.returncode}); its trace and screenshot are in"
+            f"Playwright failed ({chaos_run.exit_code}); its trace and screenshot are in"
             f" e2e/test-results, its report in e2e/playwright-report:\n"
-            f"{result.stdout[-6000:]}{result.stderr[-2000:]}\n\n{stack.diagnosis()}"
+            f"{chaos_run.output}\n\n{stack.diagnosis()}"
         )
     # The page's Start went through the API, as the admin who signed in: one fault.
-    assert stack.query(STARTED_SQL, after=last) == [(ADMIN, "admin", FAULT)]
+    assert stack.query(STARTED_SQL) == [(ADMIN, "admin", FAULT)]
+
+
+@pytest.mark.e2e
+def test_an_incident_holds_its_outage(stack: Stack, chaos_run: ChaosRun) -> None:
+    """The same fault, in platform-db: an incident took its signs, shop-orders' error lines
+    among them, and rose to major or critical by them; and nobody was notified."""
+    assert len(chaos_run.faults) == 1, f"the browser left {len(chaos_run.faults)} faults"
+    [(fault, status)] = chaos_run.faults
+    assert status not in ("failed", "aborted"), f"fault {fault} {status}"
+
+    # It is there by now if the browser saw the run to its end; if it stopped early, the
+    # platform may still be at work.
+    def caught() -> tuple[str, timedelta, bool] | None:
+        rows = stack.query(CAUGHT_SQL, fault=fault, margin=MARGIN_S)
+        return rows[0] if rows else None
+
+    incident, after, already_open = wait_for(
+        stack,
+        f"incident with shop-orders' error lines from fault {fault}",
+        caught,
+        FAULT_S + MARGIN_S + 60,
+    )
+    how = "joined, open since before it" if already_open else "opened"
+    print(f"fault {fault} ({FAULT}): its error lines after {after}, in incident {incident} ({how})")
+
+    # Written with the anomaly, in one transaction. shop-orders' own lines are errors, so the
+    # incident is at least major (ADR 0041).
+    ((severity, services, error_services),) = stack.query(INCIDENT_SQL, id=incident)
+    assert severity in ("major", "critical")
+    assert "shop-orders" in services
+    assert "shop-orders" in error_services
+    # No webhook: the correlator only logged it.
+    assert stack.query(SENT_SQL) == [(0,)]

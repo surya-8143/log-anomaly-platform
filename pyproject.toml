@@ -154,7 +154,7 @@ markers = [
     "unit: needs nothing outside its process (given by the root conftest.py, docs/testing.md)",
     "integration: needs Docker: real Postgres, Redpanda, Toxiproxy, MLflow (given likewise)",
     "contract: who writes and reads each message keeps its contract (`task test:contract`, ADR 0078)",
-    "e2e: the whole stack in Compose, about 20 minutes (deploy/tests/test_e2e.py, ADR 0045)",
+    "e2e: the whole stack in Compose, about 12 minutes (deploy/tests/test_e2e.py, ADR 0045)",
     "perf: the pipeline under load, about 25 minutes (deploy/tests/test_perf.py, ADR 0074)",
 ]
 testpaths = ["libs", "services", "ml", "deploy", "contracts", "scripts"]

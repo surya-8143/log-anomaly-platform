@@ -3,7 +3,7 @@ import { defineConfig } from "@playwright/test";
 /**
  * The platform end to end in a browser (task 8.1, ADR 0073). deploy/tests/test_e2e.py
  * starts the stack as its own Compose project, then runs this with DASHBOARD_URL and the
- * stack's admin account in E2E_ADMIN_USERNAME and E2E_ADMIN_PASSWORD (`task test:e2e:ui`).
+ * stack's admin account in E2E_ADMIN_USERNAME and E2E_ADMIN_PASSWORD (`task test:e2e`).
  */
 export default defineConfig({
   testDir: "tests",

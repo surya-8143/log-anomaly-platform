@@ -14,7 +14,7 @@ How this repository is tested, for someone about to change it: what to run, wher
 | After changing a message's schema or the API           | `task test:contract`                        | about a minute  |
 | Every unit test, in all three languages                | `task test:unit`                            | 7 min           |
 | What CI's `test` job runs on `main`                    | `task test:cover`                           | 20 min          |
-| Everything, end-to-end tests included                  | `task test:all`                             | 40 min          |
+| Everything, end-to-end tests included                  | `task test:all`                             | 30 min          |
 
 A component's name is its folder's: `detector`, `ml`, `dashboard`, `shop-payments`. The times are from a 12-thread laptop with 16 GB of RAM (2026-12-24).
 
@@ -27,7 +27,7 @@ There are many quick tests, and only a few that start the whole platform. `task 
 | **Unit**        | One component's rules: a parser, a verdict, a page as the user sees it                       | Nothing outside its process                                            | 1,631 | 7 min   |
 | **Integration** | The component works with the real thing: its SQL in Postgres, its offsets in Redpanda        | Docker; Testcontainers starts Postgres, Redpanda, Toxiproxy and MLflow |   618 | 11 min  |
 | **Contract**    | Every writer and reader of a message agrees with its schema; the API breaks no client        | Mostly nothing; Docker for oasdiff                                     |   235 | 1.5 min |
-| **End to end**  | A database outage in the running platform becomes an incident, in the database and on screen | Docker, about 1.5 GB more memory, Chrome or Edge                       |     2 | 20 min  |
+| **End to end**  | A database outage in the running platform becomes an incident, in the database and on screen | Docker, about 1.5 GB more memory, Chrome or Edge                       |     2 | 12 min  |
 
 Postgres and Redpanda are never faked in a Python test that is about using them: a fake would agree with our own mistakes about SQL or offsets.
 
@@ -72,7 +72,7 @@ The API's own contract is `contracts/openapi.json`. CI compares it with the pull
 
 ### End-to-end tests
 
-`task test:e2e` starts the whole stack as a separate Compose project, with its own ports, volumes and secrets, so it can run beside your own stack. One test injects a database outage and waits for the incident in the database. The other does it as a person would: Playwright signs in, starts the outage in the Chaos Lab, and watches it be detected and resolved. Most of the time is spent waiting, because an incident resolves only after three quiet minutes ([ADR 0045](adr/0045-end-to-end-test.md), [ADR 0073](adr/0073-playwright-end-to-end.md)).
+`task test:e2e` starts the whole stack as a separate Compose project, with its own ports, volumes and secrets, so it can run beside your own stack. Playwright does what a person would: it signs in, starts a database outage in the Chaos Lab, and watches it be detected and resolved. One test says whether the dashboard showed all that, the other whether the database holds the incident, so a failure tells you which side to look at. Most of the time is spent waiting, because an incident resolves only after three quiet minutes ([ADR 0045](adr/0045-end-to-end-test.md), [ADR 0073](adr/0073-playwright-end-to-end.md), [ADR 0082](adr/0082-one-outage-for-the-end-to-end-tests.md)).
 
 ## What CI runs
 

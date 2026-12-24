@@ -387,7 +387,8 @@ log-anomaly-platform/
 - [x] 9.1 `ci.yml` on PRs: path filters per component; lint, typecheck, unit tests, coverage summary; Docker build without push.
   - [ADR 0081](adr/0081-ci-runs-what-a-change-can-affect.md): a first job (`scripts/affected.py`) works out which components a pull request can affect from the code's imports, and the rest of the run follows: their tests with their coverage floors, the images, and the end-to-end tests when something the platform is made of changed. A file it cannot place affects everything, and `main` always runs everything. The run's summary page says why each component runs, and has the coverage table. The last job, `ci`, fails when any job did, so that a skipped job never passes for a green one (9.6 requires it).
   - Checked against what the tests do: in a full run, no test ran code or opened a file of another component that the script does not account for. 14 planted bugs, all caught.
-- [ ] 9.2 `integration.yml`: start the Compose stack, run integration and Playwright tests, upload traces when a test fails.
+- [x] 9.2 `integration.yml`: start the Compose stack, run integration and Playwright tests, upload traces when a test fails.
+  - [ADR 0082](adr/0082-one-outage-for-the-end-to-end-tests.md): `ci.yml` calls `integration.yml` as its job `e2e`, and it can be started by hand. The two end-to-end tests share one database outage, which the browser starts: one test says whether the dashboard showed it, the other whether platform-db holds its incident. On the laptop that takes 11.5 minutes instead of 20.5 (2026-12-24). Python's integration tests stay in the `test` job, where their coverage counts with the unit tests'.
 - [ ] 9.3 `ml.yml`:
   - When `ml/` changes: train and evaluate on the fixture data, with an **F1 quality gate**.
   - Weekly: run the full HDFS benchmark (dataset cached) and post the results to the job summary.
