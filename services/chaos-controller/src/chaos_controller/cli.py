@@ -142,7 +142,7 @@ def migrate(database_url: str) -> str:
 
 
 def serve(settings: Settings) -> int:
-    logger.info("controller starting", port=settings.port, project=settings.compose_project)
+    logger.info("controller starting", port=settings.port, crashes_in=settings.crashes_in)
     try:
         listener = bind(settings.host, settings.port)
     except OSError as exc:

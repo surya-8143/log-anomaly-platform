@@ -23,11 +23,14 @@ dependencies:
 - name: correlator
   repository: ""
   version: 0.1.0
+- name: chaos-controller
+  repository: ""
+  version: 0.1.0
 - name: platform-api
   repository: ""
   version: 0.1.0
 - name: dashboard
   repository: ""
   version: 0.1.0
-digest: sha256:4288a249951678f4e44bf7b5826f8186747ef51b7b8269395e44236ab4bd735b
-generated: "2026-12-24T21:55:24.0874231+05:30"
+digest: sha256:02692258309c3721afdd1db810989e92f26f984346066848e83f1f5e14d72333
+generated: "2026-12-25T00:32:13.4119366+05:30"

@@ -22,6 +22,8 @@ dependencies:
     version: 0.1.0
   - name: correlator
     version: 0.1.0
+  - name: chaos-controller
+    version: 0.1.0
   - name: platform-api
     version: 0.1.0
   - name: dashboard

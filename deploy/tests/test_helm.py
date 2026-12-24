@@ -14,6 +14,7 @@ from typing import Any
 import pytest
 import yaml
 
+from chaos_controller.backend import LOGIN, SHOP_SERVICES
 from deploy_testing import ROOT
 
 HELM = ROOT / "deploy/helm"
@@ -29,6 +30,7 @@ SERVICES = {
     if path.is_dir()
 }
 MIGRATIONS = {  # Compose has a container for each
+    "chaos-controller": "chaos-migrate",
     "correlator": "correlator-migrate",
     "detector": "detector-migrate",
     "log-ingestor": "ingestor-migrate",
@@ -38,7 +40,8 @@ MIGRATIONS = {  # Compose has a container for each
 ONLY_METRICS = {"correlator", "detector", "log-ingestor"}  # they answer nothing else
 SETUPS = {"redpanda": "redpanda-init"}  # and for what runs once a service answers
 OURS = {name for name in SERVICES if COMPOSE[name]["image"].startswith("log-anomaly-platform/")}
-ALONE = {*ONLY_METRICS, "shop-traffic"}  # two at once would do the work twice
+# Two at once would do the work twice, or heal each other's faults.
+ALONE = {*ONLY_METRICS, "chaos-controller", "shop-traffic"}
 CALLED_BY_NOBODY = {"shop-traffic"}
 # Compose publishes another port of these on the laptop, or none.
 INSIDE = {"mlflow-db": 5432, "orders-db": 5432, "redpanda": 9092}
@@ -48,8 +51,11 @@ FETCHED = {"detector"}
 # Without these a service starts, and does without what they are for.
 OPTIONAL = {"API_ADMIN_PASSWORD", "DISCORD_WEBHOOK_URL", "FAULT_TOKEN"}
 
-# Named in a NetworkPolicy, and without a chart until 10.4.
-PLANNED = {"platform/chaos-controller"}
+# May talk to Kubernetes (ADR 0092), in place of Docker: its settings for the one, and Compose's
+# for the other.
+KNOWN_TO_KUBERNETES = {"chaos-controller"}
+FOR_KUBERNETES = {"KUBERNETES_URL": "https://kubernetes.default.svc:443", "SHOP_NAMESPACE": "shop"}
+FOR_DOCKER = {"COMPOSE_PROJECT"}
 
 
 def helm(*args: str) -> subprocess.CompletedProcess[str]:
@@ -181,12 +187,18 @@ def files(compose: dict[str, Any]) -> dict[str, str]:
     return found
 
 
+NAMESPACE = r"\.(shop|platform)\.svc\.cluster\.local"
+
+
 def same_settings(container: dict[str, Any], compose: dict[str, Any], umbrella: str) -> None:
     ours, theirs = settings(container), as_in_compose(compose, umbrella)
     ours.pop("PGDATA", None)  # see test_postgres_keeps_its_files_on_the_disk
     used = {name for value in ours.values() for name in re.findall(r"\$\((\w+)\)", value)}
-    whole = f".{umbrella}.svc.cluster.local"  # the rest of a host's name, where one needs it
-    assert {name: value.replace(whole, "") for name, value in ours.items()} == theirs | {
+    if "KUBERNETES_URL" in ours:
+        assert {name: ours.pop(name) for name in FOR_KUBERNETES} == FOR_KUBERNETES
+        assert {name for name in FOR_DOCKER if theirs.pop(name, None)} == FOR_DOCKER
+    # The rest of a host's name, for one in another namespace.
+    assert {name: re.sub(NAMESPACE, "", value) for name, value in ours.items()} == theirs | {
         name: key(name, umbrella) for name in used
     }
     # Kubernetes fills in a variable only if it was named before.
@@ -204,8 +216,7 @@ def test_a_service_runs_as_in_compose(name: str, made: Callable[..., Any]) -> No
     assert container["image"] == compose["image"]
     same_settings(container, compose, SERVICES[name])
     # Redpanda tells its whole name to those who call it, for the one from another namespace.
-    whole = f".{SERVICES[name]}.svc.cluster.local"
-    assert [one.replace(whole, "") for one in container.get("args", [])] == compose.get(
+    assert [re.sub(NAMESPACE, "", one) for one in container.get("args", [])] == compose.get(
         "command", []
     )
     same_memory(container, compose)
@@ -388,7 +399,9 @@ def test_it_does_not_start_without_a_secret_it_needs(name: str, made: Callable[.
         for one in container.get("env", []):
             if "valueFrom" in one:
                 secret = one["valueFrom"]["secretKeyRef"]
-                assert secret["optional"] is (one["name"] in OPTIONAL), one["name"]
+                # Without the shop's token the chaos controller could do nothing.
+                without = one["name"] in OPTIONAL and name != "chaos-controller"
+                assert secret["optional"] is without, one["name"]
 
 
 # ---------------------------------------------------------------- what a pod may do
@@ -397,7 +410,7 @@ def test_a_pod_may_do_what_kubernetes_calls_restricted(name: str, made: Callable
     """The strictest of its Pod Security Standards, and a read-only file system."""
     workload = made("Workload", name)
     pod = workload["template"]["spec"]
-    strict(pod)
+    strict(pod, login=name in KNOWN_TO_KUBERNETES)
     user = pod["securityContext"].get("runAsUser")
     if "volumeClaimTemplates" in workload:
         assert pod["securityContext"]["fsGroup"] == user is not None
@@ -414,7 +427,7 @@ def test_what_runs_once_a_service_answers_may_do_no_more(setups: dict[str, Any])
         strict(pod)
 
 
-def strict(pod: dict[str, Any]) -> None:
+def strict(pod: dict[str, Any], *, login: bool = False) -> None:
     told = pod["securityContext"]
     assert told["runAsNonRoot"] is True
     assert told["seccompProfile"] == {"type": "RuntimeDefault"}
@@ -427,7 +440,10 @@ def strict(pod: dict[str, Any]) -> None:
         "fsGroup",
         "fsGroupChangePolicy",
     }
-    assert {kind for one in pod["volumes"] for kind in one} <= {"name", "emptyDir", "configMap"}
+    kinds = {kind for one in pod["volumes"] for kind in one}
+    assert kinds - {"projected"} <= {"name", "emptyDir", "configMap"}
+    assert ("projected" in kinds) is login
+    assert ("serviceAccountName" in pod) is login
     assert pod["automountServiceAccountToken"] is False
     assert pod["enableServiceLinks"] is False
     assert not {"hostNetwork", "hostPID", "hostIPC"} & set(pod)
@@ -518,7 +534,10 @@ def test_a_secret_is_named_and_never_made(
         "Job",
         "NetworkPolicy",
         "PodDisruptionBudget",
+        "Role",
+        "RoleBinding",
         "Service",
+        "ServiceAccount",
         "StatefulSet",
     }
 
@@ -621,7 +640,7 @@ def peers(rule: dict[str, Any], side: str, umbrella: str) -> set[tuple[str, int]
     found = set()
     for peer in rule[side]:
         if "ipBlock" in peer:
-            name = "internet"
+            name = "internet" if "except" in peer["ipBlock"] else "anywhere"
         else:
             (pod,) = peer["podSelector"]["matchLabels"].values()
             selected = peer.get("namespaceSelector", {"matchLabels": {"": umbrella}})
@@ -642,6 +661,9 @@ def allowed(
 
 DNS = {("kube-system/kube-dns", 53)}
 INTERNET = {("internet", 443)}
+# Kubernetes itself, which is no pod: a rule cannot name it. Its address is found in DNS, and
+# leads to the machine, on this port.
+KUBERNETES = {("anywhere", 6443)}
 
 
 @pytest.mark.parametrize("umbrella", RELEASES)
@@ -664,10 +686,13 @@ def hosts(container: dict[str, Any], umbrella: str) -> set[tuple[str, int]]:
     """Those in its settings, as (namespace/name, port)."""
     found = set()
     for value in settings(container).values():
+        if value == FOR_KUBERNETES["KUBERNETES_URL"]:
+            found |= KUBERNETES
+            continue
         for host, port in re.findall(r"(?:^|//|@)([\w.-]+):(\d+)", value):
-            name, _, rest = host.partition(".")
-            assert rest in {"", f"{umbrella}.svc.cluster.local"}
-            found.add((f"{umbrella}/{name}", int(port)))
+            name, *rest = host.split(".")
+            assert rest[1:] in ([], ["svc", "cluster", "local"]), host
+            found.add((f"{rest[0] if rest else umbrella}/{name}", int(port)))
     return found
 
 
@@ -698,8 +723,8 @@ def test_whoever_calls_a_service_is_let_in_by_it(
             if one["kind"] == "NetworkPolicy" and one["metadata"]["name"] != "default-deny":
                 into, out = allowed(one["spec"], umbrella)
                 let_in |= {(caller, me, port) for caller, port in into}
-                calls |= {(me, to, port) for to, port in out - DNS - INTERNET if to not in PLANNED}
-    assert calls == {one for one in let_in if one[0] not in PLANNED}
+                calls |= {(me, to, port) for to, port in out - DNS - INTERNET - KUBERNETES}
+    assert calls == let_in
     assert {(to, port) for _, to, port in let_in} <= open_ports
     # What only setup calls is what its settings name.
     for name, pod in setups.items():
@@ -708,7 +733,16 @@ def test_whoever_calls_a_service_is_let_in_by_it(
             pod["containers"][0], SERVICES[name]
         )
     readers = {"log-ingestor", "detector", "correlator", "platform-api"}
+    broken = {
+        "shop-storefront": 8100,
+        "shop-orders": 8101,
+        "shop-payments": 8102,
+        "toxiproxy": 8474,
+    }
     assert calls == {
+        ("platform/platform-api", "platform/chaos-controller", 8120),
+        ("platform/chaos-controller", "platform/platform-db", 5432),
+        *(("platform/chaos-controller", f"shop/{name}", port) for name, port in broken.items()),
         *((f"platform/{name}", "platform/platform-db", 5432) for name in readers),
         *((f"platform/{name}", "platform/redpanda", 9092) for name in readers),
         ("platform/redpanda-setup", "platform/redpanda", 9092),
@@ -729,6 +763,63 @@ def test_whoever_calls_a_service_is_let_in_by_it(
 def test_faults_are_only_put_in_by_the_chaos_controller(made: Callable[..., Any]) -> None:
     into, _ = allowed(made("NetworkPolicy", "toxiproxy"), "shop")
     assert {caller for caller, port in into if port == 8474} == {"platform/chaos-controller"}
+
+
+# ---------------------------------------------------------------- who may talk to Kubernetes
+def test_only_the_chaos_controller_has_a_login_to_kubernetes(
+    rendered: dict[str, list[dict[str, Any]]], made: Callable[..., Any]
+) -> None:
+    accounts = [
+        one
+        for everything in rendered.values()
+        for one in everything
+        if one["kind"] == "ServiceAccount"
+    ]
+    assert {one["metadata"]["name"] for one in accounts} == KNOWN_TO_KUBERNETES
+    assert all(one["automountServiceAccountToken"] is False for one in accounts)
+    pod = made("Workload", "chaos-controller")["template"]["spec"]
+    assert pod["serviceAccountName"] == "chaos-controller"
+    (login,) = [one for one in pod["volumes"] if "projected" in one]
+    token, ca = login["projected"]["sources"]
+    assert token["serviceAccountToken"]["path"] == "token"
+    assert ca["configMap"]["items"] == [{"key": "ca.crt", "path": "ca.crt"}]
+    (container,), (migration,) = pod["containers"], pod["initContainers"]
+    (mount,) = [one for one in container["volumeMounts"] if one["name"] == login["name"]]
+    assert mount["readOnly"] is True
+    assert mount["mountPath"] == LOGIN.as_posix()
+    assert login["name"] not in {one["name"] for one in migration["volumeMounts"]}
+    (block,) = [
+        peer["ipBlock"]
+        for rule in made("NetworkPolicy", "chaos-controller")["egress"]
+        for peer in rule["to"]
+        if "ipBlock" in peer
+    ]
+    assert block == {"cidr": "0.0.0.0/0"}
+
+
+def test_it_may_only_list_and_delete_the_shops_pods(
+    rendered: dict[str, list[dict[str, Any]]],
+) -> None:
+    """What that means is tried in services/chaos-controller/tests/test_kubernetes.py."""
+    (role,), (binding,) = (
+        [one for everything in rendered.values() for one in everything if one["kind"] == kind]
+        for kind in ("Role", "RoleBinding")
+    )
+    assert (
+        role["metadata"] == binding["metadata"] == {"name": "chaos-controller", "namespace": "shop"}
+    )
+    assert role["rules"] == [
+        {"apiGroups": [""], "resources": ["pods"], "verbs": ["list", "delete"]}
+    ]
+    assert (binding["roleRef"]["kind"], binding["roleRef"]["name"]) == ("Role", "chaos-controller")
+    account = {"kind": "ServiceAccount", "name": "chaos-controller", "namespace": "platform"}
+    assert binding["subjects"] == [account]
+
+
+def test_the_controller_finds_the_services_by_the_charts_labels(made: Callable[..., Any]) -> None:
+    for name in SHOP_SERVICES:
+        labels = made("Workload", name)["template"]["metadata"]["labels"]
+        assert labels["app.kubernetes.io/name"] == name
 
 
 def test_the_internet_is_not_the_cluster_nor_the_network_around_it(

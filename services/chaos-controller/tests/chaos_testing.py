@@ -170,6 +170,9 @@ class RecordedBackend:
     def ensure_running(self, service: str) -> None:
         self._record("ensure_running", service)
 
+    def close(self) -> None:
+        """Nothing to close."""
+
     def _record(self, action: str, service: str) -> None:
         self.recorder.calls.append(Call("docker", action, service))
         if "docker" in self.recorder.failing:
