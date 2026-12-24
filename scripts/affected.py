@@ -60,6 +60,8 @@ READS: dict[str, tuple[str, ...]] = {
 
 # What the running platform is made of: the images, and what the end-to-end test starts.
 STACK = ("libs/", "services/", "dashboard/", "loadtest/", "deploy/", "e2e/")
+# In one of those folders, and read by Kubernetes only: not by Compose, which both start.
+CHARTS = "deploy/helm/"
 
 
 @dataclass(frozen=True)
@@ -186,7 +188,11 @@ def plan(changed: Iterable[str]) -> Plan:
         for path in files:
             if owner(path) == component or node(path) in nodes or path.startswith(read):
                 why.setdefault(component, path)
-    running = [path for path in files if path.startswith(STACK) and not is_test(path)]
+    running = [
+        path
+        for path in files
+        if path.startswith(STACK) and not path.startswith(CHARTS) and not is_test(path)
+    ]
     # The dashboard's image is built with the types. The scan looks at the images (ADR 0084).
     in_images = [path for path in files if path.startswith(("contracts/ts/", "scripts/scan.py"))]
     # The end-to-end tests' own files, which are tests and still change what they do.

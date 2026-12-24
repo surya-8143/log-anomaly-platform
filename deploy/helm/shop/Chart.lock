@@ -1,0 +1,15 @@
+dependencies:
+- name: library
+  repository: file://../library
+  version: 0.1.0
+- name: shop-payments
+  repository: ""
+  version: 0.1.0
+- name: shop-orders
+  repository: ""
+  version: 0.1.0
+- name: shop-storefront
+  repository: ""
+  version: 0.1.0
+digest: sha256:cfa88d6f4ad30cf918acda2a26367839d80e9059a0dbc2405802d98ac3ba7d03
+generated: "2026-12-24T19:32:29.8378348+05:30"

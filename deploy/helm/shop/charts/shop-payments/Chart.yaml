@@ -1,0 +1,4 @@
+apiVersion: v2
+name: shop-payments
+description: Authorizes and captures the shop's payments (Go, ADR 0014).
+version: 0.1.0

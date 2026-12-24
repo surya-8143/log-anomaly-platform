@@ -1,0 +1,4 @@
+apiVersion: v2
+name: shop-orders
+description: Takes the shop's orders and keeps them in Postgres (Python, ADR 0015).
+version: 0.1.0

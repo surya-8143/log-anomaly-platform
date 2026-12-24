@@ -1,0 +1,6 @@
+# The shop on k3d: the images that Compose builds on this machine.
+global:
+  images:
+    shop-payments: log-anomaly-platform/shop-payments:local
+    shop-orders: log-anomaly-platform/shop-orders:local
+    shop-storefront: log-anomaly-platform/shop-storefront:local

@@ -1,0 +1,12 @@
+port: 8102
+env:
+  LOG_LEVEL: info
+secrets:
+  FAULT_TOKEN: { key: fault-token, optional: true } # without it, the fault hooks are off (ADR 0018)
+probes:
+  live: /healthz
+resources:
+  requests: { cpu: 10m, memory: 32Mi }
+  limits: { memory: 64Mi }
+network:
+  from: [shop-orders, platform/chaos-controller]

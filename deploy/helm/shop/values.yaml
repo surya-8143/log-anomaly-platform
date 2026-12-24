@@ -1,0 +1,8 @@
+# What the shop's charts share. Each service's own settings are in charts/<service>/values.yaml.
+global:
+  # The image of each service, whole. values-local.yaml has them for k3d; elsewhere they are
+  # the signed ones listed on the branch `deploy` (ADR 0085). Without one, Helm stops.
+  images: {}
+  # The Secret with the passwords and tokens, in the same namespace. The charts only name it:
+  # what is in it is never in the repository.
+  secret: shop

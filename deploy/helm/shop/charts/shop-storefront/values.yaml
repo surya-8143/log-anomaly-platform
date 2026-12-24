@@ -1,0 +1,15 @@
+port: 8100
+env:
+  ORDERS_URL: http://shop-orders:8101
+  LOG_LEVEL: info
+secrets:
+  FAULT_TOKEN: { key: fault-token, optional: true }
+probes:
+  live: /healthz
+resources:
+  requests: { cpu: 50m, memory: 128Mi }
+  limits: { memory: 192Mi }
+network:
+  from: [shop-traffic, platform/chaos-controller]
+  to:
+    shop-orders: 8101

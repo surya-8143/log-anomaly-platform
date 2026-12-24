@@ -1,0 +1,5 @@
+apiVersion: v2
+name: library
+description: What every service of the platform is made of in Kubernetes (ADR 0088). Makes nothing by itself.
+type: library
+version: 0.1.0

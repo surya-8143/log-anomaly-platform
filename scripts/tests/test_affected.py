@@ -124,6 +124,7 @@ def test_several_files_affect_what_each_does() -> None:
         ("scripts/scan.py", True, False),  # it looks at the images
         ("scripts/cover.py", False, False),
         ("deploy/otel-collector/config.yaml", True, True),
+        ("deploy/helm/shop/values.yaml", False, False),  # Compose does not read the charts
         ("e2e/tests/chaos-run.spec.ts", False, True),
         ("deploy/tests/stack_testing.py", False, True),
         ("services/detector/tests/test_detect.py", False, False),

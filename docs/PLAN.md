@@ -417,6 +417,8 @@ log-anomaly-platform/
   - Probes, resource requests and limits
   - HPAs for the API and the ingestor
   - PodDisruptionBudgets and NetworkPolicies
+  - (a) The library chart and the shop ([ADR 0088](adr/0088-helm-charts.md)): one template holds the rules for every service, a service's chart is its settings. Two umbrella charts instead of one, `shop` and `platform`, each with its own namespace. The tests compare the charts with Compose, and the network rules with the addresses in the settings. 25 planted mistakes, all caught.
+  - (b) The platform's services, with scaling and PodDisruptionBudgets.
 - [ ] 10.3 Stateful parts:
   - Postgres and Redpanda as StatefulSets with PVCs.
   - MLflow (artifacts on a PVC) as **ClusterIP only, not exposed**.

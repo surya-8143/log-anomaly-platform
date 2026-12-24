@@ -56,6 +56,8 @@ mlartifacts/
 
 # --- Infrastructure ---
 .terraform/
+# Packed by `helm dependency build` from deploy/helm/library.
+deploy/helm/*/charts/*.tgz
 *.tfstate
 *.tfstate.*
 .terraform.lock.hcl.bak
