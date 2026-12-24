@@ -13,7 +13,7 @@ How this repository is tested, for someone about to change it: what to run, wher
 | Before you push: one component, and what it leaves out | `task test:cover -- correlator`             | a minute or two |
 | After changing a message's schema or the API           | `task test:contract`                        | about a minute  |
 | Every unit test, in all three languages                | `task test:unit`                            | 7 min           |
-| What CI's `test` job runs                              | `task test:cover`                           | 20 min          |
+| What CI's `test` job runs on `main`                    | `task test:cover`                           | 20 min          |
 | Everything, end-to-end tests included                  | `task test:all`                             | 40 min          |
 
 A component's name is its folder's: `detector`, `ml`, `dashboard`, `shop-payments`. The times are from a 12-thread laptop with 16 GB of RAM (2026-12-24).
@@ -73,6 +73,14 @@ The API's own contract is `contracts/openapi.json`. CI compares it with the pull
 ### End-to-end tests
 
 `task test:e2e` starts the whole stack as a separate Compose project, with its own ports, volumes and secrets, so it can run beside your own stack. One test injects a database outage and waits for the incident in the database. The other does it as a person would: Playwright signs in, starts the outage in the Chaos Lab, and watches it be detected and resolved. Most of the time is spent waiting, because an incident resolves only after three quiet minutes ([ADR 0045](adr/0045-end-to-end-test.md), [ADR 0073](adr/0073-playwright-end-to-end.md)).
+
+## What CI runs
+
+A pull request runs the tests of the components it can affect, not all of them. `scripts/affected.py` works that out from the code's imports: a change in the detector also runs the tests of the correlator, platform-api and `ml`, which use its code. The images are built, and the end-to-end tests run, when something the platform is made of changed. A page alone runs only the linters. `main` always runs everything ([ADR 0081](adr/0081-ci-runs-what-a-change-can-affect.md)).
+
+- **To see it before you push:** `task affected`, then `task test:cover -- <the components it names>`.
+- **On the pull request:** the run's summary page says which file affects each component, and has the coverage table.
+- **If your code reads another component's file by its path,** a test asks you to add it to `READS` in that script. Imports need nothing.
 
 ## What the layers don't say
 

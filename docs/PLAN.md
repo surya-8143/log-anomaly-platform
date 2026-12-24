@@ -384,7 +384,9 @@ log-anomaly-platform/
 
 ### Phase 9: CI/CD (GitHub Actions)
 
-- [ ] 9.1 `ci.yml` on PRs: path filters per component; lint, typecheck, unit tests, coverage summary; Docker build without push.
+- [x] 9.1 `ci.yml` on PRs: path filters per component; lint, typecheck, unit tests, coverage summary; Docker build without push.
+  - [ADR 0081](adr/0081-ci-runs-what-a-change-can-affect.md): a first job (`scripts/affected.py`) works out which components a pull request can affect from the code's imports, and the rest of the run follows: their tests with their coverage floors, the images, and the end-to-end tests when something the platform is made of changed. A file it cannot place affects everything, and `main` always runs everything. The run's summary page says why each component runs, and has the coverage table. The last job, `ci`, fails when any job did, so that a skipped job never passes for a green one (9.6 requires it).
+  - Checked against what the tests do: in a full run, no test ran code or opened a file of another component that the script does not account for. 14 planted bugs, all caught.
 - [ ] 9.2 `integration.yml`: start the Compose stack, run integration and Playwright tests, upload traces when a test fails.
 - [ ] 9.3 `ml.yml`:
   - When `ml/` changes: train and evaluate on the fixture data, with an **F1 quality gate**.

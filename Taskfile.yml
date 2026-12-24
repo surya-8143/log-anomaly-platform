@@ -137,6 +137,13 @@ tasks:
       - task: test:cover
       - task: test:e2e
 
+  affected:
+    desc: "What your branch can affect, compared with BASE (default origin/main): the components whose tests CI will run, and why (ADR 0081). Then: task test:cover -- <component ...>"
+    vars:
+      BASE: '{{.BASE | default "origin/main"}}'
+    cmds:
+      - uv run python scripts/affected.py --base {{.BASE}}
+
   test:contract:
     desc: "The contract tests (ADR 0027, 0078, 0079): each message's schema and examples, every writer and reader in contracts/parties.json against them, the table against the code, and the OpenAPI breaking-change check's rules (oasdiff, in Docker)"
     cmds:

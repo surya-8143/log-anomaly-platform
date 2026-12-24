@@ -1,9 +1,10 @@
 # Runs on every pull request and on pushes to main.
-# Jobs: lint (ruff, mypy, ESLint, tsc, Prettier, golangci-lint), test (pytest, Vitest, go test),
-# test-py313 (the ml tests on Kaggle's Python), images (the services' Dockerfiles build) and
-# e2e (the whole stack in Compose: a fault must open an incident, and the dashboard must show
-# it detected and resolved, in a browser).
-# Phase 9 adds path filters, coverage and image builds.
+# Jobs: affected (what the change can affect, ADR 0081), lint (ruff, mypy, ESLint, tsc,
+# Prettier, golangci-lint), test (pytest, Vitest, go test, with coverage), test-py313 (the ml
+# tests on Kaggle's Python), images (the services' Dockerfiles build), e2e (the whole stack in
+# Compose: a fault must open an incident, and the dashboard must show it detected and
+# resolved, in a browser) and ci (whether all of those that ran passed).
+# A pull request runs lint and what it can affect; main runs everything.
 name: ci
 
 on:
@@ -21,6 +22,33 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Which components' tests, and which of the slow jobs, this change needs. Only Python's
+  # standard library, so nothing is installed.
+  affected:
+    name: affected
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      tests: ${{ steps.affected.outputs.tests }}
+      images: ${{ steps.affected.outputs.images }}
+      e2e: ${{ steps.affected.outputs.e2e }}
+      py313: ${{ steps.affected.outputs.py313 }}
+    steps:
+      # A pull request is checked out as its merge into the base, whose first parent is the
+      # base: what differs from that is what the pull request changes.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+
+      - name: What this change can affect
+        id: affected
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            python3 scripts/affected.py --base HEAD^1
+          else
+            python3 scripts/affected.py --everything
+          fi
+
   lint:
     name: lint
     runs-on: ubuntu-latest
@@ -78,6 +106,8 @@ jobs:
 
   test:
     name: test
+    needs: affected
+    if: needs.affected.outputs.tests != ''
     runs-on: ubuntu-latest
     timeout-minutes: 25 # the tests take about 10 (layer by layer, with coverage)
     steps:
@@ -112,20 +142,25 @@ jobs:
       # The detector's registry tests run the stack's own MLflow image (ADR 0038), which
       # Compose builds rather than pulls.
       - name: Build the MLflow image
+        if: contains(format(' {0} ', needs.affected.outputs.tests), ' detector ')
         run: docker compose --profile ml build mlflow
 
       # Uses the committed fixtures only: no dataset download, no network. Every test but the
       # end-to-end ones, the quickest layer first (docs/testing.md), then the coverage gates:
-      # each component by its own tests, Python 85 %, TypeScript and Go 80 % (ADR 0080).
+      # each component by its own tests, Python 85 %, TypeScript and Go 80 % (ADR 0080). The
+      # components are the affected ones; the job's summary has their coverage.
       - name: Test, then the coverage gates
-        run: task test:cover
+        run: task test:cover -- $TESTS
         env:
+          TESTS: ${{ needs.affected.outputs.tests }}
           HYPOTHESIS_PROFILE: ci # same generated examples on every run (conftest.py)
 
   # The repo runs Python 3.12, but Kaggle's notebooks run 3.13 (seen in task 2.7). The
   # LogBERT notebook runs logad there, so the ml tests run on 3.13 too, before Kaggle does.
   test-py313:
     name: test (ml, Python 3.13)
+    needs: affected
+    if: needs.affected.outputs.py313 == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -146,9 +181,11 @@ jobs:
           HYPOTHESIS_PROFILE: ci
 
   # The services' images (ADR 0020, 0026) must keep building: a Dockerfile is code too.
-  # Nothing is pushed; Phase 9 adds publishing, signing and multi-arch builds.
+  # Nothing is pushed; task 9.5 adds publishing, signing and multi-arch builds.
   images:
     name: images
+    needs: affected
+    if: needs.affected.outputs.images == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -222,6 +259,8 @@ jobs:
   # the images itself, as on the laptop.
   e2e:
     name: e2e
+    needs: affected
+    if: needs.affected.outputs.e2e == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 75
     steps:
@@ -269,3 +308,21 @@ jobs:
             e2e/playwright-report/
           retention-days: 7
           if-no-files-found: ignore
+
+  # One answer for the whole run. A job that was not needed is skipped, and GitHub takes a
+  # skipped job for a passed one: so if `affected` fails, and with it nothing else runs, this
+  # is what says so.
+  ci:
+    name: ci
+    needs: [affected, lint, test, test-py313, images, e2e]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every job that ran passed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+          FAILED: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
+        run: |
+          echo "affected, lint, test, test-py313, images, e2e: $RESULTS"
+          test "$FAILED" = false
