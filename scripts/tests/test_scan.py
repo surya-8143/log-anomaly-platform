@@ -8,10 +8,11 @@ import json
 import re
 import subprocess
 import tarfile
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
+from urllib.parse import parse_qs
 
 import pytest
 import scan
@@ -268,6 +269,176 @@ def test_a_clone_without_its_history_is_refused(monkeypatch: pytest.MonkeyPatch)
     monkeypatch.setattr(scan, "output", lambda *_: "true\n")
     with pytest.raises(SystemExit, match="git fetch --unshallow"):
         scan.main(["secrets"])
+
+
+# ---------------------------------------------------------------- the code
+CLEAN = "This pull request adds nothing serious."
+
+
+def analysis(language: str, results: int = 0, commit: str = "merged") -> dict[str, Any]:
+    category = f"/language:{language}"
+    return {"commit_sha": commit, "category": category, "results_count": results}
+
+
+def alert(number: int = 1, *, state: str = "open", **more: Any) -> dict[str, Any]:
+    """As GitHub tells it: what this reads of the finding planted in pull request 109."""
+    rule = {
+        "id": "py/clear-text-logging",
+        "description": "Clear-text logging",
+        "severity": "error",
+        "security_severity_level": "high",
+    }
+    place = {
+        "category": "/language:python",
+        "location": {"path": "scripts/planted.py", "start_line": 9},
+    }
+    return {
+        "number": number,
+        "state": state,
+        "html_url": f"https://github.com/x/y/security/code-scanning/{number}",
+        "rule": {**rule, **more},
+        "most_recent_instance": place,
+    }
+
+
+class GitHub:
+    """`rounds`: the analyses and findings of the pull request, each time it is asked; the last
+    ones stay. A round takes a minute here."""
+
+    def __init__(self, *rounds: tuple[list[Any], list[Any]], main: Sequence[Any] = ()) -> None:
+        self.rounds = list(rounds)
+        self.main = list(main)
+        self.now = 0.0
+
+    def output(self, *command: str) -> str:
+        assert command[:4] == ("gh", "api", "--paginate", "--slurp")
+        path, _, query = command[4].partition("?")
+        asked = {key: value for key, (value,) in parse_qs(query).items()}
+        assert asked.pop("per_page") == "100"
+        what = path.removeprefix("repos/{owner}/{repo}/code-scanning/")
+        if asked == {"ref": "refs/heads/main", "state": "open"} and what == "alerts":
+            return json.dumps([self.main, []])
+        assert asked == {"ref": "refs/pull/7/merge"}
+        answer = self.rounds[0][("analyses", "alerts").index(what)]
+        return json.dumps([answer[:1], answer[1:]])  # in two pages
+
+    def sleep(self, _: float) -> None:
+        self.now += 60
+        if len(self.rounds) > 1:
+            del self.rounds[0]
+
+
+@pytest.fixture
+def pull_request(monkeypatch: pytest.MonkeyPatch) -> Callable[[GitHub], tuple[str, bool]]:
+    def ask(github: GitHub) -> tuple[str, bool]:
+        monkeypatch.setattr(scan, "output", github.output)
+        monkeypatch.setattr(scan, "time", github)
+        monkeypatch.setattr(github, "monotonic", lambda: github.now, raising=False)
+        return scan.code()
+
+    monkeypatch.setenv("GITHUB_REF", "refs/pull/7/merge")
+    monkeypatch.setenv("GITHUB_SHA", "merged")
+    monkeypatch.setenv("GITHUB_BASE_REF", "main")
+    return ask
+
+
+ALL = [analysis(language) for language in sorted(scan.LANGUAGES)]
+FOUND = [*ALL[:-1], analysis("python", results=1)]
+
+
+def test_code_without_findings_passes(pull_request: Callable[..., Any]) -> None:
+    assert pull_request(GitHub((ALL, []))) == (f"### Unsafe code\n\n{CLEAN}\n", False)
+
+
+def test_a_serious_finding_fails_with_its_place(pull_request: Callable[..., Any]) -> None:
+    page, failed = pull_request(GitHub((FOUND, [alert(), alert(2, severity="warning")])))
+    assert failed
+    row = "| py/clear-text-logging | scripts/planted.py:9 | Clear-text logging |"
+    link = "https://github.com/x/y/security/code-scanning"
+    assert f"| HIGH {row} {link}/1 |\n| HIGH {row} {link}/2 |" in page
+    assert "dismiss it on its page" in page
+    assert CLEAN not in page
+
+
+@pytest.mark.parametrize(
+    ("severity", "level", "fails"),
+    [
+        ("warning", "critical", True),
+        ("warning", "high", True),
+        ("error", "medium", False),  # its level counts, as in GitHub's own check
+        ("error", None, True),
+        ("warning", None, False),
+        ("note", None, False),
+    ],
+)
+def test_what_is_serious(
+    pull_request: Callable[..., Any], severity: str, level: str | None, fails: bool
+) -> None:
+    one = alert(severity=severity, security_severity_level=level)
+    page, failed = pull_request(GitHub((FOUND, [one])))
+    assert failed is fails
+    assert ("1 less serious" in page) is not fails
+
+
+@pytest.mark.parametrize("state", ["fixed", "dismissed"])
+def test_a_finding_that_was_settled_passes(pull_request: Callable[..., Any], state: str) -> None:
+    analyses = ALL if state == "fixed" else FOUND
+    page, failed = pull_request(GitHub((analyses, [alert(state=state)])))
+    assert not failed
+    assert page.endswith(f"{CLEAN}\n")
+
+
+def test_a_state_it_does_not_know_counts_as_open(pull_request: Callable[..., Any]) -> None:
+    """GitHub gives none for a finding that was opened again, when asked for that one alone."""
+    one = {**alert(), "state": None}
+    assert pull_request(GitHub((FOUND, [one])))[1]
+
+
+def test_a_finding_main_already_has_does_not_hold_up_others(
+    pull_request: Callable[..., Any],
+) -> None:
+    both = [alert(1), alert(2)]
+    page, failed = pull_request(GitHub((FOUND, both), main=[alert(1)]))
+    assert failed
+    assert "code-scanning/2" in page
+    assert "code-scanning/1" not in page
+    assert not pull_request(GitHub((FOUND, both), main=both))[1]
+
+
+@pytest.mark.parametrize(
+    "early",
+    [
+        ([], []),
+        (ALL[:-1], []),  # a language is still being read
+        ([*ALL[:-1], analysis("python", commit="the last push")], []),
+        (FOUND, []),  # read, and what it found is not listed yet
+        ([analysis("actions"), analysis("go", results=1), *FOUND[2:]], [alert()]),
+        (FOUND, [alert(state="fixed")]),
+    ],
+)
+def test_an_answer_that_came_too_early_is_not_taken(
+    pull_request: Callable[..., Any], early: tuple[list[Any], list[Any]]
+) -> None:
+    github = GitHub(early, (FOUND, [alert(5)]))
+    page, failed = pull_request(github)
+    assert failed
+    assert "code-scanning/5" in page
+    assert github.now == 60
+
+
+def test_findings_that_never_come_are_a_problem(pull_request: Callable[..., Any]) -> None:
+    page, failed = pull_request(GitHub((ALL[1:-1], [])))
+    assert failed
+    assert "GitHub does not have CodeQL's findings yet for: actions, python" in page
+    assert CLEAN not in page
+
+
+def test_code_is_only_read_in_a_pull_request(
+    pull_request: Callable[..., Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("GITHUB_BASE_REF", "")  # as on main
+    with pytest.raises(SystemExit, match="in a pull request's run"):
+        pull_request(GitHub((ALL, [])))
 
 
 # ---------------------------------------------------------------- what a scanner may do

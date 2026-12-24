@@ -334,6 +334,7 @@ def test_the_security_scans_follow_the_change_and_the_quick_ones_always_run() ->
     alone = "github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'"
     assert asked == {
         "codeql": f"{alone} || inputs.code",
+        "code": "github.event_name == 'pull_request'",  # and after codeql, so only if that ran
         "secrets": None,
         "config": None,
         "images": f"{alone} || inputs.images",

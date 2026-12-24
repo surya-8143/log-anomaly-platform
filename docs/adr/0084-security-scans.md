@@ -1,6 +1,6 @@
 # 84. Security scans that fail the pull request, by scanners that can reach nothing
 
-- **Status:** Accepted. Adds the job `security` to [ADR 0081](0081-ci-runs-what-a-change-can-affect.md)'s run.
+- **Status:** Accepted. Adds the job `security` to [ADR 0081](0081-ci-runs-what-a-change-can-affect.md)'s run. Since [ADR 0086](0086-one-required-check.md), CodeQL's findings fail a pull request too.
 - **Date:** 2026-12-24
 
 ## Context
@@ -29,7 +29,7 @@ They are in `security.yml`, which `ci.yml` calls as its job `security`. All four
 - **A vulnerability** rated high or critical that has a fix. One without a fix is counted, not failed: there is nothing to do but wait.
 - **A setting** rated high or critical, and **any secret**.
 - **A scan that saw nothing:** no package recognised in an image, no file to look at, no commit read, or a Linux version that gets no more fixes, for which nothing would ever have one.
-- **CodeQL's findings** are on GitHub's Security page. A pull request that adds a serious one gets a failed check named CodeQL, which is not part of `ci`. Task 9.6 decides whether merging needs it.
+- **CodeQL's findings** are on GitHub's Security page. A pull request that adds a serious one fails, by the job `code` ([ADR 0086](0086-one-required-check.md)).
 
 A finding can be accepted for a while in `.trivyignore.yaml`, with a reason and a date. After the date it fails again. The file is empty today, and a test refuses an entry without either.
 

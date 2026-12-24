@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 import yaml
 from release import PROCESSORS
+from scan import LANGUAGES
 
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOWS = sorted((ROOT / ".github/workflows").glob("*.yml"))
@@ -63,6 +64,14 @@ WRITES = {
         "version": {"packages"},
     },
 }
+
+
+def test_a_pull_request_waits_for_every_language_codeql_reads() -> None:
+    jobs = read(ROOT / ".github/workflows/security.yml")["jobs"]
+    read_by_codeql = jobs["codeql"]["strategy"]["matrix"]["include"]
+    assert {one["language"] for one in read_by_codeql} == LANGUAGES
+    assert jobs["code"]["needs"] == "codeql"
+    assert jobs["code"]["steps"][-1]["run"] == "python3 scripts/scan.py code"
 
 
 def test_only_what_passed_on_main_is_published() -> None:
