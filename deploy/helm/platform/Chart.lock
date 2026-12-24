@@ -2,6 +2,18 @@ dependencies:
 - name: library
   repository: file://../library
   version: 0.1.0
+- name: platform-db
+  repository: ""
+  version: 0.1.0
+- name: redpanda
+  repository: ""
+  version: 0.1.0
+- name: mlflow-db
+  repository: ""
+  version: 0.1.0
+- name: mlflow
+  repository: ""
+  version: 0.1.0
 - name: log-ingestor
   repository: ""
   version: 0.1.0
@@ -17,5 +29,5 @@ dependencies:
 - name: dashboard
   repository: ""
   version: 0.1.0
-digest: sha256:fb9a33351ea1942b1179fe549a72c084f04c4fb16fb8ece103f3660be5402a30
-generated: "2026-12-24T20:30:36.6524671+05:30"
+digest: sha256:4288a249951678f4e44bf7b5826f8186747ef51b7b8269395e44236ab4bd735b
+generated: "2026-12-24T21:55:24.0874231+05:30"

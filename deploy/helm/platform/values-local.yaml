@@ -1,6 +1,7 @@
 # The platform on k3d: the images that Compose builds on this machine.
 global:
   images:
+    mlflow: log-anomaly-platform/mlflow:3.18.1
     log-ingestor: log-anomaly-platform/log-ingestor:local
     detector: log-anomaly-platform/detector:local
     correlator: log-anomaly-platform/correlator:local

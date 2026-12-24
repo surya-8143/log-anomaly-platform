@@ -1,0 +1,4 @@
+apiVersion: v2
+name: mlflow
+description: Keeps the models and says which version is in use (ADR 0006). Reached from inside only.
+version: 0.1.0

@@ -1,0 +1,21 @@
+image: postgres:17-alpine
+user: 70 # postgres
+port: 5432
+env:
+  POSTGRES_USER: platform
+  POSTGRES_DB: platform
+  # A folder on the disk, not the disk itself: Postgres wants one that is its own.
+  PGDATA: /var/lib/postgresql/data/pgdata
+secrets:
+  POSTGRES_PASSWORD: platform-db-password
+probes:
+  live: [pg_isready, -h, 127.0.0.1, -U, platform, -d, platform]
+resources:
+  requests: { cpu: 100m, memory: 128Mi }
+  limits: { memory: 256Mi }
+# Exactly here: the image declares this folder a volume of its own, which is gone with the pod
+# and would hide a disk that is mounted anywhere above.
+volume: { path: /var/lib/postgresql/data, size: 5Gi }
+scratch: [/var/run/postgresql]
+network:
+  from: [log-ingestor, detector, correlator, platform-api, chaos-controller]

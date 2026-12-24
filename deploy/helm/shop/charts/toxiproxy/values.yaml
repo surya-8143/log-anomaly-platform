@@ -1,0 +1,16 @@
+image: ghcr.io/shopify/toxiproxy:2.13.0
+user: 65534 # nobody: the image has no user
+args: [-host=0.0.0.0, -config=/config/toxiproxy.json]
+port: 5433
+ports: { api: 8474 } # adds and removes faults
+files:
+  /config/toxiproxy.json: files/toxiproxy.json
+probes:
+  live: [/toxiproxy-cli, list]
+resources:
+  requests: { cpu: 10m, memory: 16Mi }
+  limits: { memory: 64Mi }
+network:
+  from: [shop-orders, "platform/chaos-controller:8474"]
+  to:
+    orders-db: 5432

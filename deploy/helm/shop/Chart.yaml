@@ -8,6 +8,10 @@ dependencies:
     version: 0.1.0
     repository: file://../library
   # These are in charts/ already.
+  - name: orders-db
+    version: 0.1.0
+  - name: toxiproxy
+    version: 0.1.0
   - name: shop-payments
     version: 0.1.0
   - name: shop-orders

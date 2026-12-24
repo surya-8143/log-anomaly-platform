@@ -1,0 +1,4 @@
+apiVersion: v2
+name: redpanda
+description: Carries the messages from one service to the next (Kafka's protocol, ADR 0023).
+version: 0.1.0

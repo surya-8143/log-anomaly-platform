@@ -20,7 +20,7 @@ resources:
   limits: { memory: 256Mi }
 # The models in use. A container that is restarted finds them there without MLflow; a new pod
 # has to fetch them.
-cache: *models
+scratch: [*models]
 # Two would do the same work twice, each from its own memory. While it is replaced, for about
 # 10 s, the lines wait in Redpanda.
 single: true

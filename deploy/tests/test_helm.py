@@ -3,6 +3,7 @@ docker-compose.yml, that a pod may do no more than a container there, and that w
 a service is let in, and nobody else."""
 
 import ipaddress
+import json
 import re
 import shutil
 import subprocess
@@ -34,18 +35,18 @@ MIGRATIONS = {  # Compose has a container for each
     "shop-orders": "orders-migrate",
 }
 ONLY_METRICS = {"correlator", "detector", "log-ingestor"}  # they answer nothing else
+SETUPS = {"redpanda": "redpanda-init"}  # and for what runs once a service answers
+OURS = {name for name in SERVICES if COMPOSE[name]["image"].startswith("log-anomaly-platform/")}
+# Compose publishes another port of these on the laptop, or none.
+INSIDE = {"mlflow-db": 5432, "orders-db": 5432, "redpanda": 9092}
+POSTGRES = sorted(name for name in SERVICES if COMPOSE[name]["image"].startswith("postgres:"))
+# Kept on a volume in Compose; here in memory, since it can be fetched again.
+FETCHED = {"detector"}
 # Without these a service starts, and does without what they are for.
 OPTIONAL = {"API_ADMIN_PASSWORD", "DISCORD_WEBHOOK_URL", "FAULT_TOKEN"}
 
-# Named in a NetworkPolicy, and without a chart until 10.3 and 10.4.
-PLANNED = {
-    "platform/chaos-controller",
-    "platform/mlflow",
-    "platform/platform-db",
-    "platform/redpanda",
-    "shop/shop-traffic",
-    "shop/toxiproxy",
-}
+# Named in a NetworkPolicy, and without a chart until 10.4 and the second part of 10.3.
+PLANNED = {"platform/chaos-controller", "shop/shop-traffic"}
 
 
 def helm(*args: str) -> subprocess.CompletedProcess[str]:
@@ -85,13 +86,15 @@ def rendered(charts: Path) -> dict[str, list[dict[str, Any]]]:
 
 @pytest.fixture(scope="session")
 def made(rendered: dict[str, list[dict[str, Any]]]) -> Callable[[str, str], dict[str, Any]]:
-    """What Helm makes for a service, by kind; exactly one of each."""
+    """What Helm makes for a service, by kind; exactly one of each. A workload is what runs
+    its pod, of either kind."""
 
     def one(kind: str, name: str) -> dict[str, Any]:
+        kinds = {"Deployment", "StatefulSet"} if kind == "Workload" else {kind}
         (found,) = [
             x
             for x in rendered[SERVICES[name]]
-            if (x["kind"], x["metadata"]["name"]) == (kind, name)
+            if x["kind"] in kinds and x["metadata"]["name"] == name
         ]
         spec: dict[str, Any] = found["spec"]
         return spec
@@ -99,10 +102,23 @@ def made(rendered: dict[str, list[dict[str, Any]]]) -> Callable[[str, str], dict
     return one
 
 
+@pytest.fixture(scope="session")
+def setups(rendered: dict[str, list[dict[str, Any]]]) -> dict[str, dict[str, Any]]:
+    """The pod of what runs once a service answers, by the service's name."""
+    return {
+        one["metadata"]["labels"]["app.kubernetes.io/name"].removesuffix("-setup"): one["spec"][
+            "template"
+        ]["spec"]
+        for everything in rendered.values()
+        for one in everything
+        if one["kind"] == "Job"
+    }
+
+
 def settings(container: dict[str, Any]) -> dict[str, str]:
     """The environment of a container; for one that is a secret, `secret`, `key`."""
     told = {}
-    for one in container["env"]:
+    for one in container.get("env", []):
         secret = one.get("valueFrom", {}).get("secretKeyRef")
         told[one["name"]] = f"{secret['name']}, {secret['key']}" if secret else one["value"]
     return told
@@ -114,30 +130,58 @@ def key(variable: str, umbrella: str) -> str:
 
 
 def as_in_compose(service: dict[str, Any], umbrella: str) -> dict[str, str]:
-    """Compose's settings with its defaults. What has no default there is a secret here; a
-    password inside an address is written as Kubernetes would."""
+    """Compose's settings with its defaults. What has no default there is a secret here, and so
+    is a password; one inside an address is written as Kubernetes would."""
 
     def filled(found: re.Match[str]) -> str:
         return f"$({found[1]})" if found[1].endswith("PASSWORD") else found[2]
 
-    return {
-        name: key(name, umbrella)
-        if value == f"${{{name}:-}}"
-        else re.sub(r"\$\{(\w+):-([^}]*)\}", filled, value)
-        for name, value in service["environment"].items()
-    }
+    def one(name: str, value: str) -> str:
+        whole = re.fullmatch(r"\$\{(\w+):-([^}]*)\}", value)
+        if whole and (whole.groups() == (name, "") or whole[1].endswith("PASSWORD")):
+            return key(whole[1], umbrella)
+        return re.sub(r"\$\{(\w+):-([^}]*)\}", filled, value)
+
+    return {name: one(name, value) for name, value in service.get("environment", {}).items()}
 
 
 # ---------------------------------------------------------------- the same as in Compose
+def same_memory(container: dict[str, Any], compose: dict[str, Any]) -> None:
+    limit = re.fullmatch(r"(\d+)([mg])", compose["mem_limit"])
+    assert limit
+    assert container["resources"]["limits"] == {"memory": f"{limit[1]}{limit[2].upper()}i"}
+
+
+def volumes(compose: dict[str, Any]) -> list[tuple[str, str]]:
+    """What a container has mounted: a volume's name or a path here, and where."""
+    told = [one.split(":") for one in compose.get("volumes", [])]
+    return [(what, where) for what, where, *_ in told]
+
+
+def files(compose: dict[str, Any]) -> dict[str, str]:
+    """The files of this repository that a container reads, by where it finds them."""
+    found: dict[str, str] = {}
+    for what, where in volumes(compose):
+        if what.startswith("./"):
+            here = ROOT / what
+            each = {f"{where}/{one.name}": one for one in here.iterdir()} if here.is_dir() else {}
+            found |= {
+                path: one.read_text(encoding="utf-8")
+                for path, one in (each or {where: here}).items()
+            }
+    return found
+
+
 def same_settings(container: dict[str, Any], compose: dict[str, Any], umbrella: str) -> None:
     ours, theirs = settings(container), as_in_compose(compose, umbrella)
+    ours.pop("PGDATA", None)  # see test_postgres_keeps_its_files_on_the_disk
     used = {name for value in ours.values() for name in re.findall(r"\$\((\w+)\)", value)}
     whole = f".{umbrella}.svc.cluster.local"  # the rest of a host's name, where one needs it
     assert {name: value.replace(whole, "") for name, value in ours.items()} == theirs | {
         name: key(name, umbrella) for name in used
     }
     # Kubernetes fills in a variable only if it was named before.
-    names = [one["name"] for one in container["env"]]
+    names = [one["name"] for one in container.get("env", [])]
     for name, value in ours.items():
         for before in re.findall(r"\$\((\w+)\)", value):
             assert names.index(before) < names.index(name)
@@ -145,22 +189,30 @@ def same_settings(container: dict[str, Any], compose: dict[str, Any], umbrella: 
 
 @pytest.mark.parametrize("name", SERVICES)
 def test_a_service_runs_as_in_compose(name: str, made: Callable[..., Any]) -> None:
-    pod = made("Deployment", name)["template"]["spec"]
+    pod = made("Workload", name)["template"]["spec"]
     (container,) = pod["containers"]
     compose = COMPOSE[name]
     assert container["image"] == compose["image"]
     same_settings(container, compose, SERVICES[name])
-    assert container["resources"]["limits"] == {"memory": compose["mem_limit"].upper() + "i"}
-    port = int(compose["ports"][0].rsplit(":", 1)[1])
-    assert container["ports"] == [{"name": "http", "containerPort": port}]
-    assert made("Service", name)["ports"] == [{"name": "http", "port": port, "targetPort": "http"}]
+    assert container.get("args", []) == compose.get("command", [])
+    same_memory(container, compose)
+    port = INSIDE.get(name) or int(compose["ports"][0].rsplit(":", 1)[1])
+    first, *more = container["ports"]
+    assert first == {"name": "main", "containerPort": port}
+    assert made("Service", name) == {
+        "selector": made("Service", name)["selector"],  # and no type: reached from inside only
+        "ports": [
+            {"name": one["name"], "port": one["containerPort"], "targetPort": one["name"]}
+            for one in (first, *more)
+        ],
+    }
 
 
 @pytest.mark.parametrize("name", SERVICES)
 def test_a_migration_runs_first_with_only_its_own_settings(
     name: str, made: Callable[..., Any]
 ) -> None:
-    first = made("Deployment", name)["template"]["spec"].get("initContainers", [])
+    first = made("Workload", name)["template"]["spec"].get("initContainers", [])
     if name not in MIGRATIONS:
         assert first == []
         return
@@ -172,24 +224,116 @@ def test_a_migration_runs_first_with_only_its_own_settings(
 
 
 @pytest.mark.parametrize("name", SERVICES)
+def test_the_files_are_those_that_compose_mounts(
+    name: str,
+    made: Callable[..., Any],
+    setups: dict[str, Any],
+    rendered: dict[str, list[dict[str, Any]]],
+) -> None:
+    """Helm needs copies of them inside the chart."""
+    texts = {
+        one["metadata"]["name"]: one["data"]
+        for one in rendered[SERVICES[name]]
+        if one["kind"] == "ConfigMap"
+    }
+
+    def seen(pod: dict[str, Any]) -> dict[str, str]:
+        (container,) = pod["containers"]
+        (source,) = [one["configMap"]["name"] for one in pod["volumes"] if "configMap" in one] or [
+            None
+        ]
+        return {
+            one["mountPath"]: texts[source][one["subPath"]]
+            for one in container["volumeMounts"]
+            if one["name"] == "files"
+        }
+
+    assert seen(made("Workload", name)["template"]["spec"]) == files(COMPOSE[name])
+    if name in SETUPS:
+        assert seen(setups[name]) == files(COMPOSE[SETUPS[name]]) != {}
+
+
+def test_what_runs_once_a_service_answers_is_as_in_compose(setups: dict[str, Any]) -> None:
+    assert set(setups) == set(SETUPS)
+    for name, pod in setups.items():
+        (container,) = pod["containers"]
+        compose = COMPOSE[SETUPS[name]]
+        assert container["command"] == compose["entrypoint"]
+        assert container["image"] == compose["image"]
+        same_settings(container, compose, SERVICES[name])
+        same_memory(container, compose)
+
+
+def test_a_changed_file_starts_a_new_pod(
+    charts: Path, rendered: dict[str, list[dict[str, Any]]], tmp_path: Path
+) -> None:
+    """A program reads its files once, when it starts."""
+
+    def pod(everything: list[dict[str, Any]]) -> dict[str, Any]:
+        (one,) = [
+            x
+            for x in everything
+            if (x["kind"], x["metadata"]["name"]) == ("Deployment", "toxiproxy")
+        ]
+        template: dict[str, Any] = one["spec"]["template"]
+        return template
+
+    changed = tmp_path / "helm"
+    shutil.copytree(charts, changed)
+    file = changed / "shop/charts/toxiproxy/files/toxiproxy.json"
+    file.write_text(file.read_text(encoding="utf-8") + "\n", encoding="utf-8")
+    assert pod(render(changed, "shop")) != pod(rendered["shop"])
+
+
+def test_a_changed_setup_is_a_new_job(
+    charts: Path, rendered: dict[str, list[dict[str, Any]]], tmp_path: Path
+) -> None:
+    """Kubernetes refuses to change one that is there."""
+
+    def job(everything: list[dict[str, Any]]) -> str:
+        (one,) = [x for x in everything if x["kind"] == "Job"]
+        name: str = one["metadata"]["name"]
+        return name
+
+    changed = tmp_path / "helm"
+    shutil.copytree(charts, changed)
+    script = changed / "platform/charts/redpanda/files/create-topics.sh"
+    script.write_text(script.read_text(encoding="utf-8") + "# more\n", encoding="utf-8")
+    assert job(render(changed, "platform")) != job(rendered["platform"])
+
+
+@pytest.mark.parametrize("name", SERVICES)
 def test_a_database_that_is_down_takes_no_service_away(name: str, made: Callable[..., Any]) -> None:
     """It must stay reachable to say what is wrong: the database is asked only at the start
     (ADR 0088)."""
-    (container,) = made("Deployment", name)["template"]["spec"]["containers"]
-    paths = {
-        probe: container[f"{probe}Probe"]["httpGet"]["path"]
-        for probe in ("startup", "readiness", "liveness")
+    workload = made("Workload", name)
+    (container,) = workload["template"]["spec"]["containers"]
+    asked: dict[str, Any] = {
+        kind.removesuffix("Probe"): probe["httpGet"]["path"]
+        if "httpGet" in probe
+        else probe["exec"]["command"]
+        for kind, probe in container.items()
+        if kind.endswith("Probe")
     }
-    live = "/metrics" if name in ONLY_METRICS else "/healthz"
-    started = "/readyz" if name in {"platform-api", "shop-orders"} else live
-    assert paths == {"startup": started, "readiness": live, "liveness": live}
+    live: Any = "/metrics" if name in ONLY_METRICS else "/healthz"
+    started = "/readyz" if name in {"platform-api", "shop-orders"} else None
+    if name not in OURS:  # what Compose asks
+        how, *command = COMPOSE[name]["healthcheck"]["test"]
+        live = command if how == "CMD" else ["/bin/sh", "-c", *command]
+    elif name == "mlflow":
+        live = "/health"
+    expected = {"startup": started or live, "readiness": live, "liveness": live}
+    if "volumeClaimTemplates" in workload:
+        # A database that is slow would only get slower by starting again.
+        del expected["liveness"]
+    assert asked == expected
 
 
 @pytest.mark.parametrize("name", SERVICES)
 def test_it_does_not_start_without_a_secret_it_needs(name: str, made: Callable[..., Any]) -> None:
-    pod = made("Deployment", name)["template"]["spec"]
+    pod = made("Workload", name)["template"]["spec"]
     for container in [*pod.get("initContainers", []), *pod["containers"]]:
-        for one in container["env"]:
+        for one in container.get("env", []):
             if "valueFrom" in one:
                 secret = one["valueFrom"]["secretKeyRef"]
                 assert secret["optional"] is (one["name"] in OPTIONAL), one["name"]
@@ -199,11 +343,39 @@ def test_it_does_not_start_without_a_secret_it_needs(name: str, made: Callable[.
 @pytest.mark.parametrize("name", SERVICES)
 def test_a_pod_may_do_what_kubernetes_calls_restricted(name: str, made: Callable[..., Any]) -> None:
     """The strictest of its Pod Security Standards, and a read-only file system."""
-    pod = made("Deployment", name)["template"]["spec"]
-    assert pod["securityContext"] == {
-        "runAsNonRoot": True,
-        "seccompProfile": {"type": "RuntimeDefault"},
+    workload = made("Workload", name)
+    pod = workload["template"]["spec"]
+    strict(pod)
+    user = pod["securityContext"].get("runAsUser")
+    if "volumeClaimTemplates" in workload:
+        assert pod["securityContext"]["fsGroup"] == user is not None
+        # Otherwise every start would open Postgres' files to its group, and it would refuse.
+        assert pod["securityContext"]["fsGroupChangePolicy"] == "OnRootMismatch"
+    # Our images name their user by number (test_containers.py), the others do not.
+    assert user is not None or name in OURS
+    if name == "mlflow":
+        assert f"\nUSER {user}\n" in (ROOT / "deploy/mlflow/Dockerfile").read_text(encoding="utf-8")
+
+
+def test_what_runs_once_a_service_answers_may_do_no_more(setups: dict[str, Any]) -> None:
+    for pod in setups.values():
+        strict(pod)
+
+
+def strict(pod: dict[str, Any]) -> None:
+    told = pod["securityContext"]
+    assert told["runAsNonRoot"] is True
+    assert told["seccompProfile"] == {"type": "RuntimeDefault"}
+    assert told.get("runAsUser") != 0
+    assert set(told) <= {
+        "runAsNonRoot",
+        "seccompProfile",
+        "runAsUser",
+        "runAsGroup",
+        "fsGroup",
+        "fsGroupChangePolicy",
     }
+    assert {kind for one in pod["volumes"] for kind in one} <= {"name", "emptyDir", "configMap"}
     assert pod["automountServiceAccountToken"] is False
     assert pod["enableServiceLinks"] is False
     assert not {"hostNetwork", "hostPID", "hostIPC"} & set(pod)
@@ -215,21 +387,71 @@ def test_a_pod_may_do_what_kubernetes_calls_restricted(name: str, made: Callable
         }
 
 
+def writable(container: dict[str, Any]) -> dict[str, str]:
+    """The volumes that it can write to, by where they are."""
+    return {
+        one["mountPath"]: one["name"]
+        for one in container["volumeMounts"]
+        if not one.get("readOnly")
+    }
+
+
 @pytest.mark.parametrize("name", SERVICES)
 def test_it_can_write_where_it_can_in_compose(name: str, made: Callable[..., Any]) -> None:
-    """In /tmp, which is in memory; and the detector its models, which it can fetch again."""
-    pod = made("Deployment", name)["template"]["spec"]
-    tmp = {"name": "tmp", "emptyDir": {"medium": "Memory", "sizeLimit": "64Mi"}}
-    mounts = [{"name": "tmp", "mountPath": "/tmp"}]  # noqa: S108
+    """In /tmp, which is in memory, and on its volume, which is a disk of its own."""
+    workload = made("Workload", name)
+    pod = workload["template"]["spec"]
     for first in pod.get("initContainers", []):
-        assert first["volumeMounts"] == mounts
-    folders = [volume.split(":", 1)[1] for volume in COMPOSE[name].get("volumes", [])]
+        assert writable(first) == {"/tmp": "tmp"}  # noqa: S108
     (container,) = pod["containers"]
-    assert container["volumeMounts"] == mounts + [
-        {"name": "cache", "mountPath": folder} for folder in folders
-    ]
-    cache = {"name": "cache", "emptyDir": {"sizeLimit": "256Mi"}}
-    assert pod["volumes"] == [tmp] + [cache for _ in folders]
+    mounts = writable(container)
+    memory = {"medium": "Memory", "sizeLimit": "64Mi"}
+    in_memory = {one["name"] for one in pod["volumes"] if one.get("emptyDir") == memory}
+    assert in_memory == {one["name"] for one in pod["volumes"] if "emptyDir" in one}
+    kept = [where for what, where in volumes(COMPOSE[name]) if not what.startswith(("./", "/"))]
+    disks = [mount for mount, volume in mounts.items() if volume == "data"]
+    assert disks == ([] if name in FETCHED else kept)
+    claims = workload.get("volumeClaimTemplates", [])
+    assert [one["metadata"]["name"] for one in claims] == ["data" for _ in disks]
+    assert all(one["spec"]["accessModes"] == ["ReadWriteOnce"] for one in claims)
+    scratch = {mount for mount, volume in mounts.items() if volume in in_memory}
+    assert scratch - {"/tmp"} == {  # noqa: S108
+        "detector": set(kept),
+        "redpanda": {"/etc/redpanda"},  # where it writes its settings at each start
+        **{name: {"/var/run/postgresql"} for name in POSTGRES},
+    }.get(name, set())
+
+
+def test_who_has_a_disk_is_a_stateful_set(rendered: dict[str, list[dict[str, Any]]]) -> None:
+    """Of a Deployment, two pods could have the disk at once."""
+    kinds = {
+        one["metadata"]["name"]: one["kind"]
+        for everything in rendered.values()
+        for one in everything
+        if one["kind"] in {"Deployment", "StatefulSet"}
+    }
+    with_disk = {*POSTGRES, "mlflow", "redpanda"}
+    assert kinds == {
+        name: "StatefulSet" if name in with_disk else "Deployment" for name in SERVICES
+    }
+
+
+def test_a_broken_update_can_be_taken_back(rendered: dict[str, list[dict[str, Any]]]) -> None:
+    """With Kubernetes' default the broken pod stays, until somebody deletes it (ADR 0090)."""
+    for everything in rendered.values():
+        for one in everything:
+            if one["kind"] == "StatefulSet":
+                assert one["spec"]["podManagementPolicy"] == "Parallel"
+
+
+@pytest.mark.parametrize("name", POSTGRES)
+def test_postgres_keeps_its_files_on_the_disk(name: str, made: Callable[..., Any]) -> None:
+    """Its image declares this very folder a volume that is gone with the pod. A disk mounted
+    above it would be hidden, and everything lost at the next start, without an error."""
+    (container,) = made("Workload", name)["template"]["spec"]["containers"]
+    (disk,) = [one["mountPath"] for one in container["volumeMounts"] if one["name"] == "data"]
+    assert disk == "/var/lib/postgresql/data"
+    assert settings(container)["PGDATA"] == f"{disk}/pgdata"
 
 
 @pytest.mark.parametrize("umbrella", UMBRELLAS)
@@ -237,11 +459,14 @@ def test_a_secret_is_named_and_never_made(
     umbrella: str, rendered: dict[str, list[dict[str, Any]]]
 ) -> None:
     assert {one["kind"] for one in rendered[umbrella]} <= {
+        "ConfigMap",
         "Deployment",
         "HorizontalPodAutoscaler",
+        "Job",
         "NetworkPolicy",
         "PodDisruptionBudget",
         "Service",
+        "StatefulSet",
     }
 
 
@@ -254,7 +479,7 @@ def test_everything_is_in_one_namespace(
 
 @pytest.mark.parametrize("name", SERVICES)
 def test_a_service_finds_its_own_pods(name: str, made: Callable[..., Any]) -> None:
-    deployment = made("Deployment", name)
+    deployment = made("Workload", name)
     own = {"app.kubernetes.io/name": name, "app.kubernetes.io/instance": SERVICES[name]}
     assert deployment["selector"] == {"matchLabels": own}
     assert own.items() <= deployment["template"]["metadata"]["labels"].items()
@@ -266,7 +491,7 @@ def test_a_service_finds_its_own_pods(name: str, made: Callable[..., Any]) -> No
 def test_only_the_api_has_more_than_one_copy(
     made: Callable[..., Any], rendered: dict[str, list[dict[str, Any]]]
 ) -> None:
-    """The others must be alone, or hold a fault or a cart in memory (ADR 0089)."""
+    """The others must be alone, have a disk, or hold a fault or a cart in memory (ADR 0089)."""
     several = {
         one["metadata"]["name"]
         for everything in rendered.values()
@@ -276,7 +501,7 @@ def test_only_the_api_has_more_than_one_copy(
     assert several == {"platform-api"}
     for name in SERVICES:
         # A number in the Deployment would undo the scaler's at every update.
-        assert made("Deployment", name).get("replicas") == (None if name in several else 1)
+        assert made("Workload", name).get("replicas") == (None if name in several else 1)
 
 
 def test_the_api_gets_another_copy_when_it_is_busy(made: Callable[..., Any]) -> None:
@@ -296,7 +521,7 @@ def test_the_api_gets_another_copy_when_it_is_busy(made: Callable[..., Any]) -> 
     }
     assert made("PodDisruptionBudget", "platform-api") == {
         "maxUnavailable": 1,
-        "selector": made("Deployment", "platform-api")["selector"],
+        "selector": made("Workload", "platform-api")["selector"],
     }
 
 
@@ -312,12 +537,14 @@ def test_on_a_server_the_api_always_has_a_second_copy(charts: Path) -> None:
 @pytest.mark.parametrize("name", SERVICES)
 def test_an_update_leaves_no_gap_or_never_runs_two(name: str, made: Callable[..., Any]) -> None:
     """Who is called is always there; who works alone never overlaps with the next one."""
-    deployment = made("Deployment", name)
-    assert deployment["strategy"] == (
-        {"type": "Recreate"}
-        if name in ONLY_METRICS
-        else {"type": "RollingUpdate", "rollingUpdate": {"maxSurge": 1, "maxUnavailable": 0}}
-    )
+    deployment = made("Workload", name)
+    if "volumeClaimTemplates" in deployment:  # a StatefulSet never runs two
+        assert "strategy" not in deployment
+    elif name in ONLY_METRICS:
+        assert deployment["strategy"] == {"type": "Recreate"}
+    else:
+        rolling = {"maxSurge": 1, "maxUnavailable": 0}
+        assert deployment["strategy"] == {"type": "RollingUpdate", "rollingUpdate": rolling}
     (container,) = deployment["template"]["spec"]["containers"]
     assert container["lifecycle"] == {"preStop": {"sleep": {"seconds": 5}}}
 
@@ -362,42 +589,78 @@ def test_nobody_may_call_anybody_unless_a_chart_says_so(
     }
     everything = {"podSelector": {}, "policyTypes": ["Ingress", "Egress"]}
     assert policies.pop("default-deny") == everything
-    assert set(policies) == {name for name, where in SERVICES.items() if where == umbrella}
+    here = {name for name, where in SERVICES.items() if where == umbrella}
+    assert set(policies) == here | {f"{name}-setup" for name in here & set(SETUPS)}
     assert all(one["policyTypes"] == ["Ingress", "Egress"] for one in policies.values())
+
+
+def hosts(container: dict[str, Any], umbrella: str) -> set[tuple[str, int]]:
+    """Those in its settings, as (namespace/name, port)."""
+    found = set()
+    for value in settings(container).values():
+        for host, port in re.findall(r"(?:^|//|@)([\w.-]+):(\d+)", value):
+            name, _, rest = host.partition(".")
+            assert rest in {"", f"{umbrella}.svc.cluster.local"}
+            found.add((f"{umbrella}/{name}", int(port)))
+    return found
 
 
 @pytest.mark.parametrize("name", SERVICES)
 def test_a_service_may_call_exactly_what_its_settings_name(
     name: str, made: Callable[..., Any]
 ) -> None:
-    pod, umbrella = made("Deployment", name)["template"]["spec"], SERVICES[name]
-    told: dict[str, str] = {}
-    for container in [*pod.get("initContainers", []), *pod["containers"]]:
-        told |= settings(container)
-    named = set()
-    for value in told.values():
-        for host, port in re.findall(r"(?:^|//|@)([\w.-]+):(\d+)", value):
-            pod_name, _, rest = host.partition(".")
-            assert rest in {"", f"{umbrella}.svc.cluster.local"}
-            named.add((f"{umbrella}/{pod_name}", int(port)))
-    outside = INTERNET if "DISCORD_WEBHOOK_URL" in told else set()
+    pod, umbrella = made("Workload", name)["template"]["spec"], SERVICES[name]
+    containers = [*pod.get("initContainers", []), *pod["containers"]]
+    named = {one for container in containers for one in hosts(container, umbrella)}
+    if name == "toxiproxy":  # in its file
+        (proxy,) = json.loads(files(COMPOSE[name])["/config/toxiproxy.json"])
+        host, port = proxy["upstream"].split(":")
+        named.add((f"{umbrella}/{host}", int(port)))
+    outside = INTERNET if "DISCORD_WEBHOOK_URL" in settings(pod["containers"][0]) else set()
     assert allowed(made("NetworkPolicy", name), umbrella)[1] == named | DNS | outside
 
 
-def test_whoever_calls_a_service_is_let_in_by_it(made: Callable[..., Any]) -> None:
-    calls, answers = set(), set()
-    for name, umbrella in SERVICES.items():
-        into, out = allowed(made("NetworkPolicy", name), umbrella)
-        assert {port for _, port in into} <= {made("Service", name)["ports"][0]["port"]}
-        me = f"{umbrella}/{name}"
-        answers |= {(caller, me, port) for caller, port in into if caller not in PLANNED}
-        calls |= {(me, to, port) for to, port in out - DNS - INTERNET if to not in PLANNED}
-    assert calls == answers
+def test_whoever_calls_a_service_is_let_in_by_it(
+    made: Callable[..., Any], setups: dict[str, Any], rendered: dict[str, list[dict[str, Any]]]
+) -> None:
+    calls, let_in, open_ports = set(), set(), set()
+    for umbrella, everything in rendered.items():
+        for one in everything:
+            me = f"{umbrella}/{one['metadata']['name']}"
+            if one["kind"] == "Service":
+                open_ports |= {(me, port["port"]) for port in one["spec"]["ports"]}
+            if one["kind"] == "NetworkPolicy" and one["metadata"]["name"] != "default-deny":
+                into, out = allowed(one["spec"], umbrella)
+                let_in |= {(caller, me, port) for caller, port in into}
+                calls |= {(me, to, port) for to, port in out - DNS - INTERNET if to not in PLANNED}
+    assert calls == {one for one in let_in if one[0] not in PLANNED}
+    assert {(to, port) for _, to, port in let_in} <= open_ports
+    # What only setup calls is what its settings name.
+    for name, pod in setups.items():
+        me = f"{SERVICES[name]}/{name}-setup"
+        assert {(to, port) for caller, to, port in calls if caller == me} == hosts(
+            pod["containers"][0], SERVICES[name]
+        )
+    readers = {"log-ingestor", "detector", "correlator", "platform-api"}
     assert calls == {
+        *((f"platform/{name}", "platform/platform-db", 5432) for name in readers),
+        *((f"platform/{name}", "platform/redpanda", 9092) for name in readers),
+        ("platform/redpanda-setup", "platform/redpanda", 9092),
+        ("platform/redpanda-setup", "platform/redpanda", 9644),
+        ("platform/detector", "platform/mlflow", 5000),
+        ("platform/platform-api", "platform/mlflow", 5000),
+        ("platform/mlflow", "platform/mlflow-db", 5432),
         ("platform/dashboard", "platform/platform-api", 8150),
         ("shop/shop-storefront", "shop/shop-orders", 8101),
         ("shop/shop-orders", "shop/shop-payments", 8102),
+        ("shop/shop-orders", "shop/toxiproxy", 5433),
+        ("shop/toxiproxy", "shop/orders-db", 5432),
     }
+
+
+def test_faults_are_only_put_in_by_the_chaos_controller(made: Callable[..., Any]) -> None:
+    into, _ = allowed(made("NetworkPolicy", "toxiproxy"), "shop")
+    assert {caller for caller, port in into if port == 8474} == {"platform/chaos-controller"}
 
 
 def test_the_internet_is_not_the_cluster_nor_the_network_around_it(
@@ -425,7 +688,16 @@ def test_the_internet_is_not_the_cluster_nor_the_network_around_it(
         (["--set", "shop-orders.probe.live=/"], "shop-orders: no such setting: probe"),
         (
             ["--set", "shop-orders.single=true,shop-orders.scale.max=2"],
-            "shop-orders: scale and single contradict each other",
+            "shop-orders: with single or volume there is one copy, and scale wants more",
+        ),
+        (
+            ["--set", "orders-db.scale.max=2"],
+            "orders-db: with single or volume there is one copy, and scale wants more",
+        ),
+        (["--set", "orders-db.user=null"], "orders-db: volume needs user, who owns the files"),
+        (
+            ["--set-json", 'toxiproxy.files={"/config/more.json": "files/more.json"}'],
+            "toxiproxy: no such file in the chart: files/more.json",
         ),
     ],
 )
@@ -438,11 +710,12 @@ def test_a_mistake_in_the_settings_stops_helm(charts: Path, args: list[str], why
 
 def test_the_published_images_can_be_run_by_their_digest(charts: Path, tmp_path: Path) -> None:
     """As on the branch `deploy` (ADR 0085)."""
-    images = {name: f"ghcr.io/x/y/{name}:{'a' * 40}@sha256:{'b' * 64}" for name in SERVICES}
+    images = {name: f"ghcr.io/x/y/{name}:{'a' * 40}@sha256:{'b' * 64}" for name in OURS}
     (tmp_path / "images.yaml").write_text(yaml.safe_dump({"global": {"images": images}}))
     used = set()
     for umbrella in UMBRELLAS:
         done = helm("template", str(charts / umbrella), "--values", str(tmp_path / "images.yaml"))
         assert done.returncode == 0, done.stderr
         used |= set(re.findall(r'image: "(.*)"', done.stdout))
-    assert used == set(images.values())
+    others = {COMPOSE[name]["image"] for name in SERVICES if name not in OURS}
+    assert used == set(images.values()) | others

@@ -8,6 +8,14 @@ dependencies:
     version: 0.1.0
     repository: file://../library
   # These are in charts/ already.
+  - name: platform-db
+    version: 0.1.0
+  - name: redpanda
+    version: 0.1.0
+  - name: mlflow-db
+    version: 0.1.0
+  - name: mlflow
+    version: 0.1.0
   - name: log-ingestor
     version: 0.1.0
   - name: detector

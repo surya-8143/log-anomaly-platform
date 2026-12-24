@@ -1,45 +1,67 @@
 {{/*
-A service of ours (ADR 0088): its Deployment, the Service that others reach it by, and the
+A service (ADR 0088): its Deployment, the Service that others reach it by, and the
 NetworkPolicy that says who they are; with `scale`, also what changes the number of its copies
-and what protects them (ADR 0089). A chart's templates/service.yaml is one line,
+and what protects them (ADR 0089); with `volume`, a StatefulSet and its disk (ADR 0090).
+A chart's templates/service.yaml is one line,
 
   {{ include "library.service" . }}
 
 and its values.yaml says the rest. All of the keys it may have:
 
+  image      of a program that is not ours. Ours are in global.images
+  user       the number of the user it runs as, where the image has none
+  args       what it is started with, if not as the image says
   port       the port it answers on
+  ports      more of them, by name
   env        settings, by the names of the environment variables. One can use a secret's
              variable: postgresql://orders:$(ORDERS_DB_PASSWORD)@...
   secrets    environment variables from the namespace's Secret (global.secret): the key in it,
              or {key: ..., optional: true}
+  files      files it reads: where it finds each one, and which of the chart's own it is
   migrate    what runs before the service starts, in the same image: its command, and the
              env and secrets it needs, since it gets none of the service's
-  probes     paths. live: the process answers, or it is restarted. started: it can begin to
-             work; the same path if not given
+  setup      what runs once the service answers, and again when it has changed: the same, with
+             files and resources of its own. It may call this service and nobody else
+  probes     a path, or a command as a list. live: the process answers, or it is restarted.
+             started: it can begin to work; the same if not given
   resources  as in Kubernetes
   scale      min, max: how many copies. cpu: what each may use on average before there is one
              more. Without it there is one copy
   single     true: never two at once, not even during an update
-  cache      a folder for files that it can fetch again: they are gone with the pod
-  network    from:     who may call it, as `name` or `namespace/name`
+  volume     path, size: a folder on a disk that stays when the pod goes. Needs `user`, who
+             owns it. Never two at once, and never restarted for being slow
+  scratch    folders it can write to, like /tmp: in memory, and gone with the pod
+  network    from:     who may call it, as `name` or `namespace/name`, on another port than
+                       the first with `:port` after it
              to:       whom it may call, and on which port. DNS is always allowed
              internet: whether it may call addresses outside, by HTTPS
 */}}
 {{- define "library.service" -}}
-{{- $keys := list "global" "port" "env" "secrets" "migrate" "probes" "resources" "scale" "single" "cache" "network" }}
+{{- $keys := list "global" "image" "user" "args" "port" "ports" "env" "secrets" "files" "migrate" "setup" "probes" "resources" "scale" "single" "volume" "scratch" "network" }}
 {{- range $key := keys .Values | sortAlpha }}
 {{- if not (has $key $keys) }}
 {{- fail (printf "%s: no such setting: %s" $.Chart.Name $key) }}
 {{- end }}
 {{- end }}
-{{- if and .Values.scale .Values.single }}
-{{- fail (printf "%s: scale and single contradict each other" .Chart.Name) }}
+{{- if and .Values.scale (or .Values.single .Values.volume) }}
+{{- fail (printf "%s: with single or volume there is one copy, and scale wants more" .Chart.Name) }}
 {{- end }}
-{{- include "library.deployment" . }}
+{{- if and .Values.volume (not .Values.user) }}
+{{- fail (printf "%s: volume needs user, who owns the files" .Chart.Name) }}
+{{- end }}
+{{- include "library.workload" . }}
 ---
 {{ include "library.address" . }}
 ---
 {{ include "library.networkPolicy" . }}
+{{- if .Values.files }}
+---
+{{ include "library.files" (dict "chart" . "name" .Chart.Name "files" .Values.files) }}
+{{- end }}
+{{- if .Values.setup }}
+---
+{{ include "library.setup" . }}
+{{- end }}
 {{- if .Values.scale }}
 ---
 {{ include "library.scaler" . }}
@@ -55,30 +77,50 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end }}
 
 
+{{- define "library.labels" -}}
+app.kubernetes.io/name: {{ .name }}
+app.kubernetes.io/instance: {{ .chart.Release.Name }}
+app.kubernetes.io/part-of: log-anomaly-platform
+app.kubernetes.io/managed-by: {{ .chart.Release.Service }}
+{{- end }}
+
+
 {{- define "library.metadata" -}}
 name: {{ .Chart.Name }}
 namespace: {{ .Release.Namespace }}
 labels:
-  {{- include "library.selector" . | nindent 2 }}
-  app.kubernetes.io/part-of: log-anomaly-platform
-  app.kubernetes.io/managed-by: {{ .Release.Service }}
+  {{- include "library.labels" (dict "chart" . "name" .Chart.Name) | nindent 2 }}
 {{- end }}
 
 
-{{- define "library.deployment" -}}
+{{- define "library.workload" -}}
 {{- $probes := .Values.probes }}
 apiVersion: apps/v1
-kind: Deployment
+kind: {{ if .Values.volume }}StatefulSet{{ else }}Deployment{{ end }}
 metadata:
   {{- include "library.metadata" . | nindent 2 }}
 spec:
   {{- if not .Values.scale }}
   # One. The shop: a fault is switched on inside one process (ADR 0018), and carts are in its
-  # memory. The platform: a second one would have nothing to do (ADR 0089).
+  # memory. The platform: a second one would have nothing to do (ADR 0089). A disk has one
+  # user.
   replicas: 1
   {{- end }}
   revisionHistoryLimit: 3
-  {{- if .Values.single }}
+  {{- if .Values.volume }}
+  serviceName: {{ .Chart.Name }}
+  # Otherwise a broken update cannot be taken back: Kubernetes would wait for the broken pod
+  # to become ready before it replaces it. It cannot be changed later.
+  podManagementPolicy: Parallel
+  # The disk stays when the release is removed: `kubectl delete pvc` is a decision of its own.
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources:
+          requests: {storage: {{ .Values.volume.size }}}
+  {{- else if .Values.single }}
   # The old pod is gone before the new one starts. Its lock in the database is not enough: it
   # is lost, unnoticed, when the database restarts (ADR 0089).
   strategy:
@@ -97,15 +139,13 @@ spec:
       labels:
         {{- include "library.selector" . | nindent 8 }}
         app.kubernetes.io/part-of: log-anomaly-platform
+      {{- if .Values.files }}
+      # A changed file starts a new pod.
+      annotations:
+        files: {{ include "library.fileTexts" (dict "chart" . "files" .Values.files) | sha256sum }}
+      {{- end }}
     spec:
-      # None of them talks to Kubernetes.
-      automountServiceAccountToken: false
-      # Otherwise Kubernetes sets variables such as MLFLOW_PORT=tcp://10.43.0.7:5000 for every
-      # Service, and a program with a setting of that name reads it.
-      enableServiceLinks: false
-      securityContext:
-        runAsNonRoot: true
-        seccompProfile: {type: RuntimeDefault}
+      {{- include "library.pod" (dict "chart" . "name" .Chart.Name "files" .Values.files) | nindent 6 }}
       {{- with .Values.migrate }}
       initContainers:
         - name: migrate
@@ -114,47 +154,97 @@ spec:
       {{- end }}
       containers:
         - name: {{ .Chart.Name }}
-          {{- include "library.container" (dict "chart" . "settings" .Values "cache" .Values.cache) | nindent 10 }}
+          {{- with .Values.args }}
+          args: {{ toJson . }}
+          {{- end }}
+          {{- include "library.container" (dict "chart" . "settings" .Values "folders" true) | nindent 10 }}
           ports:
-            - {name: http, containerPort: {{ .Values.port }}}
-          # Two minutes to start. After that the other two take over.
+            - {name: main, containerPort: {{ .Values.port }}}
+            {{- range $name, $port := .Values.ports }}
+            - {name: {{ $name }}, containerPort: {{ $port }}}
+            {{- end }}
+          # Two minutes to start. After that the others take over.
           startupProbe:
-            httpGet: {path: {{ $probes.started | default $probes.live }}, port: http}
+            {{- include "library.probe" ($probes.started | default $probes.live) | nindent 12 }}
             periodSeconds: 2
-            timeoutSeconds: 3
             failureThreshold: 60
           readinessProbe:
-            httpGet: {path: {{ $probes.live }}, port: http}
+            {{- include "library.probe" $probes.live | nindent 12 }}
             periodSeconds: 5
-            timeoutSeconds: 3
             failureThreshold: 2
+          {{- if not .Values.volume }}
           livenessProbe:
-            httpGet: {path: {{ $probes.live }}, port: http}
+            {{- include "library.probe" $probes.live | nindent 12 }}
             periodSeconds: 10
-            timeoutSeconds: 3
             failureThreshold: 3
+          {{- end }}
           # The others learn a moment later that a pod is going: until then it still answers.
           lifecycle:
             preStop:
               sleep: {seconds: 5}
-      volumes:
-        - name: tmp
-          emptyDir: {medium: Memory, sizeLimit: 64Mi}
-        {{- if .Values.cache }}
-        - name: cache
-          emptyDir: {sizeLimit: 256Mi}
-        {{- end }}
 {{- end }}
 
 
-{{/* What the service's container and its migration have in common. `settings`: the env and the
-secrets of the one that is meant. `cache`: its folder, if it has one. */}}
+{{/* A path to ask for, or a command to run in the container. */}}
+{{- define "library.probe" -}}
+{{- if kindIs "string" . -}}
+httpGet: {path: {{ . }}, port: main}
+timeoutSeconds: 3
+{{- else -}}
+exec: {command: {{ toJson . }}}
+timeoutSeconds: 5
+{{- end }}
+{{- end }}
+
+
+{{/* What holds for every pod, before its containers. `files`: those of its containers, which
+are in the ConfigMap `name`. */}}
+{{- define "library.pod" -}}
+{{- $values := .chart.Values -}}
+# None of them talks to Kubernetes.
+automountServiceAccountToken: false
+# Otherwise Kubernetes sets variables such as MLFLOW_PORT=tcp://10.43.0.7:5000 for every
+# Service, and a program with a setting of that name reads it.
+enableServiceLinks: false
+securityContext:
+  runAsNonRoot: true
+  seccompProfile: {type: RuntimeDefault}
+  {{- with $values.user }}
+  runAsUser: {{ . }}
+  runAsGroup: {{ . }}
+  {{- end }}
+  {{- if $values.volume }}
+  # The disk becomes this user's, once: Postgres refuses files that others may read, and
+  # changing them at every start would allow that.
+  fsGroup: {{ $values.user }}
+  fsGroupChangePolicy: OnRootMismatch
+  {{- end }}
+volumes:
+  - name: tmp
+    emptyDir: {medium: Memory, sizeLimit: 64Mi}
+  {{- range $number, $_ := $values.scratch }}
+  - name: scratch-{{ $number }}
+    emptyDir: {medium: Memory, sizeLimit: 64Mi}
+  {{- end }}
+  {{- if .files }}
+  - name: files
+    configMap: {name: {{ .name }}}
+  {{- end }}
+{{- end }}
+
+
+{{/* What the service's container has in common with those of its migration and its setup.
+`settings`: the env, secrets and files of the one that is meant. `folders`: whether it has the
+service's own, its disk and its scratch folders. */}}
 {{- define "library.container" -}}
 {{- $global := .chart.Values.global }}
 {{- $name := .chart.Chart.Name -}}
-image: {{ required (printf "global.images.%s: which image to run" $name) (get ($global.images | default dict) $name) | quote }}
+{{- $ours := get ($global.images | default dict) $name -}}
+image: {{ .chart.Values.image | default $ours | required (printf "global.images.%s: which image to run" $name) | quote }}
 imagePullPolicy: IfNotPresent
+{{- if or .settings.secrets .settings.env }}
 env:
+{{- end }}
   {{- range $name, $secret := .settings.secrets }}
   {{- $from := kindIs "string" $secret | ternary (dict "key" $secret) $secret }}
   - name: {{ $name }}
@@ -169,7 +259,7 @@ env:
     value: {{ $value | quote }}
   {{- end }}
 resources:
-  {{- toYaml .chart.Values.resources | nindent 2 }}
+  {{- toYaml (.settings.resources | default .chart.Values.resources) | nindent 2 }}
 # As in Compose (ADR 0087): it can change nothing but /tmp, which is in memory.
 securityContext:
   readOnlyRootFilesystem: true
@@ -177,8 +267,16 @@ securityContext:
   capabilities: {drop: [ALL]}
 volumeMounts:
   - {name: tmp, mountPath: /tmp}
-  {{- with .cache }}
-  - {name: cache, mountPath: {{ . }}}
+  {{- if .folders }}
+  {{- with .chart.Values.volume }}
+  - {name: data, mountPath: {{ .path }}}
+  {{- end }}
+  {{- range $number, $path := .chart.Values.scratch }}
+  - {name: scratch-{{ $number }}, mountPath: {{ $path }}}
+  {{- end }}
+  {{- end }}
+  {{- range $path, $_ := .settings.files }}
+  - {name: files, mountPath: {{ $path }}, subPath: {{ base $path }}, readOnly: true}
   {{- end }}
 {{- end }}
 
@@ -192,7 +290,10 @@ spec:
   selector:
     {{- include "library.selector" . | nindent 4 }}
   ports:
-    - {name: http, port: {{ .Values.port }}, targetPort: http}
+    - {name: main, port: {{ .Values.port }}, targetPort: main}
+    {{- range $name, $port := .Values.ports }}
+    - {name: {{ $name }}, port: {{ $port }}, targetPort: {{ $name }}}
+    {{- end }}
 {{- end }}
 
 
@@ -207,23 +308,25 @@ spec:
       {{- include "library.selector" . | nindent 6 }}
   policyTypes: [Ingress, Egress]
   ingress:
-    {{- with .Values.network.from }}
+    {{- range .Values.network.from }}
+    {{- $caller := splitList ":" . }}
     - from:
-        {{- range . }}
-        - {{ include "library.peer" . }}
-        {{- end }}
+        - {{ include "library.peer" (first $caller) }}
       ports:
-        - {port: {{ $.Values.port }}}
-    {{- else }}
+        - {port: {{ eq (len $caller) 1 | ternary $.Values.port (last $caller) }}}
+    {{- end }}
+    {{- if .Values.setup }}
+    - from:
+        - {{ include "library.peer" (printf "%s-setup" .Chart.Name) }}
+      ports:
+        {{- range prepend (values (.Values.ports | default dict)) .Values.port }}
+        - {port: {{ . }}}
+        {{- end }}
+    {{- else if not .Values.network.from }}
     []
     {{- end }}
   egress:
-    - to:
-        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
-          podSelector: {matchLabels: {k8s-app: kube-dns}}
-      ports:
-        - {port: 53, protocol: UDP}
-        - {port: 53, protocol: TCP}
+    {{- include "library.dns" . | nindent 4 }}
     {{- range $peer, $port := .Values.network.to }}
     - to:
         - {{ include "library.peer" $peer }}
@@ -239,6 +342,102 @@ spec:
       ports:
         - {port: 443}
     {{- end }}
+{{- end }}
+
+
+{{- define "library.dns" -}}
+- to:
+    - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+      podSelector: {matchLabels: {k8s-app: kube-dns}}
+  ports:
+    - {port: 53, protocol: UDP}
+    - {port: 53, protocol: TCP}
+{{- end }}
+
+
+{{/* Helm cannot see files outside the chart, so files/ has copies (deploy/tests/test_helm.py
+compares them with the originals). */}}
+{{- define "library.files" -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .name }}
+  namespace: {{ .chart.Release.Namespace }}
+  labels:
+    {{- include "library.labels" (dict "chart" .chart "name" .name) | nindent 4 }}
+data:
+  {{- include "library.fileTexts" . | trim | nindent 2 }}
+{{- end }}
+
+
+{{- define "library.fileTexts" -}}
+{{- $chart := .chart }}
+{{- range $path, $file := .files }}
+{{ base $path }}: {{ $chart.Files.Get $file | required (printf "%s: no such file in the chart: %s" $chart.Chart.Name $file) | toJson }}
+{{- end }}
+{{- end }}
+
+
+{{/* A Job cannot be changed, only replaced: its name has a part that follows from what it is. */}}
+{{- define "library.setup" -}}
+{{- $name := printf "%s-setup" .Chart.Name }}
+{{- $files := dict "chart" . "name" $name "files" .Values.setup.files }}
+{{- $labels := include "library.labels" (dict "chart" . "name" $name) }}
+{{- $pod := include "library.setupPod" $files }}
+{{- if .Values.setup.files }}
+{{- include "library.files" $files }}
+---
+{{- end }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ $name }}-{{ print $pod (include "library.fileTexts" $files) | sha256sum | trunc 8 }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- $labels | nindent 4 }}
+spec:
+  # The service may take a while to answer: each try waits twice as long as the last.
+  backoffLimit: 10
+  template:
+    metadata:
+      labels:
+        {{- $labels | nindent 8 }}
+    spec:
+      {{- $pod | nindent 6 }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- $labels | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: {{ $name }}
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  policyTypes: [Ingress, Egress]
+  ingress: []
+  egress:
+    {{- include "library.dns" . | nindent 4 }}
+    - to:
+        - {{ include "library.peer" .Chart.Name }}
+      ports:
+        {{- range prepend (values (.Values.ports | default dict)) .Values.port }}
+        - {port: {{ . }}}
+        {{- end }}
+{{- end }}
+
+
+{{- define "library.setupPod" -}}
+{{- $setup := .chart.Values.setup }}
+{{- include "library.pod" . }}
+restartPolicy: OnFailure
+containers:
+  - name: setup
+    command: {{ toJson $setup.command }}
+    {{- include "library.container" (dict "chart" .chart "settings" $setup) | nindent 4 }}
 {{- end }}
 
 
