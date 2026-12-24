@@ -27,8 +27,15 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 
-# What no test reads and no image holds.
-NOTHING = ("docs/", "README.md", "CLAUDE.md", "LICENSE")
+# What no test reads and no image holds: pages, and what release-please writes (ADR 0085).
+NOTHING = (
+    "docs/",
+    "README.md",
+    "CLAUDE.md",
+    "LICENSE",
+    "CHANGELOG.md",
+    ".github/release-please-manifest.json",
+)
 
 # They say what is installed, and the images copy other components' too.
 MANIFESTS = ("pyproject.toml", "package.json")

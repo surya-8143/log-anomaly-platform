@@ -8,14 +8,15 @@ from typing import Any
 
 import pytest
 import yaml
+from release import PROCESSORS
 
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOWS = sorted((ROOT / ".github/workflows").glob("*.yml"))
 PINNED = re.compile(r"[\w.-]+/[\w./-]+@[0-9a-f]{40} # v\d+\.\d+\.\d+")
 
 
-def read(workflow: Path) -> dict[str, Any]:
-    told: dict[str, Any] = yaml.safe_load(workflow.read_text(encoding="utf-8"))
+def read(workflow: Path) -> dict[Any, Any]:
+    told: dict[Any, Any] = yaml.safe_load(workflow.read_text(encoding="utf-8"))
     return told
 
 
@@ -48,6 +49,55 @@ def test_a_workflow_only_reads_unless_a_job_says_so(workflow: Path) -> None:
         name: {what for what, may in job.get("permissions", {}).items() if may != "read"}
         for name, job in told["jobs"].items()
     }
-    allowed = {"ci": {"security"}, "security": {"codeql"}}.get(workflow.stem, set())
-    for name, what in writing.items():
-        assert what == ({"security-events"} if name in allowed else set()), name
+    assert {name: what for name, what in writing.items() if what} == WRITES.get(workflow.stem, {})
+
+
+# What a job may write, and nothing else. `main` itself takes pull requests only.
+WRITES = {
+    "ci": {"security": {"security-events"}},
+    "security": {"codeql": {"security-events"}},
+    "release": {
+        "build": {"packages", "id-token"},
+        "publish": {"contents", "packages", "id-token"},
+        "changelog": {"contents", "pull-requests", "issues"},
+        "version": {"packages"},
+    },
+}
+
+
+def test_only_what_passed_on_main_is_published() -> None:
+    """`workflow_run` runs with the right to write, also after a pull request's run."""
+    release = read(ROOT / ".github/workflows/release.yml")
+    started = release[True]  # `on`, which YAML reads as a yes
+    assert started["workflow_run"] == {
+        "workflows": ["ci"],
+        "types": ["completed"],
+        "branches": ["main"],
+    }
+    jobs = release["jobs"]
+    asked = "github.event.workflow_run"
+    assert " ".join(jobs["commit"]["if"].split()) == (
+        f"github.event_name != 'workflow_run' || ({asked}.conclusion == 'success' && "
+        f"{asked}.event == 'push' && {asked}.head_sha == github.sha)"
+    )
+    # A job that is skipped takes with it those that need it.
+    for name, needs in {
+        "build": ["commit"],
+        "publish": ["commit", "build"],
+        "changelog": ["publish"],
+        "version": ["commit", "changelog"],
+    }.items():
+        assert jobs[name]["needs"] in (needs, needs[0])
+        assert "always()" not in jobs[name].get("if", "")
+
+
+def test_a_release_is_never_stopped_halfway() -> None:
+    release = read(ROOT / ".github/workflows/release.yml")
+    assert release["concurrency"]["cancel-in-progress"] is False
+
+
+def test_what_is_published_was_built_and_run_on_the_same_processors() -> None:
+    ci, release = (read(ROOT / f".github/workflows/{name}.yml") for name in ("ci", "release"))
+    machines = ci["jobs"]["images"]["strategy"]["matrix"]["include"]
+    assert machines == release["jobs"]["build"]["strategy"]["matrix"]["include"]
+    assert tuple(machine["processor"] for machine in machines) == PROCESSORS

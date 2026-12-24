@@ -396,11 +396,13 @@ log-anomaly-platform/
 - [x] 9.4 `security.yml`: CodeQL, Trivy (images and infrastructure-as-code), gitleaks. Pin third-party actions to commit SHAs.
   - [ADR 0084](adr/0084-security-scans.md): `ci.yml` calls `security.yml` as its job `security`, and it runs on Mondays. A pull request fails on a secret, on an unsafe setting, and on a high or critical vulnerability that has a fix. `task security` runs the same scans on the laptop. The scanners are containers pinned by digest, without a network, a token or access to Docker, since Trivy's own Actions were taken over in March 2026. Every Action is pinned to a commit (a test checks it).
   - The first scan found such vulnerabilities in 8 of the 10 images, all in Linux packages of the base images and in npm. The images now install the updates of the day they are built, and all 10 pass. 14 planted mistakes, all caught.
-- [ ] 9.5 `release.yml` on main:
+- [x] 9.5 `release.yml` on main:
   - Build **amd64 + arm64** images (the Oracle free VM is ARM).
   - Push to GHCR tagged with the git SHA; generate an SBOM and sign with cosign (keyless).
   - A bot commit bumps the image tags in `deploy/`.
   - release-please maintains the CHANGELOG.
+  - [ADR 0085](adr/0085-signed-images.md), [guide](releasing.md): after CI passed on `main`, `release.yml` builds the 10 images on a machine of each processor, scans, pushes and signs them, in about 5 minutes. The bot's commit goes to a branch of its own, `deploy`, since `main` takes pull requests only. On Mondays the current commit is built again for its packages' updates. `task release:verify` checks the signatures without an account, and `task release:contents -- detector` lists what is in an image. CI now builds and starts the images on arm64 too.
+  - Tried from its branch on the real registry: a stranger could verify all 10 images, and those signed by another branch were refused. 16 planted mistakes, all caught.
 - [ ] 9.6 Branch protection requires the ci and integration checks.
 - **Done when:** a PR runs the full pipeline in about 15 min or less, and merging publishes signed images.
 
@@ -429,7 +431,7 @@ log-anomaly-platform/
     - Remote state in OCI Object Storage (through its S3-compatible API).
     - The **user** creates the OCI account and API key. `terraform.yml` in CI runs fmt, validate, tflint and plan.
   - [ ] 11.2 A free DuckDNS subdomain (or a GitHub Student Pack domain). cert-manager with Let's Encrypt for HTTPS; Traefik ingress (built into k3s).
-  - [ ] 11.3 Argo CD, set up app-of-apps in `deploy/argocd`, syncs from main. Secrets go in the repo encrypted with Sealed Secrets (check the image is still published).
+  - [ ] 11.3 Argo CD, set up app-of-apps in `deploy/argocd`, syncs the charts from `main` and the images from the branch `deploy` (ADR 0085). Secrets go in the repo encrypted with Sealed Secrets (check the image is still published).
   - [ ] 11.4 A nightly `pg_dump` CronJob backs up to OCI Object Storage.
   - Notes: A1 capacity can be unavailable in some regions, so retry. Oracle may reclaim _idle_ Always Free VMs; this platform runs continuously.
 - **Fallback (no card):**

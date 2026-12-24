@@ -31,7 +31,18 @@ def test_it_knows_every_component_the_gates_run() -> None:
     assert set(components()) == {component.folder for component in known}
 
 
-@pytest.mark.parametrize("path", ["docs/PLAN.md", "docs/adr/0081-x.md", "README.md", "CLAUDE.md"])
+@pytest.mark.parametrize(
+    "path",
+    [
+        "docs/PLAN.md",
+        "docs/adr/0081-x.md",
+        "README.md",
+        "CLAUDE.md",
+        # The whole of release-please's pull request.
+        "CHANGELOG.md",
+        ".github/release-please-manifest.json",
+    ],
+)
 def test_a_page_runs_no_test_builds_no_image_and_starts_no_stack(path: str) -> None:
     found = plan([path])
     assert (found.tests, found.images, found.e2e, found.ml) == ((), False, False, False)

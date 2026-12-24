@@ -2,7 +2,7 @@
 
 > Real-time log anomaly detection with self-trained ML models: a mini "Datadog with ML".
 
-**Status:** 🚧 in development. Phases 0-7 are done: the models, the demo shop, the log pipeline, live detection with chaos evaluation, the platform API and the React dashboard. Phase 8, cross-system testing, is done too: end-to-end tests in a browser, load tests, message and API contracts, and coverage gates. Every pull request is scanned for secrets, unsafe code and known vulnerabilities ([how](docs/adr/0084-security-scans.md)). Results so far: the [HDFS benchmark](docs/results/hdfs-benchmark.md), the [chaos evaluation](docs/results/chaos-eval.md) (23 of 24 faults detected, median 35 s) and the [load tests](docs/results/performance.md). Next is Phase 9, CI/CD. See the [plan](docs/PLAN.md).
+**Status:** 🚧 in development. Phases 0-7 are done: the models, the demo shop, the log pipeline, live detection with chaos evaluation, the platform API and the React dashboard. Phase 8, cross-system testing, is done too: end-to-end tests in a browser, load tests, message and API contracts, and coverage gates. Every pull request is scanned for secrets, unsafe code and known vulnerabilities ([how](docs/adr/0084-security-scans.md)), and every merge publishes signed images for amd64 and arm64 ([how](docs/releasing.md)). Results so far: the [HDFS benchmark](docs/results/hdfs-benchmark.md), the [chaos evaluation](docs/results/chaos-eval.md) (23 of 24 faults detected, median 35 s) and the [load tests](docs/results/performance.md). Next is Phase 9, CI/CD. See the [plan](docs/PLAN.md).
 
 ## What it does
 

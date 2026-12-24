@@ -42,8 +42,8 @@ ROOT = Path(__file__).resolve().parent.parent
 LIST = ROOT / ".cache/trivy"  # Trivy's list of vulnerabilities, 1.9 GB; renewed daily
 EXCEPTIONS = ".trivyignore.yaml"
 
-# The linux/amd64 images, pinned by digest: a tag can be moved to other code, and
-# trivy:0.69.5 and 0.69.6 on Docker Hub were an attacker's. Moved by hand (ADR 0084).
+# Pinned by digest, for amd64 and arm64: a tag can be moved to other code, and trivy:0.69.5
+# and 0.69.6 on Docker Hub were an attacker's. Moved by hand (ADR 0084).
 TRIVY = (
     "ghcr.io/aquasecurity/trivy:0.77.0"
     "@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36"
@@ -134,14 +134,12 @@ def volume(ours: Path, inside: str) -> tuple[str, str]:
     return "--volume", f"{ours.as_posix()}:{inside}:ro"
 
 
-def trivy(unpack: str, *args: str, sent: IO[bytes] | bytes) -> dict[str, Any] | str:
-    """Trivy's report on what it is sent, or why there is none. `unpack` puts it in place, in
-    the container's folder for temporary files."""
-    found = run(
+def trivy(unpack: str, *args: str, sent: IO[bytes] | bytes) -> subprocess.CompletedProcess[str]:
+    """Trivy, on what it is sent. `unpack` puts that in place, in the container's folder for
+    temporary files."""
+    return run(
         *contained(
-            TRIVY, "-c", f'{unpack} && exec trivy "$@"', "trivy", *args,
-            "--severity", ",".join(SERIOUS), "--ignorefile", f"/{EXCEPTIONS}",
-            "--format", "json", "--quiet",
+            TRIVY, "-c", f'{unpack} && exec trivy "$@"', "trivy", *args, "--quiet",
             options=[
                 "--entrypoint", "sh", "--workdir", "/tmp",  # noqa: S108 (in the container)
                 *volume(LIST, "/list"), *volume(ROOT / EXCEPTIONS, f"/{EXCEPTIONS}"),
@@ -149,10 +147,22 @@ def trivy(unpack: str, *args: str, sent: IO[bytes] | bytes) -> dict[str, Any] | 
         ),
         sent=sent,
     )  # fmt: skip
-    if found.returncode != 0:
-        return f"Trivy failed: {found.stderr.strip()}"
-    report: dict[str, Any] = json.loads(found.stdout)
-    return report
+
+
+def trivy_on_image(image: str, *args: str) -> subprocess.CompletedProcess[str]:
+    with subprocess.Popen(  # noqa: S603 (a fixed program; arguments made here)
+        [program("docker"), "save", image], stdout=subprocess.PIPE
+    ) as saved:
+        told = trivy(
+            "cat > image.tar", "image", "--input", "image.tar", *args, sent=saved.stdout or b""
+        )
+    if told.returncode == 0 and saved.returncode != 0:
+        return subprocess.CompletedProcess([], 1, "", "Docker did not export all of the image")
+    return told
+
+
+# A report on what is serious and not accepted.
+REPORT = ("--severity", ",".join(SERIOUS), "--ignorefile", f"/{EXCEPTIONS}", "--format", "json")
 
 
 # ---------------------------------------------------------------- the images
@@ -180,21 +190,14 @@ def update_list() -> None:
 
 
 def scan_image(image: str) -> Report:
-    with subprocess.Popen(  # noqa: S603 (a fixed program; arguments made here)
-        [program("docker"), "save", image], stdout=subprocess.PIPE
-    ) as saved:
-        told = trivy(
-            "cat > image.tar",
-            "image", "--input", "image.tar", "--scanners", "vuln",
-            "--cache-dir", "/list", "--cache-backend", "memory",
-            "--skip-db-update", "--skip-java-db-update", "--offline-scan",
-            sent=saved.stdout or b"",
-        )  # fmt: skip
-    if isinstance(told, str):
-        return Report(problem=told)
-    if saved.returncode != 0:
-        return Report(problem="Docker did not export all of it")
-    return read_vulnerabilities(told)
+    told = trivy_on_image(
+        image, *REPORT, "--scanners", "vuln",
+        "--cache-dir", "/list", "--cache-backend", "memory",
+        "--skip-db-update", "--skip-java-db-update", "--offline-scan",
+    )  # fmt: skip
+    if told.returncode != 0:
+        return Report(problem=f"Trivy failed: {told.stderr.strip()}")
+    return read_vulnerabilities(json.loads(told.stdout))
 
 
 def read_vulnerabilities(told: dict[str, Any]) -> Report:
@@ -271,12 +274,12 @@ def config() -> tuple[str, bool]:
     LIST.mkdir(parents=True, exist_ok=True)
     told = trivy(
         "mkdir repo && tar -xf - -C repo",
-        "config", "repo", "--skip-check-update", "--cache-dir", "cache",
+        "config", "repo", *REPORT, "--skip-check-update", "--cache-dir", "cache",
         sent=files(),
     )  # fmt: skip
-    if isinstance(told, str):
-        raise SystemExit(told)
-    scanned, report = read_settings(told)
+    if told.returncode != 0:
+        raise SystemExit(f"Trivy failed: {told.stderr.strip()}")
+    scanned, report = read_settings(json.loads(told.stdout))
     return config_page(scanned, report), bool(report.fails or report.problem)
 
 

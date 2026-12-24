@@ -190,36 +190,28 @@ jobs:
     if: needs.affected.outputs.ml == 'true'
     uses: ./.github/workflows/ml.yml
 
-  # The services' images (ADR 0020, 0026) must keep building: a Dockerfile is code too.
-  # Nothing is pushed; task 9.5 adds publishing, signing and multi-arch builds.
+  # The project's images (ADR 0020, 0026) must keep building: a Dockerfile is code too. On both
+  # processors they are published for: the laptop's, and arm64, the free Oracle server's
+  # (ADR 0085). Nothing is pushed here; release.yml does that, after this run passed on main.
   images:
-    name: images
+    name: images (${{ matrix.processor }})
     needs: affected
     if: needs.affected.outputs.images == 'true'
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - processor: amd64
+            machine: ubuntu-latest
+          - processor: arm64
+            machine: ubuntu-24.04-arm
+    runs-on: ${{ matrix.machine }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Build the shop's images
-        run: docker compose --profile shop build shop-payments shop-orders shop-storefront
-
-      - name: Build the pipeline's images
-        run: docker compose --profile pipeline build log-ingestor
-
-      - name: Build the chaos controller's image
-        # Its services depend on the shop's and the pipeline's, so all three profiles.
-        run: docker compose --profile shop --profile pipeline --profile chaos build chaos-migrate
-
-      - name: Build the detector's and the correlator's images
-        # Their services depend on the pipeline's and MLflow's, so all three profiles.
-        run: >-
-          docker compose --profile pipeline --profile ml --profile detector
-          build detector-migrate correlator-migrate
-
-      - name: Build the platform API's image
-        # Its services depend on platform-db, in the pipeline's profile.
-        run: docker compose --profile pipeline --profile api build api-migrate
+      - name: Build every image
+        run: docker compose --profile "*" build
 
       - name: Start the platform API and sign in as the demo viewer
         # A signing secret made for this run. CI has no .env, so every other setting is
@@ -238,9 +230,6 @@ jobs:
           print('demo signed in, access token for', answer['expires_in'], 's')"
           docker stats --no-stream --format '{{.Name}}: {{.MemUsage}}' | grep platform-api
 
-      - name: Build the dashboard's image
-        run: docker compose --profile pipeline --profile api build dashboard
-
       - name: Serve the dashboard, and the API through it
         # nginx (ADR 0072): the page at any of its paths, a missing file as a 404 (never the
         # page), its security headers, and /api forwarded to platform-api.
@@ -256,6 +245,33 @@ jobs:
           assert answer['user'] == {'username': 'demo', 'role': 'viewer'}, answer['user']
           print('demo signed in through nginx')"
           docker stats --no-stream --format '{{.Name}}: {{.MemUsage}}' | grep dashboard
+
+      - name: Start the shop's three services
+        run: |
+          docker compose --profile shop up -d --wait --no-build shop-payments shop-orders shop-storefront
+          curl -fsS http://127.0.0.1:8100/healthz && echo
+          docker compose --profile shop down --volumes
+
+      # The end-to-end tests run them all, on amd64 only. This says that their compiled
+      # packages (ONNX Runtime, the Kafka and Postgres clients) work on the other one too.
+      - name: The other services' code loads
+        run: |
+          for service in log-ingestor chaos-controller detector correlator; do
+            docker run --rm --interactive --network none "log-anomaly-platform/$service:local" \
+              python - "${service//-/_}" <<'PYTHON'
+          import importlib, pkgutil, platform, sys
+          package = importlib.import_module(sys.argv[1])
+          modules = [
+              module.name
+              for module in pkgutil.walk_packages(package.__path__, package.__name__ + ".")
+              if ".migrations" not in module.name and not module.name.endswith("__main__")
+          ]
+          assert modules
+          for module in modules:
+              importlib.import_module(module)
+          print(package.__name__, len(modules), "modules, on", platform.machine())
+          PYTHON
+          done
 
       - name: Show the platform API's and the dashboard's logs
         if: always()
