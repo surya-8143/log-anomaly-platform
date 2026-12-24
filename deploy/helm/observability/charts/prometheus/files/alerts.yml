@@ -9,7 +9,8 @@ groups:
   - name: platform
     rules:
       - alert: ServiceDown
-        # The API is found by asking DNS, so when all its copies are gone there is no `up`.
+        # The API is found by asking DNS. When all its copies are gone, Prometheus either keeps
+        # their last addresses (DNS answered with an error) or knows none, and has no `up`.
         expr: up{part="platform"} == 0 or absent(up{job="platform-api"})
         for: 2m
         labels: { severity: critical }

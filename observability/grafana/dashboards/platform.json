@@ -183,16 +183,8 @@
             "fillOpacity": 80
           },
           "color": {
-            "mode": "thresholds"
-          },
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "#9c9c9c",
-                "value": null
-              }
-            ]
+            "mode": "fixed",
+            "fixedColor": "#9c9c9c"
           },
           "mappings": [
             {
@@ -216,12 +208,12 @@
       },
       "options": {
         "mergeValues": true,
-        "showValue": "never",
+        "showValue": "auto",
         "rowHeight": 0.8,
         "legend": {
           "displayMode": "list",
           "placement": "bottom",
-          "showLegend": true
+          "showLegend": false
         },
         "tooltip": {
           "mode": "single"
@@ -287,7 +279,6 @@
             "lineWidth": 2,
             "fillOpacity": 0,
             "showPoints": "never",
-            "axisSoftMin": 0,
             "axisSoftMax": 130,
             "thresholdsStyle": {
               "mode": "dashed"
@@ -391,8 +382,7 @@
             "drawStyle": "line",
             "lineWidth": 2,
             "fillOpacity": 0,
-            "showPoints": "never",
-            "axisSoftMin": 0
+            "showPoints": "never"
           },
           "color": {
             "mode": "fixed",
@@ -515,7 +505,6 @@
             "lineWidth": 2,
             "fillOpacity": 0,
             "showPoints": "never",
-            "axisSoftMin": 0,
             "axisSoftMax": 20
           },
           "color": {
@@ -639,8 +628,7 @@
             "drawStyle": "line",
             "lineWidth": 2,
             "fillOpacity": 0,
-            "showPoints": "never",
-            "axisSoftMin": 0
+            "showPoints": "never"
           },
           "color": {
             "mode": "fixed",
@@ -755,8 +743,7 @@
             "drawStyle": "line",
             "lineWidth": 2,
             "fillOpacity": 0,
-            "showPoints": "never",
-            "axisSoftMin": 0
+            "showPoints": "never"
           },
           "color": {
             "mode": "fixed",
@@ -883,8 +870,7 @@
             "drawStyle": "line",
             "lineWidth": 2,
             "fillOpacity": 0,
-            "showPoints": "never",
-            "axisSoftMin": 0
+            "showPoints": "never"
           },
           "color": {
             "mode": "fixed",
@@ -984,8 +970,7 @@
             "drawStyle": "line",
             "lineWidth": 2,
             "fillOpacity": 0,
-            "showPoints": "never",
-            "axisSoftMin": 0
+            "showPoints": "never"
           },
           "color": {
             "mode": "fixed",
@@ -1117,8 +1102,7 @@
             "drawStyle": "line",
             "lineWidth": 2,
             "fillOpacity": 0,
-            "showPoints": "never",
-            "axisSoftMin": 0
+            "showPoints": "never"
           },
           "color": {
             "mode": "fixed",
@@ -1251,7 +1235,6 @@
             "lineWidth": 2,
             "fillOpacity": 0,
             "showPoints": "never",
-            "axisSoftMin": 0,
             "thresholdsStyle": {
               "mode": "dashed"
             }

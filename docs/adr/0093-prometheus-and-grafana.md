@@ -46,3 +46,35 @@ Whoever reaches it may look and change nothing. There is no way to sign in, and 
 Usage statistics, the search for updates, news and the installation of plugins are switched off. Its own alerting is, too: Prometheus checks the rules, and the first dashboard shows its answer. Its database holds nothing that is not in the files, so it is in memory.
 
 The image is the full one. The smaller `-slim` has no way to read Prometheus: it would fetch that part from the internet at each start.
+
+## What was checked
+
+**In the tests.** Every number and label that a rule or a panel asks for must exist in the code of our services. Otherwise a renamed number would leave an alert that never fires, which looks like good health. Each alert is run through made-up numbers until it fires, and all of them through normal operation, where none may. Prometheus and Grafana start with these files on a network without internet.
+
+74 mistakes were planted, one at a time. Six were missed at first and have a check now.
+
+**On the laptop, with the running stack.** Nine of nine targets answered and no alert fired. The detector was 16 to 23 s behind. Prometheus used 39 MB and Grafana 193 MB.
+
+**On k3d,** in a namespace with Kubernetes' strictest rules for pods:
+
+- **A database outage of 90 seconds** could be followed on the second dashboard: orders failed, the anomalies rose, and the incident went from minor to major to critical, with the fault shaded behind it.
+- **The detector and the API were taken away.** `ServiceDown` fired for both after two minutes. Without the Collector, `NoLogLines` fired after eight: five without a line, then three to be sure.
+- **Two copies of the API** were read as two.
+- **Prometheus' pod was deleted.** The new one had the old numbers.
+- **Grafana reached Prometheus and nothing else.** Prometheus reached our services, but not Redpanda, MLflow, Toxiproxy, Kubernetes or the internet. A pod of the platform reached neither of the two.
+
+## Consequences
+
+- **Nobody is told of an alert yet.** It is on the first dashboard and on Prometheus' page, and somebody has to look. Alertmanager could send it to Discord; it would be another program to run.
+- **Redpanda, the databases, MLflow and the Collector are not read.** Redpanda gives its numbers on the port where its settings can be changed. What goes wrong there shows in the services that need it: messages wait, or no lines arrive.
+- **What was not started counts as down.** Whoever runs only part of the Compose stack with Prometheus sees alerts for the rest.
+- **Prometheus may call any route of the services it reads,** since a network rule knows ports and not paths. Only the API has a port of its own for its numbers.
+- **`ModelRefused` stays until the detector starts again,** even if a good model came later.
+- **An edited dashboard shows after half a minute in Compose.** Grafana reads the files again every 30 seconds; it could wait for the file system to tell it, but Docker on Windows does not pass that on. In Kubernetes the update restarts Grafana.
+
+## Alternatives considered
+
+- **kube-prometheus-stack,** the usual chart: Prometheus with an operator, Alertmanager, and ready-made dashboards for the cluster itself. It needs rights over the whole cluster and more programs to run, and Compose would need a second setup.
+- **Discovery through Kubernetes' API:** new services would be found by themselves. See above for why not.
+- **Grafana's own alerting:** it can send to Discord without another program. But its rules can only be tested in a running Grafana, while Prometheus' tool plays hours of numbers through them in a second.
+- **The `-slim` image with the missing part added:** a little more than half the size on disk (1.2 instead of 2.0 GB), but an image of our own to build and keep up to date.

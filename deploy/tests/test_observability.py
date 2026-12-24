@@ -3,6 +3,7 @@ services have, that every alert fires when it should, and that both start with t
 without the internet and with no more rights than Compose gives them."""
 
 import ast
+import configparser
 import json
 import re
 import time
@@ -207,6 +208,22 @@ def test_a_dashboards_file_has_its_name() -> None:
     assert "default_home_dashboard_path = /etc/dashboards/platform.json" in home
 
 
+def test_an_edited_dashboard_arrives_while_grafana_runs() -> None:
+    """Up to 10 it waits for the file system's events, which Docker on Windows does not pass on."""
+    text = (FOLDER / "grafana/provisioning/dashboards/files.yaml").read_text(encoding="utf-8")
+    (provider,) = yaml.safe_load(text)["providers"]
+    assert provider["updateIntervalSeconds"] > 10
+
+
+def test_settings_that_a_running_grafana_does_not_show() -> None:
+    """Statistics would go out once a day. A password is ignored either way while there is no
+    account, so this is the second lock."""
+    settings = configparser.ConfigParser()
+    settings.read(FOLDER / "grafana/grafana.ini", encoding="utf-8")
+    assert settings.getboolean("analytics", "reporting_enabled") is False
+    assert settings.getboolean("auth.basic", "enabled") is False
+
+
 @pytest.mark.parametrize("name", PANELS)
 def test_a_panel_can_be_read(name: str) -> None:
     panel = PANELS[name]
@@ -216,8 +233,14 @@ def test_a_panel_can_be_read(name: str) -> None:
     if panel["type"] == "timeseries":
         defaults = panel["fieldConfig"]["defaults"]
         assert defaults["unit"]
-        assert defaults["min"] == 0
+        # A scale in steps of ten has no 0.
+        logarithmic = defaults["custom"].get("scaleDistribution", {}).get("type") == "log"
+        assert defaults["min"] == (0.01 if logarithmic else 0)
         assert panel["options"]["legend"]["showLegend"] is True
+    if panel["type"] == "state-timeline":  # with thresholds it shows "1+" and not the words
+        defaults = panel["fieldConfig"]["defaults"]
+        assert defaults["color"]["mode"] != "thresholds"
+        assert all(one["text"] for one in defaults["mappings"][0]["options"].values())
     # Never two scales in one panel.
     assert "axisPlacement" not in json.dumps(panel)
 
@@ -382,7 +405,7 @@ def test_who_only_looks_may_change_nothing(
     path: str, more: tuple[str, ...], grafana: DockerContainer
 ) -> None:
     status, _ = asks(grafana, path, *more)
-    assert status in {401, 403}
+    assert status == 403
 
 
 def test_grafana_has_no_way_to_sign_in(grafana: DockerContainer) -> None:
@@ -390,6 +413,8 @@ def test_grafana_has_no_way_to_sign_in(grafana: DockerContainer) -> None:
         grafana, "/login", AS_JSON, '-d \'{"user": "admin", "password": "admin"}\''
     )
     assert (status, answer["messageId"]) == (400, "auth.client.notConfigured")
+    out, err = grafana.get_logs()
+    assert b"Created default admin" not in out + err
 
 
 def test_neither_tries_to_call_the_internet(

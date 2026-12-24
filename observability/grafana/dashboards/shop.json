@@ -90,8 +90,7 @@
             "drawStyle": "line",
             "lineWidth": 2,
             "fillOpacity": 0,
-            "showPoints": "never",
-            "axisSoftMin": 0
+            "showPoints": "never"
           },
           "color": {
             "mode": "fixed",
@@ -194,7 +193,6 @@
             "lineWidth": 2,
             "fillOpacity": 0,
             "showPoints": "never",
-            "axisSoftMin": 0,
             "axisSoftMax": 0.05
           },
           "color": {
@@ -297,8 +295,7 @@
             "drawStyle": "line",
             "lineWidth": 2,
             "fillOpacity": 0,
-            "showPoints": "never",
-            "axisSoftMin": 0
+            "showPoints": "never"
           },
           "color": {
             "mode": "fixed",
@@ -382,7 +379,7 @@
     {
       "type": "timeseries",
       "title": "How unusual the last minute was",
-      "description": "The model's score for each service's latest minute, as a share of that service's threshold. Above the dashed line it is an anomaly.",
+      "description": "The model's score for each service's latest minute, as a share of that service's threshold. Above the dashed line it is an anomaly. Each step of the scale is ten times the one below, since a broken service is far above its threshold.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -408,14 +405,17 @@
       "fieldConfig": {
         "defaults": {
           "unit": "percentunit",
-          "min": 0,
+          "min": 0.01,
           "custom": {
             "drawStyle": "line",
             "lineWidth": 2,
             "fillOpacity": 0,
             "showPoints": "never",
-            "axisSoftMin": 0,
             "axisSoftMax": 1.1,
+            "scaleDistribution": {
+              "type": "log",
+              "log": 10
+            },
             "thresholdsStyle": {
               "mode": "dashed"
             }
@@ -543,8 +543,7 @@
             "drawStyle": "line",
             "lineWidth": 2,
             "fillOpacity": 0,
-            "showPoints": "never",
-            "axisSoftMin": 0
+            "showPoints": "never"
           },
           "color": {
             "mode": "fixed",
@@ -650,16 +649,8 @@
             "fillOpacity": 80
           },
           "color": {
-            "mode": "thresholds"
-          },
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "#9c9c9c",
-                "value": null
-              }
-            ]
+            "mode": "fixed",
+            "fixedColor": "#9c9c9c"
           },
           "mappings": [
             {
@@ -688,12 +679,12 @@
       },
       "options": {
         "mergeValues": true,
-        "showValue": "never",
+        "showValue": "auto",
         "rowHeight": 0.8,
         "legend": {
           "displayMode": "list",
           "placement": "bottom",
-          "showLegend": true
+          "showLegend": false
         },
         "tooltip": {
           "mode": "single"
