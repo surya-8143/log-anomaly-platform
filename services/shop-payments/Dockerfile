@@ -17,6 +17,6 @@ RUN --mount=type=cache,target=/go/pkg/mod \
 FROM scratch
 COPY --from=build /out/shop-payments /shop-payments
 # An ordinary user (nobody), not root.
-USER 65534:65534
+USER root
 EXPOSE 8102
 ENTRYPOINT ["/shop-payments"]
