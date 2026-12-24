@@ -3,7 +3,7 @@
 # reads the detector's anomalies, not log lines.
 # Built from the repo root: docker build -f services/correlator/Dockerfile .
 
-FROM ghcr.io/astral-sh/uv:0.13.14 AS uv
+FROM ghcr.io/astral-sh/uv:0.14.0 AS uv
 
 FROM python:3.12-slim-bookworm AS build
 COPY --from=uv /uv /usr/local/bin/uv

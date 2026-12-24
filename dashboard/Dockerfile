@@ -18,7 +18,7 @@ COPY contracts/ts contracts/ts
 COPY dashboard dashboard
 RUN npm run build --workspace dashboard
 
-FROM nginx:1.30.9-alpine
+FROM nginx:1.31.0-alpine
 # What Alpine has fixed since this base image was built (ADR 0084). Not nginx itself: Alpine
 # has a package of that name too, which would replace the one nginx's own image comes with.
 RUN apk upgrade --no-cache --ignore $(apk info --quiet | grep '^nginx')
