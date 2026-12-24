@@ -1,4 +1,4 @@
-port: 8130 # its metrics: nobody calls the service itself, it reads from Kafka
+port: 8130 # its metrics, for Prometheus: nobody calls the service itself, it reads from Kafka
 env:
   KAFKA_BROKERS: redpanda:9092
   DATABASE_URL: &database postgresql+psycopg://platform:$(PLATFORM_DB_PASSWORD)@platform-db:5432/platform
@@ -25,6 +25,7 @@ scratch: [*models]
 # 10 s, the lines wait in Redpanda.
 single: true
 network:
+  from: [observability/prometheus]
   to:
     platform-db: 5432
     redpanda: 9092

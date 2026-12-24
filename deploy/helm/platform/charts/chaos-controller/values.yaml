@@ -29,7 +29,7 @@ single: true
 # What it may do there: deploy/helm/shop/templates/chaos-controller.yaml.
 kubernetes: true
 network:
-  from: [platform-api]
+  from: [platform-api, observability/prometheus]
   to:
     platform-db: 5432
     shop/toxiproxy: 8474

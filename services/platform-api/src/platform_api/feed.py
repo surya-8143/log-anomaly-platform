@@ -42,6 +42,8 @@ logger = get_logger()
 
 Channel = Literal["logs", "anomalies", "incidents"]
 CHANNELS: tuple[Channel, ...] = ("logs", "anomalies", "incidents")
+for _channel in CHANNELS:  # there from the start, at 0, or the first would be no increase
+    LIVE_MESSAGES.labels(_channel, "broken")
 Headers = list[tuple[str, progress.Value]]
 
 RETRY_S = 10.0  # between tries to reach Redpanda and find the topics

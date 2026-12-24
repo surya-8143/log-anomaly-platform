@@ -1,0 +1,31 @@
+image: prom/prometheus:v3.17.0
+user: 65534 # nobody
+args:
+  - --config.file=/etc/prometheus/prometheus.yml
+  - --storage.tsdb.path=/prometheus
+  - --storage.tsdb.retention.time=15d
+  - --storage.tsdb.retention.size=1GB
+port: 9090
+files:
+  /etc/prometheus/prometheus.yml: files/prometheus.yml
+  /etc/prometheus/alerts.yml: files/alerts.yml
+probes:
+  live: [wget, -q, -O, /dev/null, "http://127.0.0.1:9090/-/ready"]
+resources:
+  requests: { cpu: 50m, memory: 96Mi }
+  limits: { memory: 256Mi }
+# Twice what it may keep: it makes room only once it has more.
+volume: { path: /prometheus, size: 2Gi }
+# Its file has the services' names as in Compose, `detector:8130`.
+namespaces: [shop, platform]
+network:
+  from: [grafana]
+  to:
+    shop/shop-storefront: 8100
+    shop/shop-orders: 8101
+    shop/shop-payments: 8102
+    platform/log-ingestor: 8110
+    platform/chaos-controller: 8120
+    platform/detector: 8130
+    platform/correlator: 8140
+    platform/platform-api: 8151

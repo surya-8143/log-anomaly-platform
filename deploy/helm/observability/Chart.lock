@@ -1,0 +1,12 @@
+dependencies:
+- name: library
+  repository: file://../library
+  version: 0.1.0
+- name: prometheus
+  repository: ""
+  version: 0.1.0
+- name: grafana
+  repository: ""
+  version: 0.1.0
+digest: sha256:745eef70c40e1b86d4ff34c4864aa7f2f5cc749667dd30a24f8cdcf1c12067f1
+generated: "2026-12-25T01:57:11.359264+05:30"

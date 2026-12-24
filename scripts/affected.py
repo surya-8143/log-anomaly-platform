@@ -57,9 +57,16 @@ READS: dict[str, tuple[str, ...]] = {
     "services/chaos-controller/tests/test_kubernetes.py": ("deploy/helm/shop/templates/",),
     "dashboard": ("contracts/",),  # the types made from the schemas, and the examples
     "loadtest": ("services/detector/tests/fixtures/",),  # a recorded minute
-    "deploy/tests/test_helm.py": ("loadtest/src/",),  # the shoppers' chart has copies of them
+    # The charts have copies of the shoppers' scripts, and of Prometheus' and Grafana's files.
+    "deploy/tests/test_helm.py": ("loadtest/src/", "observability/"),
+    # Which numbers the services publish, for the alerts and dashboards that ask for them.
+    "deploy/tests/test_observability.py": ("observability/", "services/"),
     "ml": ("services/detector/tests/fixtures/",),  # `logad record-behaviour` writes them
 }
+
+# Folders without tests of their own that run with the components' (cover.py): what uses their
+# files is known, from READS or from plan().
+KNOWN = ("e2e", "observability")
 
 # What the running platform is made of: the images, and what the end-to-end test starts.
 STACK = ("libs/", "services/", "dashboard/", "loadtest/", "deploy/", "e2e/")
@@ -173,7 +180,7 @@ def reached(component: str) -> set[str]:
 def unknown(path: str) -> bool:
     """Whether what uses this file cannot be told: one of the repository's own files, a
     component that is new or gone, or a module that is gone, whose users still name it."""
-    if owner(path) not in {*components(), "e2e"} or path.rsplit("/", 1)[-1] in MANIFESTS:
+    if owner(path) not in {*components(), *KNOWN} or path.rsplit("/", 1)[-1] in MANIFESTS:
         return True
     name = module(path)
     return name is not None and name not in modules()

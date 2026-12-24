@@ -1,0 +1,14 @@
+apiVersion: v2
+name: observability
+description: What watches the platform itself, with Prometheus and Grafana. In a namespace of its own, `observability`, so that it is there when the others are not (ADR 0093).
+version: 0.1.0
+dependencies:
+  # The only one to fetch: `helm dependency build deploy/helm/observability` packs it into charts/.
+  - name: library
+    version: 0.1.0
+    repository: file://../library
+  # These are in charts/ already.
+  - name: prometheus
+    version: 0.1.0
+  - name: grafana
+    version: 0.1.0

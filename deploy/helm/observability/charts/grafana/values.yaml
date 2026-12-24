@@ -1,0 +1,19 @@
+image: grafana/grafana:13.4.1
+user: 472 # grafana
+port: 3000
+files:
+  /etc/grafana/grafana.ini: files/grafana.ini
+  /etc/grafana/provisioning/datasources/prometheus.yaml: files/prometheus.yaml
+  /etc/grafana/provisioning/dashboards/files.yaml: files/files.yaml
+  /etc/dashboards/platform.json: files/platform.json
+  /etc/dashboards/shop.json: files/shop.json
+probes:
+  live: [wget, -q, -O, /dev/null, "http://127.0.0.1:3000/api/health"]
+resources:
+  requests: { cpu: 50m, memory: 160Mi }
+  limits: { memory: 384Mi }
+scratch: [/var/lib/grafana] # its database, made anew at each start
+# Nobody in the cluster calls it: kubectl port-forward --namespace observability service/grafana 8180:3000
+network:
+  to:
+    prometheus: 9090

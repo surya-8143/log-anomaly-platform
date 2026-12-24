@@ -16,6 +16,10 @@
 #   api       platform-api (ADR 0047) on http://127.0.0.1:8150, and the dashboard's
 #             production build (ADR 0072) on http://localhost:8160. Needs the pipeline:
 #             task up PROFILES=pipeline,api
+#   observability  Prometheus on http://127.0.0.1:8170, which reads every service's numbers
+#             and checks the alert rules, and Grafana on http://127.0.0.1:8180, which draws
+#             them (ADR 0093). What is not started counts as down, so with all the others:
+#             task up PROFILES=shop,pipeline,chaos,ml,detector,api,observability
 #
 # Settings come from .env (made from .env.example by `task setup`).
 name: log-anomaly-platform
@@ -708,6 +712,10 @@ services:
     ports:
       - "127.0.0.1:8150:8150" # this machine only; OpenAPI page /api/docs (ADR 0062)
       - "127.0.0.1:8151:8151" # Prometheus metrics (ADR 0059), this machine only
+    networks:
+      default:
+        # Leads to each of its copies, for Prometheus. Here there is one (ADR 0093).
+        aliases: [platform-api-copies]
     depends_on:
       api-migrate:
         condition: service_completed_successfully
@@ -754,6 +762,59 @@ services:
     memswap_limit: 64m # no swap (see shop-payments)
     restart: unless-stopped
 
+  # ---------------------------------------------------------------- observability (Phase 10)
+  # Reads the numbers of every service each 15 s, keeps them for two weeks, and checks the
+  # alert rules (ADR 0093): http://127.0.0.1:8170/alerts. No depends_on: that a service is
+  # not there is what it is for.
+  prometheus:
+    <<: *hardened
+    image: prom/prometheus:v3.17.0
+    profiles: [observability]
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=15d
+      - --storage.tsdb.retention.size=1GB
+    ports:
+      - "127.0.0.1:8170:9090" # this machine only
+    volumes:
+      - ./observability/prometheus:/etc/prometheus:ro
+      - prometheus:/prometheus
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, http://127.0.0.1:9090/-/ready]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 20s
+      start_interval: 1s
+    mem_limit: 256m
+    restart: unless-stopped
+
+  # Draws them: http://127.0.0.1:8180. Everything it shows is in observability/grafana, so it
+  # keeps nothing, and nobody signs in.
+  grafana:
+    <<: *hardened
+    # Not the smaller `-slim`: that one cannot read Prometheus before it has fetched a plugin.
+    image: grafana/grafana:13.4.1
+    profiles: [observability]
+    tmpfs: [/tmp, /var/lib/grafana]
+    ports:
+      - "127.0.0.1:8180:3000" # this machine only; 3000 is often taken
+    volumes:
+      - ./observability/grafana/grafana.ini:/etc/grafana/grafana.ini:ro
+      - ./observability/grafana/provisioning/datasources/prometheus.yaml:/etc/grafana/provisioning/datasources/prometheus.yaml:ro
+      - ./observability/grafana/provisioning/dashboards/files.yaml:/etc/grafana/provisioning/dashboards/files.yaml:ro
+      - ./observability/grafana/dashboards:/etc/dashboards:ro
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, http://127.0.0.1:3000/api/health]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 60s
+      start_interval: 1s
+    mem_limit: 384m
+    restart: unless-stopped
+
 volumes:
   detector-models:
   mlflow-db:
@@ -762,3 +823,4 @@ volumes:
   redpanda:
   otel-collector:
   platform-db:
+  prometheus:

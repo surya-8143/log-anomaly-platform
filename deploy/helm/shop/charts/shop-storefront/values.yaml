@@ -13,6 +13,6 @@ resources:
   requests: { cpu: 50m, memory: 128Mi }
   limits: { memory: 192Mi }
 network:
-  from: [shop-traffic, platform/chaos-controller]
+  from: [shop-traffic, platform/chaos-controller, observability/prometheus]
   to:
     shop-orders: 8101

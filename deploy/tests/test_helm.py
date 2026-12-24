@@ -21,7 +21,7 @@ HELM = ROOT / "deploy/helm"
 COMPOSE: dict[str, dict[str, Any]] = yaml.safe_load(
     (ROOT / "docker-compose.yml").read_text(encoding="utf-8")
 )["services"]
-UMBRELLAS = ["platform", "shop"]
+UMBRELLAS = ["observability", "platform", "shop"]
 RELEASES = ["collector", *UMBRELLAS]  # each installed under its own name, in a namespace of it
 SERVICES = {
     path.name: umbrella
@@ -45,6 +45,9 @@ ALONE = {*ONLY_METRICS, "chaos-controller", "shop-traffic"}
 CALLED_BY_NOBODY = {"shop-traffic"}
 # Compose publishes another port of these on the laptop, or none.
 INSIDE = {"mlflow-db": 5432, "orders-db": 5432, "redpanda": 9092}
+COPIES = {"platform-api": "platform-api-copies"}  # a second name, which leads to each copy
+# In Compose there are no namespaces: any name is found from anywhere.
+LOOKS_IN = {"prometheus": ["shop", "platform"]}
 POSTGRES = sorted(name for name in SERVICES if COMPOSE[name]["image"].startswith("postgres:"))
 # Kept on a volume in Compose; here in memory, since it can be fetched again.
 FETCHED = {"detector"}
@@ -79,7 +82,8 @@ def charts(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
 def render(charts: Path, umbrella: str, *values: str) -> list[dict[str, Any]]:
     """With values-local.yaml, for its images, and the other files named."""
-    names = [*(["local"] if umbrella in UMBRELLAS else []), *values]
+    local = (charts / umbrella / "values-local.yaml").exists()
+    names = [*(["local"] if local else []), *values]
     files = [str(charts / umbrella / f"values-{name}.yaml") for name in names]
     done = helm(
         "template", umbrella, str(charts / umbrella), "--namespace", umbrella,
@@ -234,6 +238,35 @@ def test_a_service_runs_as_in_compose(name: str, made: Callable[..., Any]) -> No
             for one in (first, *more)
         ],
     }
+
+
+@pytest.mark.parametrize("name", SERVICES)
+def test_a_name_is_looked_for_where_the_service_is(name: str, made: Callable[..., Any]) -> None:
+    pod = made("Workload", name)["template"]["spec"]
+    where = [f"{one}.svc.cluster.local" for one in LOOKS_IN.get(name, [])]
+    assert pod.get("dnsConfig") == ({"searches": where} if where else None)
+
+
+def test_each_copy_of_the_api_can_be_reached(rendered: dict[str, list[dict[str, Any]]]) -> None:
+    """Through its Service, Prometheus would ask one of them, and another the next time."""
+    ((name, second),) = COPIES.items()
+    assert COMPOSE[name]["networks"] == {"default": {"aliases": [second]}}
+    (copies,) = [
+        one["spec"]
+        for one in rendered[SERVICES[name]]
+        if (one["kind"], one["metadata"]["name"]) == ("Service", second)
+    ]
+    own = {"app.kubernetes.io/name": name, "app.kubernetes.io/instance": SERVICES[name]}
+    config = yaml.safe_load(files(COMPOSE["prometheus"])["/etc/prometheus/prometheus.yml"])
+    asked = {
+        name
+        for job in config["scrape_configs"]
+        for one in job.get("dns_sd_configs", [])
+        for name in one["names"]
+    }
+    assert asked == {second}
+    # One that is not ready is the one to hear of.
+    assert copies == {"clusterIP": "None", "publishNotReadyAddresses": True, "selector": own}
 
 
 @pytest.mark.parametrize("name", SERVICES)
@@ -485,6 +518,7 @@ def test_it_can_write_where_it_can_in_compose(name: str, made: Callable[..., Any
     scratch = {mount for mount, volume in mounts.items() if volume in in_memory}
     assert scratch - {"/tmp"} == {  # noqa: S108
         "detector": set(kept),
+        "grafana": {"/var/lib/grafana"},  # its database, made anew at each start
         "redpanda": {"/etc/redpanda"},  # where it writes its settings at each start
         **{name: {"/var/run/postgresql"} for name in POSTGRES},
     }.get(name, set())
@@ -498,7 +532,7 @@ def test_who_has_a_disk_is_a_stateful_set(rendered: dict[str, list[dict[str, Any
         for one in everything
         if one["kind"] in {"Deployment", "StatefulSet"}
     }
-    with_disk = {*POSTGRES, "mlflow", "redpanda"}
+    with_disk = {*POSTGRES, "mlflow", "prometheus", "redpanda"}
     assert kinds == {
         name: "StatefulSet" if name in with_disk else "Deployment" for name in SERVICES
     }
@@ -569,7 +603,7 @@ def test_who_is_called_by_nobody_has_no_address(
         for one in everything
         if one["kind"] == "Service"
     }
-    assert addresses == set(SERVICES) - CALLED_BY_NOBODY
+    assert addresses == set(SERVICES) - CALLED_BY_NOBODY | set(COPIES.values())
 
 
 def test_only_the_api_has_more_than_one_copy(
@@ -696,6 +730,25 @@ def hosts(container: dict[str, Any], umbrella: str) -> set[tuple[str, int]]:
     return found
 
 
+SOURCE = "/etc/grafana/provisioning/datasources/prometheus.yaml"
+
+
+def read_by_prometheus() -> set[tuple[str, int]]:
+    """Whom its file names, but itself."""
+    config = yaml.safe_load(files(COMPOSE["prometheus"])["/etc/prometheus/prometheus.yml"])
+    named = set()
+    for job in config["scrape_configs"]:
+        for group in job.get("static_configs", []):
+            named |= {(one.split(":")[0], int(one.split(":")[1])) for one in group["targets"]}
+        for asked in job.get("dns_sd_configs", []):
+            named |= {(name, asked["port"]) for name in asked["names"]}
+    first = {second: name for name, second in COPIES.items()}
+    return {
+        (f"{SERVICES[first.get(name, name)]}/{first.get(name, name)}", port)
+        for name, port in named - {("localhost", 9090)}
+    }
+
+
 @pytest.mark.parametrize("name", SERVICES)
 def test_a_service_may_call_exactly_what_its_settings_name(
     name: str, made: Callable[..., Any]
@@ -707,6 +760,13 @@ def test_a_service_may_call_exactly_what_its_settings_name(
         (proxy,) = json.loads(files(COMPOSE[name])["/config/toxiproxy.json"])
         host, port = proxy["upstream"].split(":")
         named.add((f"{umbrella}/{host}", int(port)))
+    if name == "prometheus":
+        named |= read_by_prometheus()
+    if name == "grafana":
+        (source,) = yaml.safe_load(files(COMPOSE[name])[SOURCE])["datasources"]
+        found = re.fullmatch(r"http://([\w-]+):(\d+)", source["url"])
+        assert found
+        named.add((f"{umbrella}/{found[1]}", int(found[2])))
     outside = INTERNET if "DISCORD_WEBHOOK_URL" in settings(pod["containers"][0]) else set()
     assert allowed(made("NetworkPolicy", name), umbrella)[1] == named | DNS | outside
 
@@ -719,7 +779,7 @@ def test_whoever_calls_a_service_is_let_in_by_it(
         for one in everything:
             me = f"{umbrella}/{one['metadata']['name']}"
             if one["kind"] == "Service":
-                open_ports |= {(me, port["port"]) for port in one["spec"]["ports"]}
+                open_ports |= {(me, port["port"]) for port in one["spec"].get("ports", [])}
             if one["kind"] == "NetworkPolicy" and one["metadata"]["name"] != "default-deny":
                 into, out = allowed(one["spec"], umbrella)
                 let_in |= {(caller, me, port) for caller, port in into}
@@ -757,6 +817,15 @@ def test_whoever_calls_a_service_is_let_in_by_it(
         ("shop/shop-orders", "shop/shop-payments", 8102),
         ("shop/shop-orders", "shop/toxiproxy", 5433),
         ("shop/toxiproxy", "shop/orders-db", 5432),
+        ("observability/grafana", "observability/prometheus", 9090),
+        ("observability/prometheus", "shop/shop-storefront", 8100),
+        ("observability/prometheus", "shop/shop-orders", 8101),
+        ("observability/prometheus", "shop/shop-payments", 8102),
+        ("observability/prometheus", "platform/log-ingestor", 8110),
+        ("observability/prometheus", "platform/chaos-controller", 8120),
+        ("observability/prometheus", "platform/detector", 8130),
+        ("observability/prometheus", "platform/correlator", 8140),
+        ("observability/prometheus", "platform/platform-api", 8151),
     }
 
 
