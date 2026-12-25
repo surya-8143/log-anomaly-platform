@@ -8,7 +8,7 @@ dependencies = [
     "alembic>=1.20.1", # database migrations
     "confluent-kafka>=2.16.2", # Kafka client (librdkafka): reads logs.raw, writes logs.parsed
     "log-templates", # the same masking + Drain3 parsing as ml/ (ADR 0025)
-    "prometheus-client>=0.26.0",
+    "prometheus-client>=0.27.0",
     "psycopg[binary]>=3.3.10", # Postgres driver
     "py-common",
     "pydantic-settings>=2.16.4",

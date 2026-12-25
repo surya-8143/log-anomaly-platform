@@ -7,7 +7,7 @@ requires-python = ">=3.12"
 dependencies = [
     "alembic>=1.20.1", # database migrations
     "confluent-kafka>=2.16.2", # Kafka client (librdkafka): the live feed's topics (ADR 0056)
-    "fastapi>=0.168.0",
+    "fastapi>=0.168.4",
     "httpx>=0.29.0", # MLflow's REST API: the registered models (not the mlflow package)
     "psycopg[binary]>=3.3.10", # Postgres driver
     "pwdlib[argon2]>=0.4.2", # password hashing: argon2id (ADR 0048)

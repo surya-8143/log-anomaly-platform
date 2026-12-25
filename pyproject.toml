@@ -31,18 +31,18 @@ exclude = ["services/shop-storefront", "services/shop-payments"]
 [dependency-groups]
 # Dev tools shared by every package. `uv sync` installs this group by default.
 dev = [
-    "datamodel-code-generator>=0.112.0",
+    "datamodel-code-generator>=0.115.0",
     "dvc>=3.67.1",
-    "hypothesis>=6.173.3",
+    "hypothesis>=6.177.1",
     "ipykernel>=7.4.0",
     "jsonschema>=4.26.0",
-    "mypy>=2.4.1",
+    "mypy>=2.5.0",
     "nbclient>=0.11.0",
     "nbformat>=5.11.1",
     "pre-commit>=4.7.0",
     "pytest>=9.2.0",
     "pytest-cov>=7.1.0",
-    "ruff>=0.17.7",
+    "ruff>=0.17.8",
     "testcontainers>=4.15.0", # throwaway Postgres and Toxiproxy for service tests
     "types-pyyaml>=6.0.12.20261206",
 ]
