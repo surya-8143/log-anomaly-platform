@@ -10,7 +10,7 @@ dependencies = [
     "httpx>=0.29.0", # MLflow's REST API: the models' versions and files (not the mlflow package)
     "numpy>=2.5.5",
     "onnxruntime>=1.32.0", # runs the window model; services use it instead of scikit-learn or PyTorch
-    "prometheus-client>=0.26.0",
+    "prometheus-client>=0.27.0",
     "psycopg[binary]>=3.3.10", # Postgres driver
     "py-common",
     "pydantic-settings>=2.16.4",

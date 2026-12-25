@@ -8,7 +8,7 @@ dependencies = [
     "joblib>=1.6.0",
     "log-templates", # masking + Drain3 parsing, shared with log-ingestor (ADR 0025)
     "matplotlib>=3.11.2",
-    "mlflow-skinny>=3.18.1",
+    "mlflow-skinny>=3.19.0",
     "numpy>=2.5.5",
     "onnxruntime>=1.32.0", # runs the exported models; what services use instead of PyTorch
     "pandera[polars]>=0.36.0",
