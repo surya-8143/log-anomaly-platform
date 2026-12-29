@@ -75,20 +75,20 @@ k6 traffic ─► storefront (Node/TS) ─► orders (Python) ─► payments (G
 
 ### Tech stack
 
-| Area          | Choice                                                                                                                                   |
-| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| Python        | 3.12 via **uv** (workspace), FastAPI, SQLAlchemy 2 + Alembic, structlog, pydantic v2, ruff, mypy, pytest                                 |
-| Node          | Fastify + pino (storefront), Vite + React + TypeScript (dashboard), npm workspaces, ESLint, Prettier, Vitest                             |
-| Go            | net/http + log/slog (payments), golangci-lint                                                                                            |
-| Streaming     | Redpanda (Kafka-compatible, single node in dev mode), confluent-kafka / aiokafka                                                         |
-| Database      | PostgreSQL 16 (logs table partitioned by day)                                                                                            |
-| Log parsing   | **Drain3** (online Drain algorithm) with a masking config shared between `ml/` and the ingestor                                          |
-| ML            | scikit-learn (PCA, Isolation Forest), PyTorch (DeepLog LSTM, LogBERT-lite), **ONNX Runtime** for serving, MLflow, DVC, pandera           |
-| Frontend      | Tailwind, shadcn/ui, TanStack Query + Virtual, React Router, ECharts, API client generated from OpenAPI (openapi-typescript)             |
-| Testing       | pytest + Testcontainers + Hypothesis, Vitest + React Testing Library + MSW, go test, Playwright, k6, JSON Schema contract tests          |
-| DevOps        | Docker (multi-stage, non-root, amd64 + arm64), Compose profiles, k3d / k3s, Helm, Terraform (OCI), Argo CD, Sealed Secrets, cert-manager |
-| Observability | OpenTelemetry Collector, Prometheus, Grafana (dashboards and alerts stored as code)                                                      |
-| CI/CD         | GitHub Actions, GHCR, cosign keyless signing + SBOM, CodeQL, Trivy, gitleaks, Dependabot, release-please                                 |
+| Area          | Choice                                                                                                                                                 |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Python        | 3.12 via **uv** (workspace), FastAPI, SQLAlchemy 2 + Alembic, structlog, pydantic v2, ruff, mypy, pytest                                               |
+| Node          | Fastify + pino (storefront), Vite + React + TypeScript (dashboard), npm workspaces, ESLint, Prettier, Vitest                                           |
+| Go            | net/http + log/slog (payments), golangci-lint                                                                                                          |
+| Streaming     | Redpanda (Kafka-compatible, single node in dev mode), confluent-kafka / aiokafka                                                                       |
+| Database      | PostgreSQL 16 (logs table partitioned by day)                                                                                                          |
+| Log parsing   | **Drain3** (online Drain algorithm) with a masking config shared between `ml/` and the ingestor                                                        |
+| ML            | scikit-learn (PCA, Isolation Forest), PyTorch (DeepLog LSTM, LogBERT-lite), **ONNX Runtime** for serving, MLflow, DVC, pandera                         |
+| Frontend      | Tailwind, shadcn/ui, TanStack Query + Virtual, React Router, ECharts, API client generated from OpenAPI (openapi-typescript)                           |
+| Testing       | pytest + Testcontainers + Hypothesis, Vitest + React Testing Library + MSW, go test, Playwright, k6, JSON Schema contract tests                        |
+| DevOps        | Docker (multi-stage, non-root, amd64 + arm64), Compose profiles, k3d / k3s, Helm, Terraform (OCI), Argo CD, Sealed Secrets, Traefik with Let's Encrypt |
+| Observability | OpenTelemetry Collector, Prometheus, Grafana (dashboards and alerts stored as code)                                                                    |
+| CI/CD         | GitHub Actions, GHCR, cosign keyless signing + SBOM, CodeQL, Trivy, gitleaks, Dependabot, release-please                                               |
 
 ### Repo layout
 
@@ -448,7 +448,8 @@ log-anomaly-platform/
     - The **user** creates the OCI account and API key. `terraform.yml` in CI runs fmt, validate, tflint and plan.
     - [x] (a) The files and their tests ([ADR 0097](adr/0097-the-machine-at-oracle.md), [guide](oracle.md)). `terraform test` runs them on an Oracle that is made up: nothing that costs money, only the web open to everybody, and no update that replaces the machine with its databases. Unlike planned, the state is in Terraform's own storage for Oracle, which has a lock, and CI runs no `plan`: that would need a key to the account at GitHub. 28 planted mistakes; ten were missed at first and have a test now.
     - [ ] (b) Make the machine, once the user has an account.
-  - [ ] 11.2 A free DuckDNS subdomain (or a GitHub Student Pack domain). cert-manager with Let's Encrypt for HTTPS; Traefik ingress (built into k3s).
+  - [x] 11.2 A free DuckDNS subdomain (or a GitHub Student Pack domain). cert-manager with Let's Encrypt for HTTPS; Traefik ingress (built into k3s).
+    - Done ([ADR 0098](adr/0098-the-way-in-from-the-internet.md)): Traefik fetches and renews the certificate itself, so there is no cert-manager. Only the dashboard is public, and each visitor keeps their own limit for signing in. Tried on k3d with Let's Encrypt's test server; the owner sets the real name once there is a machine ([guide](oracle.md)). The tests render Traefik's own chart with our settings: it had left one out without a word. 36 planted mistakes, all noticed.
   - [ ] 11.3 Argo CD, set up app-of-apps in `deploy/argocd`, syncs the charts from `main` and the images from the branch `deploy` (ADR 0085). Secrets go in the repo encrypted with Sealed Secrets (check the image is still published).
   - [ ] 11.4 A nightly `pg_dump` CronJob backs up to OCI Object Storage.
   - Notes: A1 capacity can be unavailable in some regions, so retry. Oracle may reclaim _idle_ Always Free VMs; this platform runs continuously.

@@ -1,0 +1,41 @@
+# The entrance from the internet (ADR 0098): Traefik, which comes with k3s, with settings of
+# ours. It ends HTTPS, with a certificate from Let's Encrypt that it fetches and renews itself.
+# What it lets in is an Ingress in the chart of whoever is public: the dashboard, and nobody
+# else.
+apiVersion: helm.cattle.io/v1
+kind: HelmChartConfig
+metadata:
+  name: traefik
+  namespace: kube-system
+spec:
+  valuesContent: |-
+    ports:
+      web: # only sends people on to HTTPS
+        http:
+          redirections:
+            entryPoint: { to: websecure, scheme: https, permanent: true }
+    certificatesResolvers:
+      letsencrypt:
+        acme:
+          # It proves on port 443 that the name leads here. An empty setting would not count.
+          tlsChallenge: true
+          storage: /data/certificates.json
+    # Let's Encrypt gives five certificates a week for one name: they must outlive the pod.
+    persistence: { enabled: true }
+    # Two at once would both write that file.
+    updateStrategy: { type: Recreate, rollingUpdate: null }
+    service:
+      spec:
+        # Otherwise every visitor seems to come from the machine itself, and all of them share
+        # one limit for signing in (ADR 0058).
+        externalTrafficPolicy: Local
+    providers:
+      kubernetesCRD: { enabled: false } # Ingress is enough
+    ingressClass: { enabled: true, isDefaultClass: false }
+    api: { dashboard: false }
+    global: { checkNewVersion: false }
+    logs:
+      general: { format: json } # the dashboard's nginx notes the requests
+    resources:
+      requests: { cpu: 50m, memory: 64Mi }
+      limits: { memory: 256Mi }

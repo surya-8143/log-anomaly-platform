@@ -62,6 +62,12 @@ READS: dict[str, tuple[str, ...]] = {
     # It asks the same version of Kubernetes as the cluster's.
     "deploy/tests/test_charts_on_kubernetes.py": ("scripts/k8s.py",),
     "deploy/tests/test_machine.py": ("scripts/k8s.py",),  # and so does the machine at Oracle
+    # It starts the dashboard's web server, with its settings.
+    "deploy/tests/test_dashboard_server.py": (
+        "dashboard/nginx.conf",
+        "dashboard/api.conf.template",
+        "dashboard/Dockerfile",
+    ),
     # Which numbers the services publish, for the alerts and dashboards that ask for them.
     "deploy/tests/test_observability.py": ("observability/", "services/"),
     "ml": ("services/detector/tests/fixtures/",),  # `logad record-behaviour` writes them

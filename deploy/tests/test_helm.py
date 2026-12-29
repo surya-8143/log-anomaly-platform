@@ -60,6 +60,11 @@ KNOWN_TO_KUBERNETES = {"chaos-controller"}
 FOR_KUBERNETES = {"KUBERNETES_URL": "https://kubernetes.default.svc:443", "SHOP_NAMESPACE": "shop"}
 FOR_DOCKER = {"COMPOSE_PROJECT"}
 
+# The way in from the internet (ADR 0098). Compose has none: its pages are for the laptop only.
+ENTRANCE = "kube-system/traefik"
+PUBLIC = ("platform/dashboard", 8080)
+ALL_PODS = "10.42.0.0/16"  # k3s gives them these addresses
+
 
 def helm(*args: str) -> subprocess.CompletedProcess[str]:
     program = shutil.which("helm")
@@ -80,14 +85,16 @@ def charts(tmp_path_factory: pytest.TempPathFactory) -> Path:
     return copy
 
 
-def render(charts: Path, umbrella: str, *values: str) -> list[dict[str, Any]]:
-    """With values-local.yaml, for its images, and the other files named."""
+def render(
+    charts: Path, umbrella: str, *values: str, more: tuple[str, ...] = ()
+) -> list[dict[str, Any]]:
+    """With values-local.yaml, for its images, the other files named, and more words for Helm."""
     local = (charts / umbrella / "values-local.yaml").exists()
     names = [*(["local"] if local else []), *values]
     files = [str(charts / umbrella / f"values-{name}.yaml") for name in names]
     done = helm(
         "template", umbrella, str(charts / umbrella), "--namespace", umbrella,
-        *(word for file in files for word in ("--values", file)),
+        *(word for file in files for word in ("--values", file)), *more,
     )  # fmt: skip
     assert done.returncode == 0, done.stderr
     return [one for one in yaml.safe_load_all(done.stdout) if one]
@@ -201,6 +208,8 @@ def same_settings(container: dict[str, Any], compose: dict[str, Any], umbrella: 
     if "KUBERNETES_URL" in ours:
         assert {name: ours.pop(name) for name in FOR_KUBERNETES} == FOR_KUBERNETES
         assert {name for name in FOR_DOCKER if theirs.pop(name, None)} == FOR_DOCKER
+    if "API_URL" in ours:  # the dashboard: in Compose nobody stands in front of it
+        assert ours.pop("TRUSTED_PROXY") == ALL_PODS
     # The rest of a host's name, for one in another namespace.
     assert {name: re.sub(NAMESPACE, "", value) for name, value in ours.items()} == theirs | {
         name: key(name, umbrella) for name in used
@@ -796,7 +805,9 @@ def test_whoever_calls_a_service_is_let_in_by_it(
                 into, out = allowed(one["spec"], umbrella)
                 let_in |= {(caller, me, port) for caller, port in into}
                 calls |= {(me, to, port) for to, port in out - DNS - INTERNET - KUBERNETES}
-    assert calls == let_in
+    # The entrance is k3s's: no chart of ours says whom it calls.
+    assert let_in - calls == {(ENTRANCE, *PUBLIC)}
+    assert calls <= let_in
     assert {(to, port) for _, to, port in let_in} <= open_ports
     # What only setup calls is what its settings name.
     for name, pod in setups.items():
@@ -993,6 +1004,50 @@ def test_two_collectors_never_share_a_machine(collector: dict[str, Any]) -> None
     assert collector["updateStrategy"] == {
         "type": "RollingUpdate",
         "rollingUpdate": {"maxSurge": 0, "maxUnavailable": 1},
+    }
+
+
+# ---------------------------------------------------------------- the way in from the internet
+def ways_in(documents: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Whatever would let somebody in from outside the cluster."""
+    return [
+        one
+        for one in documents
+        if one["kind"] in {"Ingress", "IngressRoute", "Gateway", "HTTPRoute"}
+        or (one["kind"] == "Service" and one["spec"].get("type", "ClusterIP") != "ClusterIP")
+    ]
+
+
+def test_nothing_is_on_the_internet_without_a_name(
+    rendered: dict[str, list[dict[str, Any]]],
+) -> None:
+    assert [one for documents in rendered.values() for one in ways_in(documents)] == []
+
+
+def test_with_a_name_only_the_dashboard_is(charts: Path, made: Callable[..., Any]) -> None:
+    host = "logs.example.org"
+    named = ("--set", f"global.host={host}")
+    (way_in,) = [one for name in RELEASES for one in ways_in(render(charts, name, more=named))]
+    about, spec = way_in["metadata"], way_in["spec"]
+
+    assert way_in["kind"] == "Ingress"
+    assert spec["ingressClassName"] == "traefik"
+    (rule,) = spec["rules"]  # for its name only: by the bare address there is nothing
+    (path,) = rule["http"]["paths"]
+    assert (rule["host"], path["path"], path["pathType"]) == (host, "/", "Prefix")
+    # The dashboard, by the name of its port.
+    to = path["backend"]["service"]
+    assert (f"{about['namespace']}/{to['name']}", 8080) == PUBLIC
+    assert to["port"]["name"] in {port["name"] for port in made("Service", to["name"])["ports"]}
+    # By HTTPS only, with a certificate from the one that the entrance knows by this name.
+    assert spec["tls"] == [{"hosts": [host]}]
+    # (What the entrance itself is told: test_charts_on_kubernetes.py.)
+    entrance = yaml.safe_load((ROOT / "deploy/k8s/entrance.yaml").read_text(encoding="utf-8"))
+    (known,) = yaml.safe_load(entrance["spec"]["valuesContent"])["certificatesResolvers"]
+    router = "traefik.ingress.kubernetes.io/router"
+    assert about["annotations"] == {
+        f"{router}.entrypoints": "websecure",
+        f"{router}.tls.certresolver": known,
     }
 
 

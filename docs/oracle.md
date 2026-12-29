@@ -53,8 +53,24 @@ ssh -i ~/.ssh/log-anomaly ubuntu@<address> cloud-init status --wait --long
 ssh -i ~/.ssh/log-anomaly ubuntu@<address> sudo k3s kubectl get nodes
 ```
 
+## Give it a name
+
+The dashboard gets a name of its own on the internet, by HTTPS. Nothing else in the cluster has one. Why it is built like this: [ADR 0098](adr/0098-the-way-in-from-the-internet.md).
+
+1. **Get the name.** Sign in at [duckdns.org](https://www.duckdns.org/), which is free, and add one, such as `my-logs`. Behind "current ip" write the machine's address and click "update ip". Do this once: the address stays as long as the machine does. The token on that page is a password, and nothing here needs it.
+2. **See that it leads to the machine,** before the next step. This has to print the machine's address:
+
+   ```sh
+   nslookup my-logs.duckdns.org
+   ```
+
+3. **Tell the entrance and the dashboard.** The entrance is `deploy/k8s/entrance.yaml`, and the name is the setting `global.host` of the chart `platform`. Installing them on this machine is the next step of the [plan](PLAN.md) (11.3).
+
+The certificate comes by itself a few seconds later, and is renewed by itself. If the name does not lead to the machine yet, the entrance uses up Let's Encrypt's five tries an hour within seconds.
+
 ## When something is wrong
 
 - **"Out of host capacity":** Oracle has no free ARM machine at the moment. Try again some hours later, or set `availability_domain = 2` in `terraform.tfvars` if your region has more than one data centre.
 - **SSH does not answer:** your address at home has probably changed. Correct `ssh_from`, then plan and apply.
+- **The browser warns about the certificate** (`TRAEFIK DEFAULT CERT`): the entrance has none for this name yet. Why not is in what it says: `sudo k3s kubectl -n kube-system logs deployment/traefik`. Usually the name does not lead to the machine. Correct it, wait an hour, then let it try again: `sudo k3s kubectl -n kube-system rollout restart deployment/traefik`.
 - **A plan says that the machine is replaced** (`must be replaced`): do not apply it. The databases are on that machine.
