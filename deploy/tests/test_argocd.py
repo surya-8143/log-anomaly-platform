@@ -198,6 +198,16 @@ def test_what_belongs_to_the_machine(told: Any) -> None:
     assert places == {one["namespace"] for one in project["destinations"]} == {"kube-system"}
 
 
+def test_every_entry_goes_where_its_project_allows(told: Any) -> None:
+    """Argo CD refuses the whole entry otherwise, also one that names no namespace."""
+    entries = [one for (kind, _), one in told.items() if kind == "Application"]
+    for entry in entries:
+        spec = entry["spec"]
+        project = told["AppProject", spec["project"]]["spec"]
+        assert spec["destination"] in project["destinations"], entry["metadata"]["name"]
+        assert spec["source"]["repoURL"] in project["sourceRepos"], entry["metadata"]["name"]
+
+
 def test_no_database_goes_because_a_line_in_git_did(told: Any) -> None:
     # A namespace takes everything in it along.
     automated = told["Application", "cluster"]["spec"]["syncPolicy"]["automated"]

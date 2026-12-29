@@ -34,6 +34,7 @@ SETTINGS = ROOT / ".env.server"
 SEALED = ROOT / "deploy/sealed"
 KEY = Path.home() / ".ssh/log-anomaly"
 KUBECTL = "sudo k3s kubectl"  # on the server, so its login never leaves it
+# The public half of the key that opens the encrypted passwords; the other half stays there.
 CERTIFICATE = (
     "/api/v1/namespaces/sealed-secrets/services/http:sealed-secrets:8080/proxy/v1/cert.pem"
 )
