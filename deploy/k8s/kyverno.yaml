@@ -1,0 +1,28 @@
+# Kyverno (ADR 0101): asked by Kubernetes before a pod starts, it checks who signed the image. What
+# may run is in deploy/policy.
+apiVersion: helm.cattle.io/v1
+kind: HelmChart
+metadata:
+  name: kyverno
+  namespace: kube-system
+spec:
+  repo: https://kyverno.github.io/kyverno
+  chart: kyverno
+  version: 3.10.0 # Kyverno 1.20.0
+  targetNamespace: kyverno
+  valuesContent: |-
+    fullnameOverride: kyverno
+    admissionController:
+      container:
+        resources:
+          requests: { cpu: 100m, memory: 128Mi }
+          limits: { memory: 384Mi }
+    # Not used: it changes nothing, deletes nothing and writes no reports.
+    backgroundController: { enabled: false }
+    cleanupController: { enabled: false }
+    reportsController: { enabled: false }
+    features:
+      admissionReports: { enabled: false }
+      protectGenerationLabels: { enabled: false }
+    # Looks for policies of older versions, which were never here.
+    upgrade: { legacyPolicyCheck: { enabled: false } }

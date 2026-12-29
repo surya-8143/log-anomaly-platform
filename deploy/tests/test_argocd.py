@@ -17,6 +17,7 @@ from deploy_testing import HELM, RELEASES, ROOT, helm
 
 ARGO = ROOT / "deploy/argocd"
 CLUSTER = ROOT / "deploy/k8s"
+POLICY = ROOT / "deploy/policy"
 GITHUB = f"https://github.com/{release.REPOSITORY}"
 HERE = "https://kubernetes.default.svc"
 HOST = "logs.example.org"
@@ -103,6 +104,7 @@ def test_what_the_root_makes(told: dict[tuple[str, str], Any]) -> None:
         ("AppProject", "releases"),
         ("AppProject", "secrets"),
         ("Application", "cluster"),
+        ("Application", "policy"),
         ("Application", "secrets"),
         *(("Application", name) for name in RELEASES),
     }
@@ -134,9 +136,13 @@ def test_every_chart_is_installed() -> None:
     assert {path.parent.name for path in HELM.glob("*/Chart.yaml")} == {*RELEASES, "library"}
 
 
+def images_of(installed: Documents) -> set[str]:
+    return set(re.findall(r"image: '?([^'\s]+)", yaml.safe_dump_all(installed)))
+
+
 @pytest.mark.parametrize("name", RELEASES)
 def test_our_images_are_the_listed_ones(installed: Installed, name: str) -> None:
-    images = set(re.findall(r"image: '?([^'\s]+)", yaml.safe_dump_all(installed(name))))
+    images = images_of(installed(name))
     ours = {image for image in images if "log-anomaly-platform" in image}
     assert ours <= set(OURS.values())
     assert images  # and the others are the charts' own
@@ -190,12 +196,19 @@ def test_what_belongs_to_the_machine(told: Any) -> None:
     assert (spec["source"]["repoURL"], spec["source"]["targetRevision"]) == (GITHUB, COMMIT)
     assert project["sourceRepos"] == [GITHUB]
 
-    files = [one for file in CLUSTER.glob("*.yaml") for one in documents(file.read_text("utf-8"))]
+    files = [
+        one
+        for folder in (CLUSTER, POLICY)
+        for file in folder.glob("*.yaml")
+        for one in documents(file.read_text("utf-8"))
+    ]
     kinds = {(one["apiVersion"].rpartition("/")[0], one["kind"]) for one in files}
     allowed = project["clusterResourceWhitelist"] + project["namespaceResourceWhitelist"]
     assert kinds == {(one["group"], one["kind"]) for one in allowed}
-    places = {one["metadata"].get("namespace") for one in files if one["kind"] != "Namespace"}
+    places = {place for one in files if (place := one["metadata"].get("namespace"))}
     assert places == {one["namespace"] for one in project["destinations"]} == {"kube-system"}
+    nowhere = {one["kind"] for one in files if "namespace" not in one["metadata"]}
+    assert nowhere == {one["kind"] for one in project["clusterResourceWhitelist"]}
 
 
 def test_every_entry_goes_where_its_project_allows(told: Any) -> None:
@@ -222,7 +235,7 @@ def test_argo_cd_has_the_namespace_that_it_is_installed_in() -> None:
         one["metadata"]["name"]
         for one in documents((CLUSTER / "namespaces.yaml").read_text("utf-8"))
     }
-    assert names == {*RELEASES, "argocd", "sealed-secrets"}
+    assert names == {*RELEASES, "argocd", "kyverno", "sealed-secrets"}
     assert chart["spec"]["targetNamespace"] == "argocd"
     assert re.fullmatch(r"\d+\.\d+\.\d+", chart["spec"]["version"])
 
@@ -255,3 +268,69 @@ def test_the_files_have_what_the_pods_ask_for() -> None:
         assert not one["metadata"].get("annotations")
         optional = {key for key, value in k8s.SECRETS[name].items() if value in k8s.OPTIONAL}
         assert set(k8s.SECRETS[name]) - optional <= set(one["spec"]["encryptedData"])
+
+
+# ---------------------------------------------------------------- the signatures (ADR 0101)
+@pytest.fixture(scope="module")
+def policy() -> Any:
+    (file,) = POLICY.glob("*.yaml")
+    (one,) = documents(file.read_text("utf-8"))
+    return one["spec"]
+
+
+def test_only_a_release_of_main_may_have_signed_it(policy: Any) -> None:
+    """The one that release.py asks cosign for before it lists an image."""
+    (attestor,) = policy["attestors"]
+    cosign = attestor["cosign"]
+    assert set(cosign) == {"keyless"}  # and no check of the public log is left out
+    _, subject, _, issuer = release.SIGNER
+    assert cosign["keyless"] == {"identities": [{"issuer": issuer, "subject": subject}]}
+    # Its statement on what is in an image is no signature of the image.
+    (statement,) = policy["attestations"]
+    assert statement["intoto"] == {"type": "https://sigstore.dev/cosign/sign/v1"}
+    (rule,) = policy["validations"]
+    call = f"(image, attestations.{statement['name']}, [attestors.{attestor['name']}]) > 0"
+    assert f"verifyAttestationSignatures{call}" in rule["expression"]
+
+
+def test_everything_else_that_runs_is_named(policy: Any, installed: Installed) -> None:
+    """Whatever the name of an image, it has to be ours or one of these."""
+    (match,) = policy["matchImageReferences"]
+    found = re.fullmatch(r"!\(ref in \[(.*)\]\)", match["expression"], re.DOTALL)
+    assert found
+    named = [one.strip().strip('"') for one in found[1].split(",")]
+    others = {image for name in RELEASES for image in images_of(installed(name))} - {*OURS.values()}
+    assert sorted(others) == named
+
+
+def test_no_pod_of_a_release_goes_unasked(policy: Any) -> None:
+    assert policy["validationActions"] == ["Deny"]
+    assert policy["failurePolicy"] == "Fail"
+    assert policy["validationConfigurations"] == {
+        "verifyDigest": True, "mutateDigest": False, "required": True,
+    }  # fmt: skip
+    match = policy["matchConstraints"]
+    assert set(match) == {"namespaceSelector", "resourceRules"}
+    (where,) = match["namespaceSelector"]["matchExpressions"]
+    assert (where["key"], where["operator"]) == ("kubernetes.io/metadata.name", "In")
+    assert where["values"] == sorted(RELEASES)
+    # Anything more than these two, and Kyverno no longer looks at a Deployment by itself. The
+    # second is what `kubectl debug` puts into a pod that runs.
+    (rule,) = match["resourceRules"]
+    assert rule["resources"] == ["pods", "pods/ephemeralcontainers"]
+    assert rule["operations"] == ["CREATE", "UPDATE"]
+    assert "matchConditions" not in policy
+    assert "autogen" not in policy
+    (check,) = policy["validations"]
+    kinds = " + ".join(
+        f"images.{kind}s" for kind in ("container", "initContainer", "ephemeralContainer")
+    )
+    assert check["expression"].startswith(f"({kinds}).all(image,")
+
+
+def test_the_rule_never_ends_by_mistake(told: Any) -> None:
+    spec = told["Application", "policy"]["spec"]
+    assert spec["project"] == "cluster"
+    assert (spec["source"]["repoURL"], spec["source"]["targetRevision"]) == (GITHUB, COMMIT)
+    assert ROOT / spec["source"]["path"] == POLICY
+    assert spec["syncPolicy"]["automated"] == {"prune": False, "selfHeal": True}

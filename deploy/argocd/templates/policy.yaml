@@ -1,0 +1,23 @@
+# Which images may run (ADR 0101). It is not in deploy/k8s, because Kubernetes only knows this kind
+# of thing once Kyverno is there.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: policy
+  namespace: {{ .Release.Namespace }}
+spec:
+  project: cluster
+  source:
+    repoURL: {{ .Values.repository }}
+    targetRevision: {{ required "commit: which one to install" .Values.commit | quote }}
+    path: deploy/policy
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: kube-system
+  syncPolicy:
+    # Without its file the rule stays: it never ends by mistake.
+    automated: {prune: false, selfHeal: true}
+    syncOptions: [ServerSideApply=true]
+    retry:
+      limit: 10
+      backoff: {duration: 10s, factor: 2, maxDuration: 5m}

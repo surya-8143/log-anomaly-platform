@@ -45,7 +45,7 @@ In a cluster of its own, with this repository on GitHub and a branch written by 
 
 ## Consequences
 
-- **Whoever may push to `deploy` or `main` decides what runs on the server.** Images are named by their digest, but nothing on the server checks their signatures yet, as ADR 0085 asked. That is still to be done.
+- **Whoever may push to `deploy` or `main` decides what runs on the server.** The server checks that the images are ours ([ADR 0101](0101-only-our-images.md)), but the rule for that comes the same way.
 - **A merge reaches the server about 25 minutes later,** after CI, the release and Argo CD's next look.
 - **What is changed by hand is gone in seconds.** To try something on the server, automatic sync has to be switched off for that entry first.
 - **A chart that needs a new kind of thing** also needs a line in `deploy/argocd/templates/projects.yaml`. A test says so.

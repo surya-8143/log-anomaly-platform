@@ -100,6 +100,8 @@ def test_what_it_cannot_place_affects_everything(path: str) -> None:
         ("observability/prometheus/alerts.yml", "deploy", "services/detector"),
         ("deploy/helm/shop/values.yaml", "scripts", "services/detector"),
         ("deploy/k8s/namespaces.yaml", "scripts", "dashboard"),
+        ("deploy/policy/images.yaml", "scripts", "dashboard"),
+        ("deploy/policy/images.yaml", "deploy", "ml"),
         ("dashboard/nginx.conf", "deploy", "ml"),
         ("dashboard/Dockerfile", "deploy", "ml"),
         ("scripts/k8s.py", "deploy", "dashboard"),
@@ -135,6 +137,9 @@ def test_several_files_affect_what_each_does() -> None:
         ("deploy/otel-collector/config.yaml", True, True),
         ("deploy/helm/shop/values.yaml", False, False),  # Compose does not read the charts
         ("deploy/k8s/namespaces.yaml", False, False),
+        ("deploy/policy/images.yaml", False, False),
+        ("deploy/argocd/values.yaml", False, False),
+        ("deploy/sealed/README.md", False, False),
         ("deploy/terraform/oci/machine.tf", False, False),
         ("observability/grafana/dashboards/shop.json", False, False),  # not in either
         ("e2e/tests/chaos-run.spec.ts", False, True),

@@ -137,24 +137,37 @@ def tunnels(pages: Sequence[tuple[int, str, str, int]]) -> Iterator[subprocess.P
 
 # ---------------------------------------------------------------- commands
 PATIENCE = 600  # a new server fetches everything first
+PARTS = (
+    # A root that comes before them waits minutes for the next try.
+    ("argocd", "deployment/argocd-repo-server"),
+    ("argocd", "statefulset/argocd-application-controller"),
+    ("kyverno", "deployment/kyverno-admission-controller"),
+)
+POLICY = "imagevalidatingpolicy/images"
 
 
 def install() -> None:
     """Can be run again at any time."""
-    files = sorted((ROOT / "deploy/k8s").glob("*.yaml"))
-    everything = "\n---\n".join(file.read_text(encoding="utf-8") for file in files)
-    apply = ("apply", "--server-side", "--force-conflicts", "--filename", "-")
-    kubectl(*apply, sent=everything)
-    k8s.say("waiting until Argo CD is ready")
-    parts = ("deployment/argocd-repo-server", "statefulset/argocd-application-controller")
+
+    def apply(*files: Path) -> None:
+        everything = "\n---\n".join(file.read_text(encoding="utf-8") for file in files)
+        how = ("--server-side", "--force-conflicts", "--filename", "-")
+        kubectl("apply", *how, sent=everything)
+
+    apply(*sorted((ROOT / "deploy/k8s").glob("*.yaml")))
+    k8s.say("waiting until Argo CD and Kyverno are ready")
     until = time.monotonic() + PATIENCE
-    for part in parts:  # a root that comes before them waits minutes for the next try
-        status = ("--namespace", "argocd", "rollout", "status", part, "--timeout=60s")
+    for namespace, part in PARTS:
+        status = ("--namespace", namespace, "rollout", "status", part, "--timeout=60s")
         while (done := ask(*status)).returncode != 0:
             if time.monotonic() > until:
-                raise SystemExit(f"Argo CD does not start: {done.stderr.strip()}")
+                raise SystemExit(f"{part} does not start: {done.stderr.strip()}")
             time.sleep(5)
-    kubectl(*apply, sent=(ROOT / "deploy/argocd/root.yaml").read_text(encoding="utf-8"))
+    # First what may run, then what runs. Argo CD looks after both from then on.
+    apply(*sorted((ROOT / "deploy/policy").glob("*.yaml")))
+    ready = "--for=jsonpath={.status.conditionStatus.ready}=true"
+    kubectl("wait", ready, POLICY, "--timeout=60s")
+    apply(ROOT / "deploy/argocd/root.yaml")
     k8s.say("ready. It installs what was published last. Next: task server:seal")
 
 

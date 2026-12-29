@@ -35,12 +35,13 @@ metadata:
   namespace: {{ .Release.Namespace }}
   annotations: {argocd.argoproj.io/sync-wave: "-1"} # before what needs it
 spec:
-  description: The files in deploy/k8s
+  description: The files in deploy/k8s and deploy/policy
   sourceRepos: [{{ .Values.repository }}]
   destinations:
     - {server: https://kubernetes.default.svc, namespace: kube-system}
   clusterResourceWhitelist:
     - {group: "", kind: Namespace}
+    - {group: policies.kyverno.io, kind: ImageValidatingPolicy}
   namespaceResourceWhitelist:
     - {group: helm.cattle.io, kind: HelmChart}
     - {group: helm.cattle.io, kind: HelmChartConfig}

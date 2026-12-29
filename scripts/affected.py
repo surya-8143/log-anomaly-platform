@@ -79,6 +79,8 @@ READS: dict[str, tuple[str, ...]] = {
         "services/detector/tests/fixtures/deployed/",
         "services/chaos-controller/tests/test_kubernetes.py",
     ),
+    # What it installs on the server, in which order.
+    "scripts/tests/test_server.py": ("deploy/argocd/", "deploy/k8s/", "deploy/policy/"),
 }
 
 # Folders without tests of their own that run with the components' (cover.py): what uses their
@@ -89,7 +91,14 @@ KNOWN = ("e2e", "observability")
 STACK = ("libs/", "services/", "dashboard/", "loadtest/", "deploy/", "e2e/")
 # In one of those folders, and read by Kubernetes or Terraform only: not by Compose, which both
 # start.
-NOT_COMPOSE = ("deploy/helm/", "deploy/k8s/", "deploy/terraform/")
+NOT_COMPOSE = (
+    "deploy/argocd/",
+    "deploy/helm/",
+    "deploy/k8s/",
+    "deploy/policy/",
+    "deploy/sealed/",
+    "deploy/terraform/",
+)
 # In the detector's tests, and what the end-to-end test runs it with (deploy/e2e/compose.yml).
 MODELS = "services/detector/tests/fixtures/deployed/"
 

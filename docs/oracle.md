@@ -70,7 +70,7 @@ The certificate comes by itself a few seconds after the dashboard is installed, 
 
 ## Install the platform
 
-The machine installs everything by itself from this repository, and later every merge too. It needs three things from you: a start, its passwords and the models. Why it is built like this: [ADR 0099](adr/0099-argo-cd.md) and [ADR 0100](adr/0100-sealed-secrets.md).
+The machine installs everything by itself from this repository, and later every merge too. It needs three things from you: a start, its passwords and the models. Why it is built like this: [ADR 0099](adr/0099-argo-cd.md), [ADR 0100](adr/0100-sealed-secrets.md) and [ADR 0101](adr/0101-only-our-images.md).
 
 1. **Get kubeseal,** which encrypts the passwords. Download version 0.41.2 for your system from [its releases](https://github.com/bitnami/sealed-secrets/releases/tag/v0.41.2), compare it with the checksum there, and unpack it into `.cache/tools/kubeseal`.
 2. **Start the installation:**
@@ -79,7 +79,7 @@ The machine installs everything by itself from this repository, and later every 
    task server:install
    ```
 
-   The first time it only makes the file `.env.server`, and stops. Write the machine's address in it, and choose your password for the dashboard. The other passwords are made up for you. **Put a copy of this file into your password manager:** nobody else has these passwords, and git ignores the file. Then run the command again. It ends when Argo CD is ready, after a few minutes.
+   The first time it only makes the file `.env.server`, and stops. Write the machine's address in it, and choose your password for the dashboard. The other passwords are made up for you. **Put a copy of this file into your password manager:** nobody else has these passwords, and git ignores the file. Then run the command again. It ends when Argo CD is ready, and Kyverno, which checks every image. That takes a few minutes.
 
 3. **Encrypt the passwords:**
 
@@ -125,7 +125,8 @@ ssh -i ~/.ssh/log-anomaly ubuntu@<address> sudo k3s kubectl -n platform rollout 
 
 - **Pods say `CreateContainerConfigError`:** they have no passwords yet. Either the pull request with `deploy/sealed` is not merged, or its release is not published.
 - **`no key could decrypt secret`** (in `sudo k3s kubectl get sealedsecrets -A`): the files were encrypted for another machine, or were renamed. Run `task server:seal` again, commit and merge. A new machine always needs this.
-
+- **Argo CD says `Only images that release.yml signed on main, and those named in deploy/policy`:** a chart names an image that may not run. If it is one of other people, add it with its version to `deploy/policy/images.yaml` and merge that. If it is one of ours, look at it with `task release:verify`.
+- **Nothing new starts, and the message names `kyverno`:** the program that checks the images does not answer, or cannot reach the internet. What it says: `sudo k3s kubectl -n kyverno logs deployment/kyverno-admission-controller`. In an emergency this switches the check off, and with `1` on again: `sudo k3s kubectl -n kyverno scale deployment kyverno-admission-controller --replicas=0`.
 - **"Out of host capacity":** Oracle has no free ARM machine at the moment. Try again some hours later, or set `availability_domain = 2` in `terraform.tfvars` if your region has more than one data centre.
 - **SSH does not answer:** your address at home has probably changed. Correct `ssh_from`, then plan and apply.
 - **The browser warns about the certificate** (`TRAEFIK DEFAULT CERT`): the entrance has none for this name yet. Why not is in what it says: `sudo k3s kubectl -n kube-system logs deployment/traefik`. Usually the name does not lead to the machine. Correct it, wait an hour, then let it try again: `sudo k3s kubectl -n kube-system rollout restart deployment/traefik`.
