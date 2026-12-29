@@ -52,7 +52,7 @@ forgotten (``remember_traces`` covers ``trace_idle``), so an ID never has two.
 from __future__ import annotations
 
 import heapq
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
@@ -99,6 +99,7 @@ class WindowScore:
     errors: int
     unseen: tuple[tuple[str, int], ...]  # its most common keys never seen in training
     model_version: int | None
+    counts: Mapping[str, int] = field(default_factory=dict, hash=False)  # its lines, by key
 
     @property
     def alert(self) -> bool:
@@ -437,6 +438,7 @@ class Detector:
                 errors=lines.errors,
                 unseen=tuple(unseen[:UNSEEN_SHOWN]),
                 model_version=models.window_version,
+                counts=dict(lines.keys),
             )
             self.stats.windows_scored += 1
             self.stats.windows_alerting += result.alert

@@ -31,6 +31,7 @@ from contracts_testing import errors, undeclared_fields
 from detector import metrics
 from detector.config import Settings
 from detector.detect import Detector, Finding, WindowScore
+from detector.drift import SCORES_OVER, Drift, divergence
 from detector.lines import Line
 from detector.models import TRACE_MANIFEST, WINDOW_MANIFEST, Models, sha256
 from detector.runner import TopicError, serve
@@ -341,6 +342,34 @@ def test_a_restart_reads_on_from_where_it_stopped(surroundings: Surroundings) ->
     stored = {row["anomaly_id"] for row in surroundings.stored()}
     assert stored == {a.anomaly_id for a in first.found + second.found}
     assert sorted(s.value["anomaly_id"] for s in surroundings.sent()) == sorted(stored)
+
+
+def test_the_drift_of_the_scores_is_known_at_once_after_a_restart(
+    surroundings: Surroundings,
+) -> None:
+    """From the scores that this model stored before it (ADR 0103)."""
+    model = Models.load(surroundings.trained.traces, surroundings.trained.windows).windows
+    scores = [
+        window_score(service=name, start=T0 - i * MINUTE, score=0.0, threshold=one.threshold,
+                     model_version=None)
+        for name, one in model.services.items()
+        for i in range(1, SCORES_OVER // MINUTE + 1)
+    ]  # fmt: skip
+    store = Store(surroundings.database.url)
+    try:
+        store.save(scores, [], SEEN)
+    finally:
+        store.close()
+    metrics.drift(dict.fromkeys(model.services, Drift()))
+
+    surroundings.run_until(lambda: True)
+
+    for name, one in model.services.items():
+        assert one.normal is not None
+        lowest = [1, *[0] * (len(one.normal.score_minutes) - 1)]
+        drift = REGISTRY.get_sample_value("detector_drift_scores", {"service": name})
+        assert drift == pytest.approx(divergence(one.normal.score_minutes, lowest))
+        assert REGISTRY.get_sample_value("detector_drift_lines", {"service": name}) is None
 
 
 def test_anomalies_a_crash_left_unsent_are_sent_at_the_next_start(

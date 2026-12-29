@@ -195,6 +195,20 @@ def test_the_lines_alert_comes_before_the_disk_is_full() -> None:
     assert steps(PANELS["platform: Stored log lines"])[-1] == limit
 
 
+@pytest.mark.parametrize(
+    ("alert", "panel"),
+    [
+        ("NewKindsOfLines", "New kinds of lines in a day"),
+        ("LinesDrifted", "Drift of the lines"),
+        ("ScoresDrifted", "Drift of the scores"),
+    ],
+)
+def test_the_dashed_line_is_where_the_alert_on_drift_comes(alert: str, panel: str) -> None:
+    (rule,) = [rule for rule in RULES if rule["alert"] == alert]
+    limit = float(re.split(r">=?", rule["expr"])[1])
+    assert steps(PANELS[f"shop: {panel}"])[-1] == limit
+
+
 # ---------------------------------------------------------------- the dashboards
 def steps(panel: dict[str, Any]) -> list[float | None]:
     return [one["value"] for one in panel["fieldConfig"]["defaults"]["thresholds"]["steps"]]
@@ -235,7 +249,7 @@ def test_a_panel_can_be_read(name: str) -> None:
         assert defaults["unit"]
         # A scale in steps of ten has no 0.
         logarithmic = defaults["custom"].get("scaleDistribution", {}).get("type") == "log"
-        assert defaults["min"] == (0.01 if logarithmic else 0)
+        assert defaults["min"] > 0 if logarithmic else defaults["min"] == 0
         assert panel["options"]["legend"]["showLegend"] is True
     if panel["type"] == "state-timeline":  # with thresholds it shows "1+" and not the words
         defaults = panel["fieldConfig"]["defaults"]

@@ -1,6 +1,6 @@
 # 67. Templates and Models, and drift read from the scores the detector keeps
 
-- **Status:** Accepted
+- **Status:** Accepted. [ADR 0103](0103-drift.md) adds the template mix, the metrics and the alerts.
 - **Date:** 2026-12-23
 
 ## Context

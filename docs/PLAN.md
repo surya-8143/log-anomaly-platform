@@ -465,11 +465,12 @@ log-anomaly-platform/
 
 ### Phase 12: MLOps loop (drift + retraining)
 
-- [ ] 12.1 Drift signals:
+- [x] 12.1 Drift signals:
   - Rate of new templates
   - Shift in the template distribution (Jensen–Shannon divergence against the training data)
   - Shift in the anomaly-score distribution
   - Each becomes a Prometheus metric, a Grafana panel and an alert.
+  - Done ([ADR 0103](adr/0103-drift.md)): the detector compares the last hour's lines and the last six hours' scores with what was normal in the training, which the model's file now says. Tried on 28 recorded hours: no alert, and with one more line per order an alert after three hours. When every answer of the storefront is 5 ms slower, the scores say so while there are hardly more false alarms. 65 planted mistakes; one was missed at first.
 - [ ] 12.2 Training data store: the detector keeps sampled sequences and windows. A sample counts as "normal" only if it overlaps no chaos ground truth and no incident.
 - [ ] 12.3 Retraining CronJob (weekly, plus a manual admin trigger):
   - Build the dataset and train a challenger.

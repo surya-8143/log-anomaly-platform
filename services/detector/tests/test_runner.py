@@ -19,12 +19,14 @@ from confluent_kafka import KafkaError, KafkaException, Message, TopicPartition
 from prometheus_client import REGISTRY
 
 from contracts_testing import errors, undeclared_fields
+from detector import metrics
 from detector.champion import Champions
 from detector.config import Settings
 from detector.detect import Detector, WindowLengthChangedError, WindowScore
+from detector.drift import SCORES_OVER, Drift, DriftWatch, divergence
 from detector.lines import Line, from_event
 from detector.model_events import ModelEvent
-from detector.models import Models
+from detector.models import Models, Normal
 from detector.runner import Every, PublishError, loop, publish, reload
 from detector.store import CHUNK
 from detector.verdicts import anomaly_of
@@ -170,6 +172,7 @@ class Run:
         loop(
             settings,
             self.detector,
+            DriftWatch(self.detector.models),
             self.store,
             self.consumer,
             self.producer,
@@ -478,6 +481,46 @@ def test_the_metrics_follow_the_cores_counts() -> None:
     assert metric("detector_open_windows") == 1.0  # the minute of 2:15
     assert run.detector.watermark is not None
     assert metric("detector_watermark_timestamp_seconds") == run.detector.watermark.timestamp()
+
+
+def test_the_metrics_say_how_far_the_shop_has_moved_from_the_training() -> None:
+    """Six hours of a minute's lines each, half of them unknown to the model."""
+    known = f"{SF} | info | cart created"
+    normal = Normal(lines={known: 10}, score_edges=(0.5,), score_minutes=(5, 5))
+    run = Run(
+        [
+            one
+            for i in range(SCORES_OVER // MINUTE + 1)
+            for at in [T0 + i * MINUTE]
+            for one in [*lines(0, line(SF, "cart created", at=at), line(SF, "x", at=at)),
+                        *markers(at)]
+        ],
+        markers(T0 + SCORES_OVER + 2 * MINUTE),
+    )  # fmt: skip
+    windows = window_model({SF: [known]}, threshold=1e9)
+    windows = dataclasses.replace(
+        windows, services={SF: dataclasses.replace(windows.services[SF], normal=normal)}
+    )
+    run.detector.swap(dataclasses.replace(run.detector.models, windows=windows))
+    metrics.drift({SF: Drift(None, None)})  # nothing from another test
+
+    run()
+
+    assert metric("detector_drift_lines", service=SF) == pytest.approx(divergence([1, 0], [1, 1]))
+    assert metric("detector_drift_scores", service=SF) == divergence([1, 1], [0, 1])
+
+
+def test_a_number_that_is_not_known_any_more_is_not_shown() -> None:
+    metrics.drift({SF: Drift(0.25, 0.5), ORDERS: Drift(0.0, None)})
+    metrics.drift({SF: Drift(None, 0.75), ORDERS: Drift(None, None)})  # twice none is fine
+
+    def shown(name: str, service: str) -> float | None:
+        return REGISTRY.get_sample_value(name, {"service": service})
+
+    assert shown("detector_drift_lines", SF) is None
+    assert shown("detector_drift_scores", SF) == 0.75
+    assert shown("detector_drift_lines", ORDERS) is None
+    assert shown("detector_drift_scores", ORDERS) is None
 
 
 def test_a_message_reads_back_as_the_line_it_was_made_from() -> None:

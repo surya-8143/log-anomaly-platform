@@ -152,6 +152,20 @@ def test_a_window_names_its_three_most_common_unseen_keys() -> None:
     )
 
 
+def test_a_window_counts_its_lines_by_key() -> None:
+    detector = Detector(models(keys={ORDERS: [f"{ORDERS} | info | order paid"], SF: []}))
+    detector.add(line(at=T0))
+    paid = [line(ORDERS, "order paid", at=T0 + MINUTE + i * S) for i in range(3)]
+    failed = line(ORDERS, "database error", severity="error", at=T0 + MINUTE)
+
+    found = [f for one in [*paid, failed, line(at=T0 + 3 * MINUTE)] for f in detector.add(one)]
+
+    assert [(f.service, f.counts) for f in found if isinstance(f, WindowScore)] == [
+        (ORDERS, {f"{ORDERS} | info | order paid": 3, f"{ORDERS} | error | database error": 1}),
+        (SF, {}),
+    ]
+
+
 def test_a_minute_with_no_line_at_all_is_not_scored() -> None:
     detector = Detector(models())
     found = feed(

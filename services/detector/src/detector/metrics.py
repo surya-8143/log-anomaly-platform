@@ -8,12 +8,13 @@ The counters follow the core's own counts (``detect.Stats``): after each batch,
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import replace
 
 from prometheus_client import Counter, Gauge, Histogram
 
 from detector.detect import Detector, Stats, WindowScore
+from detector.drift import Drift
 from detector.models import Models
 
 LINES = Counter("detector_lines_total", "Lines read from logs.parsed, repeats included")
@@ -56,6 +57,19 @@ WINDOW_SCORE = Gauge(
 )
 WINDOW_THRESHOLD = Gauge(
     "detector_window_threshold", "Each service's threshold in the window model", ["service"]
+)
+# None of a service until enough minutes were scored (drift.py), so no 0 that is not true.
+DRIFT_LINES = Gauge(
+    "detector_drift_lines",
+    "How far the mix of a service's lines, over an hour, is from its model's training data"
+    " (0: the same, 1: nothing in common)",
+    ["service"],
+)
+DRIFT_SCORES = Gauge(
+    "detector_drift_scores",
+    "How far a service's scores, over six hours, are from its model's scores of normal minutes"
+    " (0: the same, 1: nothing in common)",
+    ["service"],
 )
 WATERMARK = Gauge(
     "detector_watermark_timestamp_seconds",
@@ -120,6 +134,15 @@ def running(models: Models) -> None:
 def scores(scored: Iterable[WindowScore]) -> None:
     for score in scored:
         WINDOW_SCORE.labels(service=score.service).set(score.score)
+
+
+def drift(now: Mapping[str, Drift]) -> None:
+    for service, how in now.items():
+        for gauge, value in ((DRIFT_LINES, how.lines), (DRIFT_SCORES, how.scores)):
+            if value is None:
+                gauge.remove(service)
+            else:
+                gauge.labels(service=service).set(value)
 
 
 class Recorder:

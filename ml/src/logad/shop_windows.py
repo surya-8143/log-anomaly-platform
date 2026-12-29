@@ -95,6 +95,9 @@ LEAST_THRESHOLD = 1.0
 #: trained model (``export.PCA_TOLERANCE``), so that minute cannot alert in either.
 THRESHOLD_MARGIN = 1e-6
 
+#: Into how many parts the held-out normal minutes are cut by their scores (`normal_of`).
+SCORE_PARTS = 10
+
 #: Each window's role in training (`roles`).
 TRAIN, CALIBRATE, UNUSUAL, SKIPPED = "train", "calibrate", "unusual", "skipped"
 
@@ -319,6 +322,23 @@ def threshold_above(scores: Floats) -> float:
     return highest + THRESHOLD_MARGIN * max(abs(highest), 1.0)
 
 
+def normal_of(model: ServiceModel, windows: pl.DataFrame) -> dict[str, Any]:
+    """What the detector compares today with, to notice drift (ADR 0103): how many lines
+    of each key the service wrote in its training minutes, and how its model scores the
+    held-out normal ones. Their scores are cut into `SCORE_PARTS` parts of as many minutes
+    each (as near as it goes): part i holds the scores from ``edges[i - 1]`` to below
+    ``edges[i]``."""
+    own = windows.filter(pl.col("service") == model.service)
+    counts = feature_matrix(own.filter(pl.col("role") == TRAIN), model.keys).sum(axis=0)
+    scores = model.score(own.filter(pl.col("role") == CALIBRATE))
+    edges = np.quantile(scores, np.arange(1, SCORE_PARTS) / SCORE_PARTS)
+    parts = np.bincount(np.searchsorted(edges, scores, side="right"), minlength=SCORE_PARTS)
+    return {
+        "lines": {key: int(counts[i]) for i, key in enumerate(model.keys)},
+        "scores": {"edges": edges.tolist(), "minutes": parts.tolist()},
+    }
+
+
 # ---------------------------------------------------------------- the dev set
 
 
@@ -368,6 +388,7 @@ class Trained:
     """Every model of every service, and what the report says about them."""
 
     models: dict[ModelName, dict[str, ServiceModel]]
+    normal: dict[str, dict[str, Any]]  # per service, of the deployed model (`normal_of`)
     report: dict[str, Any] = field(default_factory=dict)
 
 
@@ -463,7 +484,8 @@ def train_windows(
                 for name, r in results.items()
             },
         }
-    return Trained(models, report)
+    normal = {service: normal_of(model, windows) for service, model in models[DEPLOYED].items()}
+    return Trained(models, normal, report)
 
 
 # ---------------------------------------------------------------- ONNX
@@ -517,6 +539,7 @@ def export_deployed(
             "threshold": model.threshold,
             "always_alerts": model.always,
             "features": model.features,
+            "normal": trained.normal[service],
         }
     manifest = {
         "model": DEPLOYED,
@@ -534,6 +557,10 @@ def export_deployed(
             for name, (_, _, words) in ALWAYS.items()
         },
         "least_duration_spread_ms": report["settings"]["least_duration_spread_ms"],
+        "normal": (
+            "lines: how many of each key the training minutes had; scores: the held-out normal"
+            " minutes, counted in the parts that the edges cut their scores into"
+        ),
         "services": entries,
         "baseline": {**report["baseline"], "windows_sha256": baseline_sha256},
         "parity": parity,

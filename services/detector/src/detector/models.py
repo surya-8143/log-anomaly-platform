@@ -8,6 +8,9 @@
 Loading checks every file against what the manifest says (its sha256, and the features
 and service an ONNX file carries in its own metadata), so a wrong or mismatched file
 fails at load time rather than scoring silently.
+
+Since ADR 0103 a window model also says what was normal in its training (`Normal`), for
+drift.py to compare with. An older version does not, and runs without it.
 """
 
 from __future__ import annotations
@@ -99,6 +102,35 @@ class TraceModel:
 
 
 @dataclass(frozen=True)
+class Normal:
+    """What was normal for a service when its model was trained (ADR 0103)."""
+
+    lines: Mapping[str, int]  # the training minutes' lines, by key
+    # The held-out normal minutes, by their scores: part i holds those from
+    # score_edges[i - 1] to below score_edges[i], score_minutes[i] of them.
+    score_edges: tuple[float, ...]
+    score_minutes: tuple[int, ...]
+
+
+def _normal(service: str, keys: Sequence[str], entry: Mapping[str, Any] | None) -> Normal | None:
+    if entry is None:
+        return None
+    normal = Normal(
+        {key: int(lines) for key, lines in entry["lines"].items()},
+        tuple(float(edge) for edge in entry["scores"]["edges"]),
+        tuple(int(minutes) for minutes in entry["scores"]["minutes"]),
+    )
+    edges, minutes = normal.score_edges, normal.score_minutes
+    if set(normal.lines) != set(keys) or min(normal.lines.values(), default=1) < 1:
+        raise ModelError(f"{service}: its normal lines are not those of its keys")
+    if list(edges) != sorted(edges) or len(minutes) != len(edges) + 1:
+        raise ModelError(f"{service}: its normal scores do not add up")
+    if min(minutes) < 0 or sum(minutes) == 0:
+        raise ModelError(f"{service}: its normal scores do not add up")
+    return normal
+
+
+@dataclass(frozen=True)
 class ServiceModel:
     """One service's PCA residual model, as ONNX Runtime runs it."""
 
@@ -107,6 +139,7 @@ class ServiceModel:
     keys: tuple[str, ...]
     threshold: float
     session: ort.InferenceSession
+    normal: Normal | None = None  # None: a version from before ADR 0103
 
     def scores(self, rows: Sequence[Row] | npt.NDArray[np.float64]) -> npt.NDArray[np.float64]:
         x = np.asarray(rows, dtype=np.float64).reshape(-1, len(self.features))
@@ -141,7 +174,8 @@ def _service_model(
         raise ModelError(f"{path}: its features differ from windows.json's")
     if meta.get("logad.window_s") != str(window_s):
         raise ModelError(f"{path}: made for {meta.get('logad.window_s')} s windows")
-    return ServiceModel(service, features, keys, float(entry["threshold"]), session)
+    normal = _normal(service, keys, entry.get("normal"))
+    return ServiceModel(service, features, keys, float(entry["threshold"]), session, normal)
 
 
 @dataclass(frozen=True)
