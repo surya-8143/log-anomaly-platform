@@ -1,6 +1,6 @@
 # 58. Rate limits in the API, and CORS by allow-list
 
-- **Status:** Accepted
+- **Status:** Accepted. [ADR 0098](0098-the-way-in-from-the-internet.md): how a visitor's own address reaches the API on the internet.
 - **Date:** 2026-12-22
 
 ## Context
