@@ -143,6 +143,8 @@ Kubernetes (Phase 10, ADR 0088-0096): everything in a k3d cluster in Docker, wit
 | `task k8s:down`                            | Delete it with its data                                                                                 |
 | `task k8s:kubectl -- -n platform get pods` | `kubectl` on this cluster only: its login is in `.cache/k8s/config`, never in the owner's own settings  |
 
+The machine at Oracle (Phase 11, ADR 0097, `docs/oracle.md`): `task infra:check` tests `deploy/terraform/oci` on a made-up Oracle (needs terraform and tflint, the latter also from `.cache/tools/tflint`); `task infra:plan` and `task infra:apply` need the owner's account, and only the owner runs `apply`. Never ask for more than is always free. An update may never replace the machine: the databases are on it, hence `ignore_changes`. The k3s version is the one in `scripts/k8s.py` (`deploy/tests/test_machine.py`).
+
 ML (`logad`, run from the repo root). `task ml:repro` runs the whole pipeline (`ml/dvc.yaml`, settings in `ml/params.yaml`); the single steps below are for debugging. With `task up PROFILES=ml` running, evaluations are logged to MLflow at http://127.0.0.1:5000.
 
 | Command                    | What it does                                                                                    |

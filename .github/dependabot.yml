@@ -75,3 +75,10 @@ updates:
       - dependency-name: log-anomaly-platform/*
     commit-message:
       prefix: chore(deps)
+
+  - package-ecosystem: terraform
+    directory: /deploy/terraform/oci
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: chore(deps)

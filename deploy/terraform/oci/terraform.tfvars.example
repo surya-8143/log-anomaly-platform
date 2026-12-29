@@ -1,0 +1,5 @@
+# Copy to terraform.tfvars, which git ignores.
+region         = "ap-mumbai-1" # the account's home region
+compartment_id = "ocid1.tenancy.oc1.."
+ssh_public_key = "ssh-ed25519 AAAA..." # the content of the .pub file
+ssh_from       = "203.0.113.7/32"      # your address: https://ifconfig.me, and /32 after it

@@ -639,3 +639,34 @@ tasks:
     interactive: true
     cmds:
       - uv run python scripts/k8s.py kubectl {{.CLI_ARGS}}
+
+  # ---------------------------------------------------------------- The machine at Oracle (Phase 11)
+  # Described in deploy/terraform/oci (ADR 0097), and made with your own account.
+  infra:check:
+    desc: "Format, validity, lint and tests of the Terraform files, on a made-up Oracle: no account needed (needs terraform and tflint; the first run downloads Oracle's plugin, 70 MB)"
+    dir: deploy/terraform/oci
+    env: { CHECKPOINT_DISABLE: "1" } # no question to HashiCorp about newer versions
+    vars:
+      TFLINT: # installed, or unpacked into .cache/tools/tflint
+        sh: command -v tflint || echo "{{.ROOT_DIR}}/.cache/tools/tflint/tflint"
+    cmds:
+      - terraform fmt -check -diff -recursive
+      - terraform init -backend=false -input=false -lockfile=readonly
+      - terraform validate
+      - '"{{.TFLINT}}"'
+      - terraform test
+
+  infra:plan:
+    desc: "What would change at Oracle, without changing it (needs your account: docs/oracle.md)"
+    dir: deploy/terraform/oci
+    env: { CHECKPOINT_DISABLE: "1" }
+    cmds:
+      - terraform init -input=false -lockfile=readonly -backend-config=backend.hcl
+      - terraform plan -out=machine.tfplan
+
+  infra:apply:
+    desc: "Make exactly what the last `task infra:plan` showed"
+    dir: deploy/terraform/oci
+    env: { CHECKPOINT_DISABLE: "1" }
+    cmds:
+      - terraform apply machine.tfplan

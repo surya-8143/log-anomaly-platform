@@ -1,0 +1,42 @@
+# The machine at Oracle, as Terraform describes it (deploy/terraform/oci, ADR 0097): formatted,
+# valid, linted, and tested on an Oracle that is made up. No account is needed, and nothing is
+# made: CI has no key to Oracle, so making the machine is done on the laptop (`task infra:plan`).
+#
+# ci.yml calls it when these files change. It can also be started by hand (Actions, terraform,
+# Run workflow), on any branch.
+name: terraform
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install Task
+        uses: go-task/setup-task@a00fbb05ce67b35648be3c78cbc9fd85354c757e # v2.2.0
+        with:
+          version: 3.55.0
+
+      # The same versions as on the laptop.
+      - name: Install Terraform
+        uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: 1.17.3
+          terraform_wrapper: false # it would hide how a command ended
+
+      - name: Install TFLint
+        uses: terraform-linters/setup-tflint@6ffdbaa3be476b3431f7275c26966ef32ff60337 # v6.3.2
+        with:
+          tflint_version: v0.66.0
+
+      - name: Format, validity, lint and tests
+        run: task infra:check

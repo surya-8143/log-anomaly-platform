@@ -61,6 +61,7 @@ READS: dict[str, tuple[str, ...]] = {
     "deploy/tests/test_helm.py": ("loadtest/src/", "observability/"),
     # It asks the same version of Kubernetes as the cluster's.
     "deploy/tests/test_charts_on_kubernetes.py": ("scripts/k8s.py",),
+    "deploy/tests/test_machine.py": ("scripts/k8s.py",),  # and so does the machine at Oracle
     # Which numbers the services publish, for the alerts and dashboards that ask for them.
     "deploy/tests/test_observability.py": ("observability/", "services/"),
     "ml": ("services/detector/tests/fixtures/",),  # `logad record-behaviour` writes them
@@ -80,8 +81,9 @@ KNOWN = ("e2e", "observability")
 
 # What the running platform is made of: the images, and what the end-to-end test starts.
 STACK = ("libs/", "services/", "dashboard/", "loadtest/", "deploy/", "e2e/")
-# In one of those folders, and read by Kubernetes only: not by Compose, which both start.
-CHARTS = ("deploy/helm/", "deploy/k8s/")
+# In one of those folders, and read by Kubernetes or Terraform only: not by Compose, which both
+# start.
+NOT_COMPOSE = ("deploy/helm/", "deploy/k8s/", "deploy/terraform/")
 # In the detector's tests, and what the end-to-end test runs it with (deploy/e2e/compose.yml).
 MODELS = "services/detector/tests/fixtures/deployed/"
 
@@ -94,6 +96,7 @@ class Plan:
     images: bool  # build the images, scan them, and start the API and the dashboard from them
     e2e: bool  # the end-to-end tests
     ml: bool  # the models' quality gate, and ml's tests on Kaggle's Python
+    terraform: bool  # the machine at Oracle
     why: dict[str, str]  # a file that affects each component
 
 
@@ -213,7 +216,7 @@ def plan(changed: Iterable[str]) -> Plan:
     running = [
         path
         for path in files
-        if path.startswith(STACK) and not path.startswith(CHARTS) and not is_test(path)
+        if path.startswith(STACK) and not path.startswith(NOT_COMPOSE) and not is_test(path)
     ]
     # The dashboard's image is built with the types. The scan looks at the images (ADR 0084).
     in_images = [path for path in files if path.startswith(("contracts/ts/", "scripts/scan.py"))]
@@ -224,12 +227,13 @@ def plan(changed: Iterable[str]) -> Plan:
         images=bool(running or in_images),
         e2e=bool(running or e2e),
         ml="ml" in why,
+        terraform=any(path.startswith("deploy/terraform/") for path in files),
         why=why,
     )
 
 
 def everything(because: str) -> Plan:
-    return Plan(components(), True, True, True, dict.fromkeys(components(), because))
+    return Plan(components(), True, True, True, True, dict.fromkeys(components(), because))
 
 
 # ---------------------------------------------------------------- the command
@@ -263,6 +267,7 @@ def outputs(plan: Plan) -> dict[str, str]:
         "images": json.dumps(plan.images),
         "e2e": json.dumps(plan.e2e),
         "ml": json.dumps(plan.ml),
+        "terraform": json.dumps(plan.terraform),
     }
 
 
@@ -274,7 +279,12 @@ def report(plan: Plan) -> str:
         lines += [f"| {component} | `{path}` |" for component, path in plan.why.items()]
     else:
         lines.append("No component's tests.")
-    also = {"images": plan.images, "end-to-end tests": plan.e2e, "models' quality gate": plan.ml}
+    also = {
+        "images": plan.images,
+        "end-to-end tests": plan.e2e,
+        "models' quality gate": plan.ml,
+        "Terraform": plan.terraform,
+    }
     lines += ["", ", ".join(f"{name}: {'yes' if on else 'no'}" for name, on in also.items()) + "."]
     return "\n".join(lines) + "\n"
 

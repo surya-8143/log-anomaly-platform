@@ -133,6 +133,7 @@ def test_several_files_affect_what_each_does() -> None:
         ("deploy/otel-collector/config.yaml", True, True),
         ("deploy/helm/shop/values.yaml", False, False),  # Compose does not read the charts
         ("deploy/k8s/namespaces.yaml", False, False),
+        ("deploy/terraform/oci/machine.tf", False, False),
         ("observability/grafana/dashboards/shop.json", False, False),  # not in either
         ("e2e/tests/chaos-run.spec.ts", False, True),
         ("deploy/tests/stack_testing.py", False, True),
@@ -160,6 +161,12 @@ def test_the_end_to_end_tests_follow_every_file_their_stack_reads() -> None:
     for path in affected.tracked():
         if path.startswith(tuple(read)) and not path.endswith(".test.ts"):
             assert plan([path]).e2e, path
+
+
+def test_terraform_runs_for_its_own_files() -> None:
+    assert plan(["deploy/terraform/oci/tests/free_and_closed.tftest.hcl"]).terraform
+    assert plan([".github/workflows/terraform.yml"]).terraform
+    assert not plan(["deploy/helm/shop/values.yaml"]).terraform
 
 
 def test_ml_runs_on_kaggles_python_whenever_ml_is_tested() -> None:
@@ -284,7 +291,7 @@ def test_it_writes_what_the_workflow_reads(
         monkeypatch.setenv(variable, str(tmp_path.parent / variable))
     assert affected.main(["--base", base]) == 0
     written = (tmp_path.parent / "GITHUB_OUTPUT").read_text(encoding="utf-8")
-    assert written == "tests=a b\nimages=true\ne2e=true\nml=false\n"
+    assert written == "tests=a b\nimages=true\ne2e=true\nml=false\nterraform=false\n"
     page = (tmp_path.parent / "GITHUB_STEP_SUMMARY").read_text(encoding="utf-8")
     assert "| libs/a | `libs/b/src/b/core.py` |" in page
     assert "libs/c" not in page
@@ -342,8 +349,9 @@ def test_the_workflow_reads_what_the_script_writes() -> None:
         "ml": "needs.affected.outputs.ml == 'true'",
         "images": "needs.affected.outputs.images == 'true'",
         "e2e": "needs.affected.outputs.e2e == 'true'",
+        "terraform": "needs.affected.outputs.terraform == 'true'",
     }
-    assert written == {"tests": "", "images": "false", "e2e": "false", "ml": "false"}
+    assert set(written.values()) == {"", "false"}
 
 
 def test_the_security_scans_follow_the_change_and_the_quick_ones_always_run() -> None:

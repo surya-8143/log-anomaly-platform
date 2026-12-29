@@ -1,0 +1,5 @@
+# Where Terraform keeps what it knows. Copy to backend.hcl, which git ignores.
+bucket    = "terraform"
+namespace = "" # Object Storage's name for the account: on the page of the bucket
+region    = "ap-mumbai-1"
+key       = "log-anomaly/terraform.tfstate"
