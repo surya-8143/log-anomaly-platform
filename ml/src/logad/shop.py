@@ -35,7 +35,7 @@ import logging
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
 import polars as pl
@@ -50,12 +50,17 @@ from logad.schemas import (
     validated,
 )
 
+if TYPE_CHECKING:
+    import psycopg
+
 log = logging.getLogger(__name__)
 
 #: The laptop's platform-db, as Compose publishes it (the password is the local default).
 DEFAULT_DATABASE_URL = "postgresql://platform:platform-local@127.0.0.1:5434/platform"
 EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 ERROR_LEVELS = ("error", "fatal")
+#: What is counted in a window, besides its keys.
+COUNTS = ("lines", "errors", "warnings", "requests", "server_errors")
 
 #: The lines' columns as read from platform-db, before keys and labels.
 READ_COLUMNS: dict[str, pl.DataType] = {
@@ -232,15 +237,14 @@ def build_windows(events: pl.DataFrame, period: Period) -> tuple[pl.DataFrame, i
             duration_max_ms=duration.max(),
         )
     )
-    counts = ["lines", "errors", "warnings", "requests", "server_errors"]
     windows = (
         grid.join(filled, on=["start", "service"], how="left")
         .with_columns(
             pl.col("keys").fill_null(pl.lit([], dtype=pl.List(pl.String))),
-            *(pl.col(name).fill_null(0) for name in counts),
+            *(pl.col(name).fill_null(0) for name in COUNTS),
             end=pl.col("start").dt.offset_by(period.every),
         )
-        .select("service", "start", "end", "keys", *counts, pl.selectors.starts_with("duration_"))
+        .select("service", "start", "end", "keys", *COUNTS, pl.selectors.starts_with("duration_"))
     )
     active = pl.col("lines").sum().over("start") > 0
     kept = windows.filter(active).sort("start", "service")
@@ -301,6 +305,28 @@ def where(database_url: str) -> str:
     return f"{url.hostname}:{url.port or 5432}{url.path}"
 
 
+def connect(database_url: str) -> psycopg.Connection[Any]:
+    """platform-db, with every time in UTC; UnreachableError if it does not answer. Needs the
+    `platform` extra (psycopg)."""
+    import psycopg  # only the commands that read platform-db need it
+
+    try:
+        return psycopg.connect(
+            conninfo(database_url), connect_timeout=10, options="-c timezone=UTC"
+        )
+    except psycopg.OperationalError as error:
+        raise UnreachableError(
+            f"platform-db at {where(database_url)} is not answering; start it with"
+            f" `task up PROFILES=pipeline` ({str(error).strip()})"
+        ) from error
+
+
+def has_table(connection: psycopg.Connection[Any], table: str) -> bool:
+    """Whether platform-db has `table` ("schema.name"): each service makes its own."""
+    found = connection.execute("SELECT to_regclass(%s) IS NOT NULL", (table,)).fetchone()
+    return bool(found and found[0])
+
+
 #: chaos.faults' columns as read (FAULTS_SQL).
 FAULT_COLUMNS: dict[str, pl.DataType] = {
     "id": pl.Int64(),
@@ -321,6 +347,16 @@ def faults_frame(rows: list[tuple[Any, ...]], until: datetime, margin_s: int) ->
     )
 
 
+def read_faults(
+    connection: psycopg.Connection[Any], period: Period, margin_s: int
+) -> list[tuple[Any, ...]]:
+    """The faults that label the period (FAULT_COLUMNS); none where chaos never ran."""
+    if not has_table(connection, "chaos.faults"):
+        return []
+    bounds = {"since": period.since, "until": period.until, "margin_s": margin_s}
+    return connection.execute(FAULTS_SQL, bounds).fetchall()
+
+
 @dataclass(frozen=True)
 class Read:
     period: Period
@@ -339,21 +375,9 @@ def read_platform_db(
 ) -> Read:
     """The lines and faults of the period: [since, until), a campaign's, or by default
     everything stored. Needs the `platform` extra (psycopg)."""
-    import psycopg  # only this command talks to Postgres
-
-    try:
-        connected = psycopg.connect(conninfo(database_url), connect_timeout=10)
-    except psycopg.OperationalError as error:
-        raise UnreachableError(
-            f"platform-db at {where(database_url)} is not answering; start it with"
-            f" `task up PROFILES=pipeline` ({str(error).strip()})"
-        ) from error
-    with connected as connection:
-        connection.execute("SET TIME ZONE 'UTC'")
-        chaos = connection.execute("SELECT to_regclass('chaos.faults') IS NOT NULL").fetchone()
-        has_chaos = bool(chaos and chaos[0])
+    with connect(database_url) as connection:
         if campaign is not None:
-            if not has_chaos:
+            if not has_table(connection, "chaos.campaigns"):
                 raise ExportError("platform-db has no chaos schema, so no campaigns")
             found = connection.execute(
                 "SELECT started_at, ended_at FROM chaos.campaigns WHERE id = %s", (campaign,)
@@ -372,11 +396,7 @@ def read_platform_db(
         period = Period.aligned(since, until, window_s)
         bounds = {"since": period.since, "until": period.until}
         rows = connection.execute(EVENTS_SQL, bounds).fetchall()
-        fault_rows = (
-            connection.execute(FAULTS_SQL, {**bounds, "margin_s": margin_s}).fetchall()
-            if has_chaos
-            else []
-        )
+        fault_rows = read_faults(connection, period, margin_s)
     lines = pl.DataFrame(rows, schema=READ_COLUMNS, orient="row")
     return Read(period, lines, faults_frame(fault_rows, period.until, margin_s), campaign)
 

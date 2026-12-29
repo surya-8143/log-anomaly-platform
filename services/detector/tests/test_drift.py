@@ -11,7 +11,15 @@ import numpy as np
 import pytest
 
 from detector.detect import WindowScore
-from detector.drift import LINES_OVER, SCORES_OVER, Drift, DriftWatch, Scored, divergence
+from detector.drift import (
+    LINES_OVER,
+    SCORES_OVER,
+    Drift,
+    DriftWatch,
+    Scored,
+    Written,
+    divergence,
+)
 from detector.models import Models, Normal
 from detector_testing import MINUTE, ORDERS, PAYMENTS, T0, models, window_model, window_score
 
@@ -160,10 +168,43 @@ def test_a_minute_judged_once_more_counts_once() -> None:
 # ---------------------------------------------------------------- after a start, and a new model
 
 
-def test_the_scores_go_on_after_a_restart_and_the_lines_begin_again() -> None:
-    watch = DriftWatch(watched(), [*stored(5, SIX_HOURS, 0.5), *stored(0, 5, 9.0)])
+def written(first: int, count: int, counts: Mapping[str, int]) -> list[Written]:
+    """As platform-db gives them, the latest first."""
+    return [Written(ORDERS, T0 + i * MINUTE, counts) for i in reversed(range(first, first + count))]
 
-    assert watch.now()[ORDERS] == Drift(lines=None, scores=divergence([3, 1], [1, 0]))
+
+def test_both_go_on_after_a_restart() -> None:
+    watch = DriftWatch(
+        watched(),
+        [*stored(5, SIX_HOURS, 0.5), *stored(0, 5, 9.0)],
+        [*written(5, HOUR, {A: 1}), *written(0, 5, {NEW: 99})],
+    )
+
+    assert watch.now()[ORDERS] == Drift(
+        lines=divergence([3, 1], [1, 0]), scores=divergence([3, 1], [1, 0])
+    )
+    assert watch.now()[PAYMENTS] == Drift(None, None)
+
+
+def test_the_lines_read_back_count_whichever_version_scored_them() -> None:
+    now = watched(version=2)
+    watch = DriftWatch(now, stored(0, HOUR, 0.5, version=1), written(0, HOUR, {A: 3, B: 1}))
+    assert watch.now()[ORDERS] == Drift(lines=0.0, scores=None)
+
+    watch.add(now.windows, minutes(HOUR - 1, 1, {NEW: 1}))  # read back already
+
+    assert watch.now()[ORDERS].lines == 0.0
+
+
+def test_the_lines_read_back_leave_in_their_order() -> None:
+    now = watched()
+    before = [*written(HOUR // 2, HOUR // 2, {A: 3, B: 1}), *written(0, HOUR // 2, {NEW: 1})]
+    watch = DriftWatch(now, wrote=before)
+    assert watch.now()[ORDERS].lines != 0.0
+
+    watch.add(now.windows, minutes(HOUR, HOUR // 2, {A: 3, B: 1}))
+
+    assert watch.now()[ORDERS].lines == 0.0
 
 
 def test_the_minutes_read_back_leave_in_their_order() -> None:
@@ -198,9 +239,12 @@ def test_only_minutes_since_this_version_took_over_are_read_back(other: list[Sco
 
 
 def test_a_service_the_model_does_not_know_any_more_is_left_out() -> None:
-    gone = [dataclasses.replace(one, service="shop-gone") for one in stored(0, 3, 0.5)]
+    gone = [dataclasses.replace(one, service="shop-gone") for one in stored(0, SIX_HOURS, 0.5)]
 
-    assert set(DriftWatch(watched(), gone).now()) == {ORDERS, PAYMENTS}
+    wrote = [dataclasses.replace(one, service="shop-gone") for one in written(0, HOUR, {A: 1})]
+
+    nothing = {ORDERS: Drift(None, None), PAYMENTS: Drift(None, None)}
+    assert DriftWatch(watched(), gone, wrote).now() == nothing
 
 
 def test_a_new_model_starts_with_no_scores_but_with_the_lines() -> None:

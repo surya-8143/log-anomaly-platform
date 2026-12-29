@@ -20,6 +20,8 @@
 - **On any database or Kafka error it stops** (crash-only); Compose starts it again.
 - **How far the shop is from the models' training** (drift.py, ADR 0103) is told by the
   metrics, after each batch that closed a window.
+- **What the next models learn from** (training.py, ADR 0104) is stored with the verdicts,
+  once a minute is final, and deleted after ``TRAINING_DAYS``.
 - **The models** are the versions the registry's alias points at (champion.py, ADR
   0038). Every so often it asks again, and swaps in a version the alias has moved to,
   between two batches. What it loaded, swapped in or refused is stored as model events
@@ -33,7 +35,7 @@ import signal
 import threading
 import time
 from collections.abc import Callable, Sequence
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from functools import partial
 from types import FrameType
 from typing import Any, Literal, Protocol
@@ -53,11 +55,12 @@ from detector import metrics
 from detector.champion import MANIFESTS, TRACES, WINDOWS, Champions, Registry
 from detector.config import SERVICE, Settings
 from detector.detect import Detector, Finding, WindowScore
-from detector.drift import SCORES_OVER, DriftWatch
+from detector.drift import LINES_OVER, SCORES_OVER, DriftWatch
 from detector.lines import Line, from_event
 from detector.model_events import ModelEvent
 from detector.models import Models, sha256
 from detector.store import CHUNK, Store
+from detector.training import TrainingMinute
 from detector.verdicts import anomaly_of, kafka_key, to_json
 from detector.windows import window_start
 from py_common import progress
@@ -67,6 +70,7 @@ from py_common.logs import get_logger
 logger = get_logger()
 
 LAG_EVERY_S = 5.0  # how often the consumer lag metric is refreshed
+RETENTION_EVERY_S = 3_600.0  # how often what is too old for the training is deleted
 FLUSH_TIMEOUT_S = 30.0  # how long the anomalies topic may take to confirm a chunk
 
 # What signal.signal takes and returns.
@@ -134,7 +138,11 @@ class Verdicts(Protocol):
     """The part of the store the loop uses (store.py)."""
 
     def save(
-        self, scores: Sequence[WindowScore], found: Sequence[Anomaly], scored_at: datetime
+        self,
+        scores: Sequence[WindowScore],
+        found: Sequence[Anomaly],
+        scored_at: datetime,
+        training: Sequence[TrainingMinute] = ...,
     ) -> int: ...
     def unpublished(self, limit: int = CHUNK) -> list[Anomaly]: ...
     def mark_published(self, anomaly_ids: Sequence[str], published_at: datetime) -> None: ...
@@ -192,9 +200,13 @@ def serve(settings: Settings, stop: threading.Event) -> None:
                 partitions = _partitions(consumer, settings.parsed_topic)
                 _partitions(consumer, settings.anomalies_topic)
                 consumer.assign([TopicPartition(settings.parsed_topic, p) for p in partitions])
-                detector = Detector(models, sources=[str(p) for p in partitions])
+                detector = Detector(models, None, [str(p) for p in partitions], keep_training=True)
                 metrics.running(models)
-                watch = DriftWatch(models, store.last_scores(SCORES_OVER // detector.window))
+                watch = DriftWatch(
+                    models,
+                    store.last_scores(SCORES_OVER // detector.window),
+                    store.last_lines(LINES_OVER // detector.window),
+                )
                 metrics.drift(watch.now())
                 resent = publish(store, producer, settings.anomalies_topic)  # a crash's
                 logger.info(
@@ -206,7 +218,10 @@ def serve(settings: Settings, stop: threading.Event) -> None:
                     traces_version=models.trace_version,
                     resent=resent,
                 )
-                chores = [Every(LAG_EVERY_S, partial(_update_lag, consumer))]
+                chores = [
+                    Every(LAG_EVERY_S, partial(_update_lag, consumer)),
+                    Every(RETENTION_EVERY_S, partial(forget, store, settings.training_days)),
+                ]
                 if champions is not None:
                     check = partial(reload, champions, detector, store)
                     chores.append(Every(settings.model_check_s, check))
@@ -220,6 +235,19 @@ def serve(settings: Settings, stop: threading.Event) -> None:
         server.shutdown()
         if champions is not None:
             champions.registry.close()
+
+
+class Kept(Protocol):
+    """Where what the training needs is kept (store.py's training tables)."""
+
+    def drop_training(self, before: datetime) -> int: ...
+
+
+def forget(store: Kept, days: int, clock: Clock = wall_clock) -> None:
+    """Deletes what the training needs of the minutes more than `days` old."""
+    before = clock() - timedelta(days=days)
+    if minutes := store.drop_training(before):
+        logger.info("old training data deleted", minutes=minutes, before=before.isoformat())
 
 
 def from_folders(settings: Settings, at: datetime) -> list[ModelEvent]:
@@ -274,7 +302,8 @@ def loop(
         if messages:
             started = time.perf_counter()
             findings = judge(detector, messages)
-            if findings:
+            training = detector.take_training()
+            if findings or training:
                 now = clock()
                 scores = [f for f in findings if isinstance(f, WindowScore)]
                 found = [a for f in findings if (a := anomaly_of(f, now)) is not None]
@@ -282,7 +311,7 @@ def loop(
                 watch.add(detector.models.windows, scores)
                 metrics.drift(watch.now())
                 _log(found)
-                if store.save(scores, found, now):
+                if store.save(scores, found, now, training):
                     publish(store, producer, settings.anomalies_topic, clock)
             judged = detector.judged_until
             if judged is not None:  # a marker once judged time enters a new window

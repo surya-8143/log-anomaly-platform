@@ -23,8 +23,10 @@ Every scored minute counts, alerting or not: the detector does not know what was
 So an outage moves both numbers for a while, and the alerts on them wait for longer than
 one lasts (observability/prometheus/alerts.yml).
 
-There is no number until the time is full. After a restart the scores are read back from
-platform-db; the lines are not stored by minute, and take `LINES_OVER` again. A new model
+There is no number until the time is full. After a restart both are read back from
+platform-db (the lines as they are kept for the training, ADR 0104), so there is no waiting.
+After a longer pause, such as the laptop's night, the hour is made of minutes from before
+and after it for a while: the alert on the lines waits for longer than that. A new model
 starts with no scores, as it scores the same minute differently. The lines stay: they are
 the shop's.
 """
@@ -58,6 +60,15 @@ class Scored:
 
 
 @dataclass(frozen=True)
+class Written:
+    """What a service wrote in a minute before this start, as platform-db has it."""
+
+    service: str
+    start: datetime
+    lines: Mapping[str, int]  # how many of each key
+
+
+@dataclass(frozen=True)
 class Drift:
     """How far a service is from its model's training, 0 to 1; None: not known (yet)."""
 
@@ -77,9 +88,11 @@ class _Recent:
 class DriftWatch:
     """Give it every scored minute with :meth:`add`; :meth:`now` says how things are."""
 
-    def __init__(self, models: Models, last: Iterable[Scored] = ()) -> None:
-        """`last`: the minutes scored before this start, the latest first. Those count that
-        this version scored since it took over."""
+    def __init__(
+        self, models: Models, last: Iterable[Scored] = (), wrote: Iterable[Written] = ()
+    ) -> None:
+        """`last` and `wrote`: the minutes before this start, the latest first. Of the scores
+        those count that this version gave since it took over; of the lines, all."""
         self._model = models.windows
         self._recent = {service: self._nothing() for service in models.windows.services}
         another = set[str]()  # services whose minute before was another version's
@@ -94,6 +107,12 @@ class DriftWatch:
             recent.latest = recent.latest or minute.start
             if not _full(recent.scores):
                 recent.scores.appendleft(minute.score)
+        for written in wrote:
+            if (known := self._recent.get(written.service)) is None:
+                continue  # a service the model does not know
+            known.latest = max(known.latest or written.start, written.start)
+            if not _full(known.lines):
+                known.lines.appendleft(written.lines)
 
     def _nothing(self) -> _Recent:
         minute = self._model.window

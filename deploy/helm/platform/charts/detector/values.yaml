@@ -4,6 +4,7 @@ env:
   DATABASE_URL: &database postgresql+psycopg://platform:$(PLATFORM_DB_PASSWORD)@platform-db:5432/platform
   REGISTRY_URL: http://mlflow:5000
   MODEL_CACHE_DIR: &models /var/lib/detector/models
+  TRAINING_DAYS: 28 # what a retraining learns from (ADR 0104)
   LOG_LEVEL: info
 secrets:
   PLATFORM_DB_PASSWORD: platform-db-password

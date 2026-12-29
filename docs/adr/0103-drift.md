@@ -2,6 +2,7 @@
 
 - **Status:** Accepted. Adds the template mix that [ADR 0067](0067-templates-models-drift.md) left for later, to the model of [ADR 0095](0095-what-the-window-model-must-not-mind.md) and the alerts of [ADR 0093](0093-prometheus-and-grafana.md).
 - **Date:** 2026-12-30
+- **Since [ADR 0104](0104-training-data.md)** the lines are read back after a restart too, not only the scores.
 
 ## Context
 

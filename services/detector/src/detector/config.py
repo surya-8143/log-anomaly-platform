@@ -60,6 +60,9 @@ class Settings(BaseSettings):
     traces_dir: Path = Path("ml/data/models/shop_traces")
     windows_dir: Path = Path("ml/data/models/shop_windows")
     database_url: Annotated[str, AfterValidator(_database_url)] = DEFAULT_DATABASE_URL
+    # Days of every minute's lines and traces, counted, kept for the training (ADR 0104);
+    # what is older is deleted hourly.
+    training_days: int = Field(default=28, ge=1, le=3_650)
     # Prometheus metrics on http://HOST:METRICS_PORT/metrics.
     host: str = "0.0.0.0"  # noqa: S104 (in a container, every interface is the point)
     metrics_port: int = Field(default=8130, ge=0, le=65_535)

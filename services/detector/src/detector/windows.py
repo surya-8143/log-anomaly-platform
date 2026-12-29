@@ -96,15 +96,19 @@ class ServiceWindow:
         known_set = set(known)
         return Counter({k: n for k, n in self.keys.items() if k not in known_set})
 
+    @property
+    def duration_ms(self) -> tuple[float, float, float] | None:
+        """The requests' durations: median, 95th percentile and maximum. None without any."""
+        if not self.durations:
+            return None
+        values = sorted(self.durations)
+        return quantile(values, 0.5), quantile(values, 0.95), values[-1]
+
     def row(self, keys: Sequence[str]) -> Row:
         """The features of a model trained on `keys`, in ``expected_features`` order."""
         unseen = sum(self.unseen(keys).values())
         counts = [self.lines, self.errors, self.warnings, self.requests, self.server_errors]
-        if self.durations:
-            values = sorted(self.durations)
-            durations = [quantile(values, 0.5), quantile(values, 0.95), values[-1]]
-        else:
-            durations = [0.0, 0.0, 0.0]
+        durations = self.duration_ms or (0.0, 0.0, 0.0)
         return np.asarray(
             [*(self.keys[k] for k in keys), unseen, *counts, *durations], dtype=np.float64
         )

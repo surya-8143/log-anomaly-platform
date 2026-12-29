@@ -33,6 +33,7 @@ from detector.detect import ONE_SOURCE, Detector, Finding, WindowScore
 from detector.lines import Line, from_event
 from detector.runner import judge, publish, send_progress
 from detector.store import CHUNK
+from detector.training import TrainingMinute
 from detector.verdicts import anomaly_of
 from detector_testing import PAYMENTS, SEEN, T0, models, trace_anomaly, window_score
 from py_common.contracts import Anomaly, IngestProgress, ParsedLogEvent
@@ -121,7 +122,11 @@ class Outbox:
         self._waiting = list(anomalies)
 
     def save(
-        self, scores: Sequence[WindowScore], found: Sequence[Anomaly], scored_at: datetime
+        self,
+        scores: Sequence[WindowScore],
+        found: Sequence[Anomaly],
+        scored_at: datetime,
+        training: Sequence[TrainingMinute] = (),
     ) -> int:
         raise AssertionError("publish stores nothing")
 

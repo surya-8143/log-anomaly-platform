@@ -416,8 +416,8 @@ stages:
       size: 7136
     - path: src/logad/shop_windows.py
       hash: md5
-      md5: d1c47916f57f894ada11e94f4ba314a3
-      size: 37832
+      md5: 36d2a3825debb085151de0808aa184d1
+      size: 38869
     params:
       params.yaml:
         shop_windows:
@@ -469,12 +469,12 @@ stages:
       size: 12811
     - path: src/logad/shop_traces.py
       hash: md5
-      md5: f3470edca29e2409c11afe1192ce4e2a
-      size: 29257
+      md5: 220eca02e9db6400ad5d6dae40a2a8c4
+      size: 29453
     - path: src/logad/shop_windows.py
       hash: md5
-      md5: d1c47916f57f894ada11e94f4ba314a3
-      size: 37832
+      md5: 36d2a3825debb085151de0808aa184d1
+      size: 38869
     params:
       params.yaml:
         shop_traces:

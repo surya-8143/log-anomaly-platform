@@ -11,6 +11,8 @@ Each anomaly goes to the `anomalies` topic and to platform-db's `detector` schem
 
 The models are the versions MLflow's alias `champion` points at. They are fetched at start, then the alias is checked again every 30 s, and a new version is swapped in without a restart. A version whose files fail their checks is refused, and the running models stay. With MLflow down, a restart loads the versions it loaded last from its cache ([ADR 0038](../../docs/adr/0038-detector-models-from-the-registry.md)).
 
+It also keeps what the next models learn from: every minute it judged, counted by kind of line and of request, for four weeks ([ADR 0104](../../docs/adr/0104-training-data.md)). `task ml:training-data` reads them and says which minutes were normal.
+
 ## Run it
 
 - In Compose, with the shop, the pipeline and MLflow: `task up PROFILES=shop,pipeline,ml,detector`. The models must be registered first: `task ml:train-shop`, then `task ml:register-shop`. Their files are kept in the volume `detector-models`.
@@ -19,7 +21,7 @@ The models are the versions MLflow's alias `champion` points at. They are fetche
 - Metrics: http://127.0.0.1:8130/metrics. How far behind real time it is: `time() - detector_watermark_timestamp_seconds`.
 - What it found: `task detector:anomalies`, or the `anomalies` topic in Redpanda Console (http://127.0.0.1:8085).
 
-Settings are environment variables (`config.py`): `KAFKA_BROKERS`, `DATABASE_URL`, `REGISTRY_URL`, `MODEL_ALIAS` (`champion`), `MODEL_CACHE_DIR`, `MODEL_CHECK_S` (30), `START_FROM` (`latest` or `earliest`, for a group that has read nothing yet), `METRICS_PORT` and others. `MODELS_FROM=folders` loads two folders instead (`TRACES_DIR`, `WINDOWS_DIR`), as most tests do.
+Settings are environment variables (`config.py`): `KAFKA_BROKERS`, `DATABASE_URL`, `REGISTRY_URL`, `MODEL_ALIAS` (`champion`), `MODEL_CACHE_DIR`, `MODEL_CHECK_S` (30), `TRAINING_DAYS` (28), `START_FROM` (`latest` or `earliest`, for a group that has read nothing yet), `METRICS_PORT` and others. `MODELS_FROM=folders` loads two folders instead (`TRACES_DIR`, `WINDOWS_DIR`), as most tests do.
 
 ## Code
 
@@ -30,6 +32,8 @@ Settings are environment variables (`config.py`): `KAFKA_BROKERS`, `DATABASE_URL
 | `models.py`   | Loads both models from their folders and checks every file against its manifest               |
 | `champion.py` | The versions `champion` points at, from MLflow's REST API, into the cache; the 30 s check     |
 | `detect.py`   | The streaming core: lines in; scored windows and anomalous traces out                         |
+| `training.py` | What it keeps of each minute for the next models (ADR 0104)                                   |
+| `drift.py`    | How far the shop has moved from what the models learned (ADR 0103)                            |
 | `verdicts.py` | Alerts as messages for the `anomalies` topic (`contracts/anomalies.schema.json`, ADR 0036)    |
 | `store.py`    | The `detector` schema in platform-db: every scored window, every anomaly; the outbox and lock |
 | `runner.py`   | The Kafka loop: read, judge, store, send, mark as read                                        |
