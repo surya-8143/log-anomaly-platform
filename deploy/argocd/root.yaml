@@ -1,6 +1,6 @@
 # The first thing that Argo CD is given, by hand and once (ADR 0099): where the list is of all
-# the others. That is the chart in this folder, with the commit and the images from the branch
-# `deploy` as its settings (ADR 0085).
+# the others. That is the chart in this folder. Each release puts a copy of it on the branch
+# `deploy`, next to the commit and the images that are its settings (ADR 0085).
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
@@ -8,15 +8,12 @@ metadata:
   namespace: argocd
 spec:
   project: default
-  sources:
-    - repoURL: https://github.com/surya-8143/log-anomaly-platform
-      targetRevision: main
-      path: deploy/argocd
-      helm:
-        valueFiles: [$deploy/images.json]
-    - repoURL: https://github.com/surya-8143/log-anomaly-platform
-      targetRevision: deploy
-      ref: deploy
+  source:
+    repoURL: https://github.com/surya-8143/log-anomaly-platform
+    targetRevision: deploy
+    path: argocd
+    helm:
+      valueFiles: [/images.json]
   destination:
     server: https://kubernetes.default.svc
     namespace: argocd

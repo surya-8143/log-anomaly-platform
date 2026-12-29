@@ -77,13 +77,14 @@ def installed(told: Any, charts: Path, tmp_path_factory: pytest.TempPathFactory)
 
 
 # ---------------------------------------------------------------- the root
-def test_the_root_reads_the_list_that_is_published() -> None:
+def test_the_root_reads_what_a_release_publishes() -> None:
+    """All of it from one branch: Argo CD takes no settings from another one of the same
+    repository."""
     root = yaml.safe_load((ARGO / "root.yaml").read_text(encoding="utf-8"))
-    chart, listing = root["spec"]["sources"]
-    assert (chart["repoURL"], chart["targetRevision"]) == (GITHUB, "main")
-    assert ROOT / chart["path"] == ARGO
-    assert (listing["repoURL"], listing["targetRevision"]) == (GITHUB, release.BRANCH)
-    assert chart["helm"]["valueFiles"] == [f"${listing['ref']}/{release.LIST}"]
+    source = root["spec"]["source"]
+    assert (source["repoURL"], source["targetRevision"]) == (GITHUB, release.BRANCH)
+    assert source["path"] == release.ARGO == ARGO.name
+    assert source["helm"]["valueFiles"] == [f"/{release.LIST}"]
     assert root["metadata"]["namespace"] == root["spec"]["destination"]["namespace"] == "argocd"
     assert root["spec"]["syncPolicy"]["automated"] == {"prune": True, "selfHeal": True}
 

@@ -66,8 +66,8 @@ def kubectl(k3s: DockerContainer) -> Kubectl:
     """Runs a command with documents as its input: how it ended, and what it said."""
 
     def ask(command: str, documents: Any) -> tuple[int, str]:
-        sent = yaml.safe_dump_all(documents)
-        return run(k3s, f"kubectl {command} --filename - 2>&1 <<'END'\n{sent}\nEND")
+        k3s.copy_into_container(yaml.safe_dump_all(documents).encode(), "/documents.yaml")
+        return run(k3s, f"kubectl {command} --filename /documents.yaml 2>&1")
 
     namespaces = (ROOT / "deploy/k8s/namespaces.yaml").read_text(encoding="utf-8")
     code, told = ask("apply", yaml.safe_load_all(namespaces))

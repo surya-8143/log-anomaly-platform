@@ -206,9 +206,16 @@ def git(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[..., str]:
     def git(*args: str) -> str:
         return scan.output("git", "-c", "user.name=t", "-c", "user.email=t@example.com", *args)
 
-    git("commit", "--quiet", "--allow-empty", "--message", "first")
+    write(tmp_path / "here/deploy/argocd/Chart.yaml", "name: argocd")
+    git("add", ".")
+    git("commit", "--quiet", "--message", "first")
     git("push", "--quiet", "origin", "HEAD:main")
     return git
+
+
+def write(file: Path, text: str) -> None:
+    file.parent.mkdir(parents=True, exist_ok=True)
+    file.write_text(text, encoding="utf-8")
 
 
 def listing(commit: str) -> dict[str, Any]:
@@ -226,10 +233,23 @@ def test_the_list_is_a_branch_of_its_own_with_a_commit_for_each_release(
     assert history[0] == f"deploy: images of {'b' * 12}|github-actions[bot]"
     git("fetch", "--quiet", "--unshallow", "origin", "deploy")
     assert len(git("log", "--format=%H", "FETCH_HEAD").splitlines()) == 2
-    assert git("ls-tree", "--name-only", "FETCH_HEAD").split() == ["README.md", "images.json"]
+    there = git("ls-tree", "-r", "--name-only", "FETCH_HEAD").split()
+    assert there == ["README.md", "argocd/Chart.yaml", "images.json"]
     # Nothing of it is here or on main.
     assert git("status", "--porcelain") == ""
-    assert git("ls-tree", "--name-only", "origin/main") == ""
+    assert git("ls-tree", "--name-only", "origin/main").split() == ["deploy"]
+
+
+def test_argo_cd_gets_what_was_in_the_released_commit(git: Callable[..., str]) -> None:
+    file = scan.ROOT / "deploy/argocd/Chart.yaml"
+    write(file, "name: argocd # newer")
+    git("commit", "--quiet", "--all", "--message", "second")
+    write(file, "name: argocd # not committed")
+
+    release.record(listing("a" * 40))
+
+    git("fetch", "--quiet", "origin", "deploy")
+    assert git("show", "FETCH_HEAD:argocd/Chart.yaml") == "name: argocd # newer"
 
 
 def test_the_commit_to_build_again_is_the_listed_one(
