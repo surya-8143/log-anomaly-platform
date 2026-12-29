@@ -451,6 +451,9 @@ log-anomaly-platform/
   - [x] 11.2 A free DuckDNS subdomain (or a GitHub Student Pack domain). cert-manager with Let's Encrypt for HTTPS; Traefik ingress (built into k3s).
     - Done ([ADR 0098](adr/0098-the-way-in-from-the-internet.md)): Traefik fetches and renews the certificate itself, so there is no cert-manager. Only the dashboard is public, and each visitor keeps their own limit for signing in. Tried on k3d with Let's Encrypt's test server; the owner sets the real name once there is a machine ([guide](oracle.md)). The tests render Traefik's own chart with our settings: it had left one out without a word. 36 planted mistakes, all noticed.
   - [ ] 11.3 Argo CD, set up app-of-apps in `deploy/argocd`, syncs the charts from `main` and the images from the branch `deploy` (ADR 0085). Secrets go in the repo encrypted with Sealed Secrets (check the image is still published).
+    - [x] (a) Argo CD ([ADR 0099](adr/0099-argo-cd.md)). Unlike planned, charts and images are both from the commit that the branch `deploy` names, so they always fit together. Tried on k3d with this repository on GitHub: what is changed by hand is put back within 3 seconds, a step back is one commit, and a release that forgets a chart deletes nothing. 34 planted mistakes; one was missed at first and has a test now.
+    - [ ] (b) Sealed Secrets, and the owner's commands for the server.
+    - [ ] (c) The server runs only images whose signature is ours (ADR 0085 asked for it).
   - [ ] 11.4 A nightly `pg_dump` CronJob backs up to OCI Object Storage.
   - Notes: A1 capacity can be unavailable in some regions, so retry. Oracle may reclaim _idle_ Always Free VMs; this platform runs continuously.
 - **Fallback (no card):**

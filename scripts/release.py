@@ -56,15 +56,18 @@ COSIGN = (
 
 BRANCH = "deploy"
 LIST = "images.json"
+ARGO = "argocd"  # what Argo CD reads there (ADR 0099): deploy/argocd, as it was in that commit
 ABOUT = f"""# What is deployed
 
 `{LIST}` names the images that `release.yml` published last, and the commit of `main` they were
-built from. The workflow writes this branch: one commit for each release, nothing else.
+built from. `{ARGO}` is what Argo CD installs with them, from the same commit. The workflow
+writes this branch: one commit for each release, nothing else.
 
 To go back to an earlier release, revert the commit here. The next merge to `main` publishes
 new images and lists those.
 
-How it works: [ADR 0085](https://github.com/{REPOSITORY}/blob/main/docs/adr/0085-signed-images.md).
+How it works: [ADR 0085](https://github.com/{REPOSITORY}/blob/main/docs/adr/0085-signed-images.md),
+[ADR 0099](https://github.com/{REPOSITORY}/blob/main/docs/adr/0099-argo-cd.md).
 """
 BOT = ("github-actions[bot]", "41898282+github-actions[bot]@users.noreply.github.com")
 AT_ONCE = 4  # images handled at the same time
@@ -203,8 +206,8 @@ def signed_contents(service: str, digest: str) -> str:
 
 
 def record(listing: dict[str, Any]) -> None:
-    """Commit the list to its branch, without touching the files here. The first time, the
-    branch begins with it."""
+    """Commit the list to its branch, with what Argo CD needs of this commit, and without
+    touching the files here. The first time, the branch begins with it."""
     there = run("git", "ls-remote", "--exit-code", "origin", f"refs/heads/{BRANCH}")
     if there.returncode not in (0, 2):  # 2: there is none
         raise SystemExit(f"git cannot reach GitHub: {there.stderr.strip()}")
@@ -213,6 +216,8 @@ def record(listing: dict[str, Any]) -> None:
         output("git", "fetch", "--quiet", "--depth=1", "origin", BRANCH)
     files = {LIST: json.dumps(listing, indent=2) + "\n", "README.md": ABOUT}
     entries = [f"100644 blob {stored('hash-object', text)}\t{name}" for name, text in files.items()]
+    folder = output("git", "rev-parse", f"HEAD:deploy/{ARGO}").strip()  # git has it already
+    entries.append(f"040000 tree {folder}\t{ARGO}")
     tree = stored("mktree", "\n".join(entries) + "\n")
     who = ("-c", f"user.name={BOT[0]}", "-c", f"user.email={BOT[1]}")
     message = f"deploy: images of {listing['commit'][:12]}"

@@ -1,0 +1,4 @@
+apiVersion: v2
+name: argocd
+description: What Argo CD installs on the server and keeps as it is in the repository (ADR 0099).
+version: 0.1.0

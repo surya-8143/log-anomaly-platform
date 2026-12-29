@@ -6,7 +6,6 @@ import ipaddress
 import json
 import re
 import shutil
-import subprocess
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -15,14 +14,12 @@ import pytest
 import yaml
 
 from chaos_controller.backend import LOGIN, SHOP_SERVICES
-from deploy_testing import ROOT
+from deploy_testing import HELM, RELEASES, ROOT, helm
 
-HELM = ROOT / "deploy/helm"
 COMPOSE: dict[str, dict[str, Any]] = yaml.safe_load(
     (ROOT / "docker-compose.yml").read_text(encoding="utf-8")
 )["services"]
 UMBRELLAS = ["observability", "platform", "shop"]
-RELEASES = ["collector", *UMBRELLAS]  # each installed under its own name, in a namespace of it
 SERVICES = {
     path.name: umbrella
     for umbrella in UMBRELLAS
@@ -64,25 +61,6 @@ FOR_DOCKER = {"COMPOSE_PROJECT"}
 ENTRANCE = "kube-system/traefik"
 PUBLIC = ("platform/dashboard", 8080)
 ALL_PODS = "10.42.0.0/16"  # k3s gives them these addresses
-
-
-def helm(*args: str) -> subprocess.CompletedProcess[str]:
-    program = shutil.which("helm")
-    assert program, "this test needs helm (https://helm.sh)"
-    return subprocess.run(  # noqa: S603 (a fixed program; arguments made here)
-        [program, *args], capture_output=True, encoding="utf-8", check=False
-    )
-
-
-@pytest.fixture(scope="session")
-def charts(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    """A copy, with the library packed as it is now: one packed earlier may be older."""
-    copy = tmp_path_factory.mktemp("charts") / "helm"
-    shutil.copytree(HELM, copy, ignore=shutil.ignore_patterns("*.tgz"))
-    for release in RELEASES:
-        done = helm("dependency", "build", str(copy / release))
-        assert done.returncode == 0, done.stderr
-    return copy
 
 
 def render(

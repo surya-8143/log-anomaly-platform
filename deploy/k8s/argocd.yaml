@@ -1,0 +1,39 @@
+# Argo CD (ADR 0099): makes the cluster what the repository says, and keeps it so. k3s installs
+# its chart, also a newer version of it. What Argo CD installs is in deploy/argocd.
+apiVersion: helm.cattle.io/v1
+kind: HelmChart
+metadata:
+  name: argocd
+  namespace: kube-system
+spec:
+  repo: https://argoproj.github.io/argo-helm
+  chart: argo-cd
+  version: 10.20.14 # Argo CD 3.6.7
+  targetNamespace: argocd
+  valuesContent: |-
+    # Its page is for the owner, through SSH only, which encrypts already.
+    configs:
+      params:
+        server.insecure: true
+    global:
+      networkPolicy: { create: true, defaultDenyIngress: true }
+    controller:
+      resources:
+        requests: { cpu: 100m, memory: 256Mi }
+        limits: { memory: 768Mi }
+    repoServer:
+      resources:
+        requests: { cpu: 50m, memory: 128Mi }
+        limits: { memory: 512Mi }
+    server:
+      resources:
+        requests: { cpu: 10m, memory: 64Mi }
+        limits: { memory: 256Mi }
+    redis:
+      resources:
+        requests: { cpu: 10m, memory: 16Mi }
+        limits: { memory: 128Mi }
+    # Not used: one cluster, one user, and nobody to tell.
+    applicationSet: { replicas: 0 }
+    dex: { enabled: false }
+    notifications: { enabled: false }

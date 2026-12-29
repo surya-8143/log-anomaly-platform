@@ -10,7 +10,7 @@ repos:
       - id: check-yaml
         args: [--allow-multiple-documents]
         # Go templates, not plain YAML; and a Compose file with Compose's own tags (below).
-        exclude: ^(deploy/helm/.*/templates/|deploy/e2e/compose\.yml$)
+        exclude: ^(deploy/(helm/.*|argocd)/templates/|deploy/e2e/compose\.yml$)
       # Compose's tags (!reset, !override) are not plain YAML: syntax only for that file,
       # which the e2e test's quick check also runs through `docker compose config`.
       - id: check-yaml

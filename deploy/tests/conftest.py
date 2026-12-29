@@ -1,13 +1,15 @@
 """Fixtures for the deploy/ tests. The helpers themselves are in deploy_testing.py."""
 
+import shutil
 from collections.abc import Iterator
+from pathlib import Path
 
 import pytest
 from testcontainers.core.container import DockerContainer
 from testcontainers.core.network import Network
 from testcontainers.core.wait_strategies import ExecWaitStrategy
 
-from deploy_testing import ROOT, compose_image
+from deploy_testing import HELM, RELEASES, ROOT, compose_image, helm
 
 
 @pytest.fixture(scope="session")
@@ -36,6 +38,17 @@ def redpanda(network: Network) -> Iterator[DockerContainer]:
     )
     with container:
         yield container
+
+
+@pytest.fixture(scope="session")
+def charts(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """A copy, with the library packed as it is now: one packed earlier may be older."""
+    copy = tmp_path_factory.mktemp("charts") / "helm"
+    shutil.copytree(HELM, copy, ignore=shutil.ignore_patterns("*.tgz"))
+    for release in RELEASES:
+        done = helm("dependency", "build", str(copy / release))
+        assert done.returncode == 0, done.stderr
+    return copy
 
 
 @pytest.fixture

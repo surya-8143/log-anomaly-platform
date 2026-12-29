@@ -201,7 +201,8 @@ def test_a_namespace_for_each_release() -> None:
         one["metadata"]["name"]: one["metadata"]["labels"]["pod-security.kubernetes.io/enforce"]
         for one in yaml.safe_load_all(text)
     }
-    assert enforced == dict.fromkeys(RELEASES, "restricted") | {"collector": "privileged"}
+    also = {"collector": "privileged", "argocd": "restricted"}  # the latter: on a server
+    assert enforced == dict.fromkeys(RELEASES, "restricted") | also
     charts = {path.parent.name for path in (ROOT / "deploy/helm").glob("*/Chart.yaml")}
     assert set(RELEASES) == charts - {"library"}
 

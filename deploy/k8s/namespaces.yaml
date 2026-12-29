@@ -23,3 +23,9 @@ kind: Namespace
 metadata:
   name: collector
   labels: { pod-security.kubernetes.io/enforce: privileged }
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: argocd # on a server only (ADR 0099); on the laptop it stays empty
+  labels: { pod-security.kubernetes.io/enforce: restricted }
