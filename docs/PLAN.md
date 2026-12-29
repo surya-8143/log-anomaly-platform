@@ -440,12 +440,14 @@ log-anomaly-platform/
 
 ### Phase 11: Free cloud deployment + GitOps
 
-- **Primary: Oracle Cloud Always Free Ampere A1** (4 OCPU / 24 GB, ARM). The account needs a card for verification but is not charged.
+- **Primary: Oracle Cloud Always Free Ampere A1** (2 OCPU / 12 GB, ARM; it was 4 / 24 until the middle of 2026). The account needs a card for verification but is not charged. Chosen on 2026-12-29: on k3d the whole platform used 2.5 GB, so it fits.
   - [ ] 11.1 Terraform `deploy/terraform/oci` creates:
     - The network (VCN, subnet), and a security list with SSH only from the user's IP and 80/443 open.
     - The A1 instance, with cloud-init installing k3s.
     - Remote state in OCI Object Storage (through its S3-compatible API).
     - The **user** creates the OCI account and API key. `terraform.yml` in CI runs fmt, validate, tflint and plan.
+    - [x] (a) The files and their tests ([ADR 0097](adr/0097-the-machine-at-oracle.md), [guide](oracle.md)). `terraform test` runs them on an Oracle that is made up: nothing that costs money, only the web open to everybody, and no update that replaces the machine with its databases. Unlike planned, the state is in Terraform's own storage for Oracle, which has a lock, and CI runs no `plan`: that would need a key to the account at GitHub. 28 planted mistakes; ten were missed at first and have a test now.
+    - [ ] (b) Make the machine, once the user has an account.
   - [ ] 11.2 A free DuckDNS subdomain (or a GitHub Student Pack domain). cert-manager with Let's Encrypt for HTTPS; Traefik ingress (built into k3s).
   - [ ] 11.3 Argo CD, set up app-of-apps in `deploy/argocd`, syncs the charts from `main` and the images from the branch `deploy` (ADR 0085). Secrets go in the repo encrypted with Sealed Secrets (check the image is still published).
   - [ ] 11.4 A nightly `pg_dump` CronJob backs up to OCI Object Storage.

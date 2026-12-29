@@ -35,6 +35,7 @@ task k8s:down  # delete it again
 
 - [Implementation plan](docs/PLAN.md)
 - [Testing](docs/testing.md): the layers, what to run, and how to add a test
+- [The free machine at Oracle](docs/oracle.md): how to put the platform on the internet
 - [Architecture decision records](docs/adr/)
 
 ## License

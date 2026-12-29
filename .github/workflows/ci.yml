@@ -2,8 +2,9 @@
 # Jobs: affected (what the change can affect, ADR 0081), lint (ruff, mypy, ESLint, tsc,
 # Prettier, golangci-lint), test (pytest, Vitest, go test, with coverage), test-py313 (the ml
 # tests on Kaggle's Python), ml (the models are as good as recorded, ml.yml), images (the
-# services' Dockerfiles build), e2e (the whole stack in Compose, integration.yml), security
-# (CodeQL, Trivy and gitleaks, security.yml) and ci (whether all of those that ran passed).
+# services' Dockerfiles build), e2e (the whole stack in Compose, integration.yml), terraform (the
+# machine at Oracle, terraform.yml), security (CodeQL, Trivy and gitleaks, security.yml) and ci
+# (whether all of those that ran passed).
 # Every Action is pinned to a commit, with its version beside it: a tag can be moved to other
 # code (ADR 0084). Dependabot moves both.
 # A pull request runs lint, the quick security scans and what it can affect; main runs
@@ -36,6 +37,7 @@ jobs:
       images: ${{ steps.affected.outputs.images }}
       e2e: ${{ steps.affected.outputs.e2e }}
       ml: ${{ steps.affected.outputs.ml }}
+      terraform: ${{ steps.affected.outputs.terraform }}
     steps:
       # A pull request is checked out as its merge into the base, whose first parent is the
       # base: what differs from that is what the pull request changes.
@@ -287,6 +289,13 @@ jobs:
     if: needs.affected.outputs.e2e == 'true'
     uses: ./.github/workflows/integration.yml
 
+  # The machine at Oracle, on an Oracle that is made up (terraform.yml, ADR 0097).
+  terraform:
+    name: terraform
+    needs: affected
+    if: needs.affected.outputs.terraform == 'true'
+    uses: ./.github/workflows/terraform.yml
+
   # Unsafe code, secrets, unsafe settings and known vulnerabilities (security.yml, ADR 0084).
   # Secrets and settings always, the others when the change can affect them.
   security:
@@ -305,7 +314,7 @@ jobs:
   # is what says so.
   ci:
     name: ci
-    needs: [affected, lint, test, test-py313, ml, images, e2e, security]
+    needs: [affected, lint, test, test-py313, ml, images, e2e, terraform, security]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -315,5 +324,5 @@ jobs:
           RESULTS: ${{ join(needs.*.result, ' ') }}
           FAILED: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
         run: |
-          echo "affected, lint, test, test-py313, ml, images, e2e, security: $RESULTS"
+          echo "affected, lint, test, test-py313, ml, images, e2e, terraform, security: $RESULTS"
           test "$FAILED" = false

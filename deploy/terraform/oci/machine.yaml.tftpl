@@ -1,0 +1,35 @@
+#cloud-config
+# What the machine does at its first start, once: it installs k3s. Whether it is done:
+#   ssh ubuntu@<address> cloud-init status --wait --long
+write_files:
+  - path: /etc/rancher/k3s/config.yaml
+    content: |
+      # Kubernetes' login is for root only.
+      write-kubeconfig-mode: "0600"
+      secrets-encryption: true
+
+  - path: /usr/local/sbin/install-k3s
+    permissions: "0755"
+    content: |
+      #!/bin/bash
+      # Two files of one version, and only with the checksums that the repository knows.
+      set -euo pipefail
+      from=https://github.com/k3s-io/k3s
+      cd "$(mktemp -d)"
+      curl -fsSL --retry 10 --retry-all-errors -o k3s \
+        "$from/releases/download/${replace(kubernetes.version, "+", "%2B")}/k3s-arm64"
+      curl -fsSL --retry 10 --retry-all-errors -o install.sh \
+        "$from/raw/${replace(kubernetes.version, "+", "%2B")}/install.sh"
+      sha256sum --check --strict <<'END'
+      ${kubernetes.program}  k3s
+      ${kubernetes.installer}  install.sh
+      END
+      install -m 0755 k3s /usr/local/bin/k3s
+      INSTALL_K3S_SKIP_DOWNLOAD=true sh install.sh
+
+runcmd:
+  # Oracle's Ubuntu refuses everything but SSH, between pods too. Who may come in is decided
+  # by the network's security list, before anything reaches the machine. The rules for what
+  # goes out stay: they keep other users than root away from the machine's disk.
+  - [sh, -c, "iptables -F INPUT && iptables -F FORWARD && netfilter-persistent save"]
+  - [/usr/local/sbin/install-k3s]

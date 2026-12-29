@@ -5,6 +5,7 @@
 *.pem
 *.key
 terraform.tfvars
+backend.hcl
 *.auto.tfvars
 kubeconfig*
 
@@ -60,6 +61,7 @@ mlartifacts/
 deploy/helm/*/charts/*.tgz
 *.tfstate
 *.tfstate.*
+*.tfplan
 .terraform.lock.hcl.bak
 
 # --- Editors and OS ---
