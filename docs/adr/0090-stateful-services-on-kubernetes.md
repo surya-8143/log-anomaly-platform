@@ -88,7 +88,7 @@ The first comparison looked bad: 885 false alarms about purchases. The lines of 
 ## Consequences
 
 - **An update of a database is a pause** of about 15 seconds for everything that uses it.
-- **There is no backup.** The disk is a folder on the one machine. On k3d it is inside the cluster: `k3d cluster delete` deletes it.
+- **There is no backup** on the laptop; a server has one every night ([ADR 0102](0102-nightly-backups.md)). The disk is a folder on the one machine. On k3d it is inside the cluster: `k3d cluster delete` deletes it.
 - **The sizes are not enforced on k3d.** Its storage is a plain folder. What keeps the disks small are the topics' limits and the 7 days that log lines are kept.
 - **A password in the Secret cannot simply be changed.** Postgres reads it only when its disk is empty. That is the same in Compose.
 - **A new major version of Postgres needs its data converted,** also as in Compose.

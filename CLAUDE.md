@@ -153,6 +153,8 @@ The server's passwords (ADR 0100) are in `deploy/sealed`, encrypted with Sealed 
 
 Which images may run on the server (ADR 0101) is in `deploy/policy/images.yaml`, and Kyverno checks it before a pod starts: ours with the signature of `release.yml` on `main`, and other people's by name and version. A new or updated image in a chart needs its line there in the same pull request. Keep `matchConstraints` to pods and their ephemeral containers: with anything more, Kyverno no longer looks at Deployments. No test starts Kyverno, so try a changed rule on k3d.
 
+The nightly backups (ADR 0102): `backup` in a database's chart, a job made by the library (`library.backup`) where `global.backups` has a time (`values-prod.yaml`), and the bucket in `deploy/terraform/oci/backups.tf`. The server's address for it only takes files: never give the server a right to read or delete them. `task server:restore` is for the owner only; what it runs is `REPLACE` in `scripts/server.py`, and `deploy/tests/test_backups.py` tries both ways on a real Postgres. A new database needs its line in `DATABASES` there.
+
 ML (`logad`, run from the repo root). `task ml:repro` runs the whole pipeline (`ml/dvc.yaml`, settings in `ml/params.yaml`); the single steps below are for debugging. With `task up PROFILES=ml` running, evaluations are logged to MLflow at http://127.0.0.1:5000.
 
 | Command                    | What it does                                                                                    |

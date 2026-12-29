@@ -641,7 +641,7 @@ tasks:
       - uv run python scripts/k8s.py kubectl {{.CLI_ARGS}}
 
   # ---------------------------------------------------------------- The machine at Oracle (Phase 11)
-  # What runs on it, through SSH (ADR 0099, 0100). Its address and passwords are in .env.server.
+  # What runs on it, through SSH (ADR 0099, 0100, 0102). Its address and passwords are in .env.server.
   server:install:
     desc: "What a new server needs to install everything by itself; the first run makes .env.server and stops (docs/oracle.md)"
     cmds:
@@ -662,6 +662,12 @@ tasks:
     interactive: true
     cmds:
       - uv run python scripts/server.py open
+
+  server:restore:
+    desc: "Put a nightly copy in place of a database on the server: task server:restore -- platform-db <file> (docs/oracle.md)"
+    interactive: true
+    cmds:
+      - uv run python scripts/server.py restore {{.CLI_ARGS}}
 
   # Described in deploy/terraform/oci (ADR 0097), and made with your own account.
   infra:check:

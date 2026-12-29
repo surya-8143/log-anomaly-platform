@@ -1,4 +1,4 @@
-# Which images may run (ADR 0101): those that release.yml built and signed on main, and seven of
+# Which images may run (ADR 0101): those that release.yml built and signed on main, and eight of
 # other people. Kyverno asks Sigstore's public log; there is no key.
 apiVersion: policies.kyverno.io/v1
 kind: ImageValidatingPolicy
@@ -27,6 +27,7 @@ spec:
   matchImageReferences:
     - expression: >-
         !(ref in [
+          "curlimages/curl:8.24.0",
           "ghcr.io/shopify/toxiproxy:2.13.0",
           "grafana/grafana:13.4.1",
           "grafana/k6:2.4.0",

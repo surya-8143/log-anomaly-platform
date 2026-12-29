@@ -12,7 +12,7 @@ Every release signs its images ([ADR 0085](0085-signed-images.md)), and so far n
 **Before anything starts in one of our four namespaces, Kubernetes asks [Kyverno](https://kyverno.io/).** It allows two kinds of images:
 
 - **Ours:** signed by `release.yml` on `main`, and named by their digest. A tag could be moved after the check.
-- **Seven of other people,** such as Postgres and Grafana, each named with its version.
+- **Seven of other people,** such as Postgres and Grafana, each named with its version. ([ADR 0102](0102-nightly-backups.md) adds an eighth.)
 
 Everything else is refused, whatever its name. The rule is one file, `deploy/policy/images.yaml`. There is no key in it: Kyverno looks into Sigstore's public log, as `task release:verify` does.
 

@@ -17,5 +17,6 @@ resources:
 # and would hide a disk that is mounted anywhere above.
 volume: { path: /var/lib/postgresql/data, size: 1Gi }
 scratch: [/var/run/postgresql]
+backup: { without: [] }
 network:
   from: [toxiproxy]

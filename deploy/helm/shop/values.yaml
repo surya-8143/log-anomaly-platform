@@ -6,3 +6,8 @@ global:
   # The Secret with the passwords and tokens, in the same namespace. The charts only name it:
   # what is in it is never in the repository.
   secret: shop
+  # When each database is copied to a storage far away (ADR 0102), as in cron and in UTC, and
+  # what sends the copy. Without a time there are no copies.
+  backups:
+    schedule: ""
+    image: curlimages/curl:8.24.0

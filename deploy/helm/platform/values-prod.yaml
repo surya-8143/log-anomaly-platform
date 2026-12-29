@@ -1,4 +1,7 @@
 # The platform on a server that is always on (Phase 11): there is always a second copy of the
-# API, so one can be replaced, or moved to another machine, while the other answers.
+# API, so one can be replaced, or moved to another machine, while the other answers. And each
+# night there is a copy of the database.
+global:
+  backups: { schedule: "30 20 * * *" } # 2 o'clock in India
 platform-api:
   scale: { min: 2 }

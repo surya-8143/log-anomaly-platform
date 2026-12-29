@@ -253,21 +253,21 @@ def test_only_encrypted_passwords_are_given(told: Any) -> None:
     kinds = [{"group": "bitnami.com", "kind": "SealedSecret"}]
     assert project["namespaceResourceWhitelist"] == kinds
     assert "clusterResourceWhitelist" not in project
-    assert {one["namespace"] for one in project["destinations"]} >= set(k8s.SECRETS)
+    assert {one["namespace"] for one in project["destinations"]} >= set(server.SECRETS)
 
 
 def test_the_files_have_what_the_pods_ask_for() -> None:
     """Once the owner has written them (`task server:seal`)."""
     files = {file.stem: file for file in server.SEALED.glob("*") if file.name != "README.md"}
-    assert set(files) in (set(), set(k8s.SECRETS))
+    assert set(files) in (set(), set(server.SECRETS))
     for name, file in files.items():
         (one,) = documents(file.read_text("utf-8"))
         assert (file.suffix, one["kind"]) == (".yaml", "SealedSecret")
         assert (one["metadata"]["name"], one["metadata"]["namespace"]) == (name, name)
         # An annotation would let another name or namespace open it.
         assert not one["metadata"].get("annotations")
-        optional = {key for key, value in k8s.SECRETS[name].items() if value in k8s.OPTIONAL}
-        assert set(k8s.SECRETS[name]) - optional <= set(one["spec"]["encryptedData"])
+        optional = {key for key, value in server.SECRETS[name].items() if value in k8s.OPTIONAL}
+        assert set(server.SECRETS[name]) - optional <= set(one["spec"]["encryptedData"])
 
 
 # ---------------------------------------------------------------- the signatures (ADR 0101)

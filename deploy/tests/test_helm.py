@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import server
 import yaml
 
 from chaos_controller.backend import LOGIN, SHOP_SERVICES
@@ -1027,6 +1028,91 @@ def test_with_a_name_only_the_dashboard_is(charts: Path, made: Callable[..., Any
         f"{router}.entrypoints": "websecure",
         f"{router}.tls.certresolver": known,
     }
+
+
+# ---------------------------------------------------------------- the backups (ADR 0102)
+@pytest.fixture(scope="session")
+def on_a_server(charts: Path) -> list[dict[str, Any]]:
+    return [one for umbrella in ("shop", "platform") for one in render(charts, umbrella, "prod")]
+
+
+@pytest.fixture(scope="session")
+def nightly(on_a_server: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """By the database that is copied."""
+    return {
+        one["metadata"]["name"].removesuffix("-backup"): one
+        for one in on_a_server
+        if one["kind"] == "CronJob"
+    }
+
+
+def test_each_database_is_copied_every_night(nightly: dict[str, dict[str, Any]]) -> None:
+    """But MLflow's: without its files it is of no use, and `task server:models` has both."""
+    assert set(nightly) == set(POSTGRES) - {"mlflow-db"} == set(server.DATABASES)
+    for name, job in nightly.items():
+        assert job["metadata"]["namespace"] == server.DATABASES[name][0] == SERVICES[name]
+        spec = job["spec"]
+        assert re.fullmatch(r"\d+ \d+ \* \* \*", spec["schedule"])
+        assert spec["timeZone"] == "Etc/UTC"
+        assert spec["concurrencyPolicy"] == "Forbid"
+        # Without it, a machine that is off at that minute has no copy of that day.
+        assert spec["startingDeadlineSeconds"] >= 6 * 3600
+        assert not spec.get("suspend")
+
+
+def test_the_laptop_sends_nothing_anywhere(rendered: dict[str, list[dict[str, Any]]]) -> None:
+    everything = [one for release in RELEASES for one in rendered[release]]
+    assert "CronJob" not in {one["kind"] for one in everything}
+    assert "backup" not in json.dumps(everything)
+
+
+def test_whoever_sends_the_copy_has_no_password(
+    nightly: dict[str, dict[str, Any]], made: Callable[..., Any]
+) -> None:
+    for name, job in nightly.items():
+        umbrella, database = server.DATABASES[name]
+        pod = job["spec"]["jobTemplate"]["spec"]["template"]["spec"]
+        strict(pod)
+        (dump,), (send,) = pod["initContainers"], pod["containers"]
+        (postgres,) = made("StatefulSet", name)["template"]["spec"]["containers"]
+        # An older pg_dump refuses a newer server.
+        assert dump["image"] == postgres["image"]
+        theirs = settings(postgres)
+        assert settings(dump) == {
+            "PGHOST": name,
+            "PGUSER": theirs["POSTGRES_USER"],
+            "PGDATABASE": theirs["POSTGRES_DB"],
+            "PGPASSWORD": theirs["POSTGRES_PASSWORD"],
+            "PGCONNECT_TIMEOUT": "10",
+        }
+        assert database == theirs["POSTGRES_DB"] == theirs["POSTGRES_USER"]
+        assert "backup-url" in server.SECRETS[umbrella]
+        address = {"name": umbrella, "key": "backup-url", "optional": False}
+        assert [one["valueFrom"]["secretKeyRef"] for one in send["env"] if "valueFrom" in one] == [
+            address
+        ]
+        # Between the two, and only the first one may write.
+        assert writable(dump)["/copy"] == "copy"
+        assert "/copy" not in writable(send)
+        # Not in memory: it grows with the database.
+        (between,) = [one["emptyDir"] for one in pod["volumes"] if one["name"] == "copy"]
+        assert "medium" not in between
+
+
+def test_a_copy_may_go_out_and_nothing_may_come_in(on_a_server: list[dict[str, Any]]) -> None:
+    policies = {
+        one["metadata"]["name"]: one["spec"]
+        for one in on_a_server
+        if one["kind"] == "NetworkPolicy"
+    }
+    for name, (umbrella, _) in server.DATABASES.items():
+        me = f"{umbrella}/{name}-backup"
+        into, out = allowed(policies[f"{name}-backup"], umbrella)
+        assert into == set()
+        assert out == DNS | INTERNET | {(f"{umbrella}/{name}", 5432)}
+        assert (me, 5432) in allowed(policies[name], umbrella)[0]
+        # The database itself still calls nobody.
+        assert allowed(policies[name], umbrella)[1] == DNS
 
 
 # ---------------------------------------------------------------- what Helm refuses

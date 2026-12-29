@@ -24,8 +24,8 @@ There are many quick tests, and only a few that start the whole platform. `task 
 
 | Layer           | What it proves                                                                               | What it needs                                                               | Tests | Time    |
 | --------------- | -------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- | ----: | ------- |
-| **Unit**        | One component's rules: a parser, a verdict, a page as the user sees it                       | Nothing outside its process                                                 | 2,310 | 7 min   |
-| **Integration** | The component works with the real thing: its SQL in Postgres, its offsets in Redpanda        | Docker; Testcontainers starts Postgres, Redpanda, Toxiproxy, MLflow and k3s |   710 | 12 min  |
+| **Unit**        | One component's rules: a parser, a verdict, a page as the user sees it                       | Nothing outside its process                                                 | 2,325 | 7 min   |
+| **Integration** | The component works with the real thing: its SQL in Postgres, its offsets in Redpanda        | Docker; Testcontainers starts Postgres, Redpanda, Toxiproxy, MLflow and k3s |   717 | 12 min  |
 | **Contract**    | Every writer and reader of a message agrees with its schema; the API breaks no client        | Mostly nothing; Docker for oasdiff                                          |   235 | 1.5 min |
 | **End to end**  | A database outage in the running platform becomes an incident, in the database and on screen | Docker, about 1.5 GB more memory, Chrome or Edge                            |     2 | 12 min  |
 
@@ -56,9 +56,9 @@ Vitest's and Go's tests need no Docker, and all run in the unit layer.
 | `shop-orders`      | Python     |   53 |          33 |        – |                                                                                          |
 | `py-common`        | Python     |   23 |           – |       97 | Every message schema against its valid and invalid examples                              |
 | `log-templates`    | Python     |   16 |           – |        – |                                                                                          |
-| `deploy`           | Python     |  401 |          86 |        – | Real settings of Redpanda, the Collector, Prometheus and Grafana; the charts; e2e tests  |
+| `deploy`           | Python     |  405 |          93 |        – | Real settings of Redpanda, the Collector, Prometheus and Grafana; the charts; e2e tests  |
 | `contracts`        | Python, TS |   76 |           – |       17 | The OpenAPI breaking-change check; the generated TypeScript types                        |
-| `scripts`          | Python     |  252 |           7 |        – | What CI runs, such as coverage gates, scans and releases; the cluster, the server        |
+| `scripts`          | Python     |  263 |           7 |        – | What CI runs, such as coverage gates, scans and releases; the cluster, the server        |
 | `dashboard`        | TypeScript |  292 |           – |        – | `*.test.ts` in Node, `*.test.tsx` in jsdom with the API faked at the network             |
 | `shop-storefront`  | TypeScript |   89 |           – |        – |                                                                                          |
 | `loadtest`         | TypeScript |   44 |           – |        – | The data and the arithmetic; k6 runs the scripts themselves                              |
@@ -92,13 +92,13 @@ A chart can render without a word and still be refused by a cluster, so three th
 - **What Kubernetes accepts:** `test_charts_on_kubernetes.py` sends every rendered chart to a real Kubernetes API and asks what would happen. Nothing is installed. The same k3s contains the chart of Traefik, the entrance from the internet: it is rendered with our settings (`deploy/k8s/entrance.yaml`), and the test reads what Traefik would be started with ([ADR 0098](adr/0098-the-way-in-from-the-internet.md)).
 - **What is unsafe:** the scan below reads the charts as Helm renders them.
 
-What Argo CD installs from the charts on a server has tests of its own ([ADR 0099](adr/0099-argo-cd.md)): `test_argocd.py` renders each chart exactly as Argo CD is told to. It also compares the encrypted passwords in `deploy/sealed` with what the pods ask for ([ADR 0100](adr/0100-sealed-secrets.md)), and the rule in `deploy/policy` with the images that the charts use ([ADR 0101](adr/0101-only-our-images.md)). The owner's commands for the server are in `scripts/tests/test_server.py`, where SSH and kubeseal are played.
+What Argo CD installs from the charts on a server has tests of its own ([ADR 0099](adr/0099-argo-cd.md)): `test_argocd.py` renders each chart exactly as Argo CD is told to. It also compares the encrypted passwords in `deploy/sealed` with what the pods ask for ([ADR 0100](adr/0100-sealed-secrets.md)), and the rule in `deploy/policy` with the images that the charts use ([ADR 0101](adr/0101-only-our-images.md)). The owner's commands for the server are in `scripts/tests/test_server.py`, where SSH and kubeseal are played. The nightly backups are tried whole in `test_backups.py`: copied, sent and brought back, with a real Postgres and a storage played by nginx ([ADR 0102](adr/0102-nightly-backups.md)).
 
 After changing a chart, run `uv run pytest deploy/tests/test_helm.py deploy/tests/test_charts_on_kubernetes.py`, about a minute and a half. It needs Docker and Helm. After changing the dashboard's nginx, run `deploy/tests/test_dashboard_server.py` too: whom it takes a visitor for.
 
 ### The machine at Oracle
 
-`task infra:check` tests the Terraform files on an Oracle that is made up, so it needs no account and makes nothing: that the machine stays within what is free, that only the web is open to everybody, and that an update never replaces the machine. It takes a few seconds, and needs Terraform and TFLint. CI runs it when these files change ([ADR 0097](adr/0097-the-machine-at-oracle.md)).
+`task infra:check` tests the Terraform files on an Oracle that is made up, so it needs no account and makes nothing: that the machine stays within what is free, that only the web is open to everybody, that an update never replaces the machine, and that the server cannot read or delete its backups. It takes a few seconds, and needs Terraform and TFLint. CI runs it when these files change ([ADR 0097](adr/0097-the-machine-at-oracle.md)).
 
 ### The security scans
 

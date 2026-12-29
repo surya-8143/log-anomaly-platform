@@ -1,0 +1,3 @@
+# The shop on a server that is always on (Phase 11).
+global:
+  backups: { schedule: "30 20 * * *" } # 2 o'clock in India
