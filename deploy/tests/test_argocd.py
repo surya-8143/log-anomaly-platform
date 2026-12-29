@@ -102,6 +102,12 @@ def test_what_the_root_makes(told: dict[tuple[str, str], Any]) -> None:
         ("Application", "cluster"),
         *(("Application", name) for name in RELEASES),
     }
+    # What may be done has to be there first.
+    wave = "argocd.argoproj.io/sync-wave"
+    first = {
+        kind for (kind, _), one in told.items() if wave in one["metadata"].get("annotations", {})
+    }
+    assert first == {"AppProject"}
     # Argo CD reads them in its own namespace only.
     assert {one["metadata"]["namespace"] for one in told.values()} == {"argocd"}
 

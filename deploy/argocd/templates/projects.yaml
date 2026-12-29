@@ -5,6 +5,7 @@ kind: AppProject
 metadata:
   name: releases
   namespace: {{ .Release.Namespace }}
+  annotations: {argocd.argoproj.io/sync-wave: "-1"} # before what needs it
 spec:
   description: The charts in deploy/helm
   sourceRepos: [{{ .Values.repository }}]
@@ -32,6 +33,7 @@ kind: AppProject
 metadata:
   name: cluster
   namespace: {{ .Release.Namespace }}
+  annotations: {argocd.argoproj.io/sync-wave: "-1"} # before what needs it
 spec:
   description: The files in deploy/k8s
   sourceRepos: [{{ .Values.repository }}]
