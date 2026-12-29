@@ -47,6 +47,22 @@ def test_onnx_pca_scores_like_the_original(pca_file: tuple[PCAResidual, Path]) -
     np.testing.assert_allclose(got, model.score(x), rtol=1e-12, atol=1e-12)
 
 
+def test_a_row_without_a_value_can_score_more(tmp_path: Path) -> None:
+    """The shop's models raise the score of a minute without a line (ADR 0095)."""
+    model = PCAResidual(variance=0.8, weighting="none").fit(_counts(np.random.default_rng(0), 300))
+    onnx.save(pca_graph(model, FEATURES, when_zero=("T5", 7.5)), tmp_path / "pca.onnx")
+    x = _counts(np.random.default_rng(1), 200)
+    x[0], x[1], x[2, 2] = 0.0, 1.0, 1e-300  # all zero; none zero; not quite zero
+    zero = x[:, FEATURES.index("T5")] == 0.0
+
+    got = PCARuntime(tmp_path / "pca.onnx").score_counts(x)
+
+    assert zero[0]
+    assert not zero[1:3].any()
+    assert zero.sum() > 5
+    np.testing.assert_allclose(got, model.score(x) + np.where(zero, 7.5, 0.0), rtol=1e-12)
+
+
 def test_the_file_carries_its_features_and_threshold(pca_file: tuple[PCAResidual, Path]) -> None:
     model, path = pca_file
 

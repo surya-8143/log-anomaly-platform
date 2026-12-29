@@ -11,6 +11,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import Self
 
 import numpy as np
@@ -53,16 +54,21 @@ class PCAResidual(AnomalyScorer):
     default_rule = "Q-statistic at 99.95 %"
 
     def __init__(
-        self, variance: float = 0.95, c_alpha: float = 3.2905, weighting: Weighting = "tfidf"
+        self,
+        variance: float = 0.95,
+        c_alpha: float = 3.2905,
+        weighting: Weighting = "tfidf",
+        least_spread: Sequence[float] | None = None,
     ) -> None:
         self.variance = variance  # share of variance the normal subspace must explain
         # Normal deviate. 3.2905 (loglizer's default) is the 99.95th percentile:
         # 0.05 % false alarms if the residuals were Gaussian.
         self.c_alpha = c_alpha
         self.weighting = weighting
+        self._least_spread = least_spread  # per column of one data set: not a setting to track
 
     def fit(self, x: Matrix, y: Labels | None = None) -> Self:
-        self._weight = make_weighting(self.weighting).fit(x)
+        self._weight = make_weighting(self.weighting, self._least_spread).fit(x)
         z = dense(self._weight.transform(x))
         self._pca = PCA(svd_solver="full").fit(z)
 

@@ -110,6 +110,22 @@ def test_unknown_weighting_raises() -> None:
         make_weighting("bm25")  # type: ignore[arg-type]
 
 
+def test_a_column_counts_as_varying_by_at_least_its_least_spread() -> None:
+    train = np.array([[0.0, 0.3, 7.0, 1.0], [10.0, 0.5, 7.0, 1.0]])  # spreads 5, 0.1, 0 and 0
+
+    fitted = make_weighting("standard", [2.0, 2.0, 2.0, 0.0]).fit(train)
+
+    # The first varies by more; the second and third by less; the last never, with no least.
+    np.testing.assert_allclose(fitted.weights_, [1 / 5, 1 / 2, 1 / 2, 1.0])
+
+
+def test_least_spreads_need_one_per_column_and_the_standard_weighting() -> None:
+    with pytest.raises(ValueError, match="3 least spreads for 2 columns"):
+        make_weighting("standard", [1.0, 1.0, 1.0]).fit(np.ones((4, 2)))
+    with pytest.raises(ValueError, match="standard weighting, not 'tfidf'"):
+        make_weighting("tfidf", [1.0])
+
+
 @pytest.fixture
 def sessions() -> pl.DataFrame:
     return pl.DataFrame(

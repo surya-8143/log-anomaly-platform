@@ -284,12 +284,19 @@ def logbert_parity(model_dir: Path, onnx_path: Path, sequences: list[list[int]])
 
 
 def pca_graph(
-    model: PCAResidual, features: list[str], metadata: Mapping[str, Any] | None = None
+    model: PCAResidual,
+    features: list[str],
+    metadata: Mapping[str, Any] | None = None,
+    *,
+    when_zero: tuple[str, float] | None = None,
 ) -> onnx.ModelProto:
     """The PCA residual score as an ONNX graph: counts (float64) -> squared residual.
 
     ``metadata`` adds to what the file says about itself (the shop's models add their
-    service and alert threshold)."""
+    service and alert threshold).
+
+    ``when_zero`` names a feature and an amount: a row in which that feature is 0 scores
+    that much more. The shop's models use it for a minute without a line (ADR 0095)."""
     weights, mean, axes = model.residual_parts()
     n = len(features)
     if mean.shape != (n,):
@@ -312,8 +319,26 @@ def pca_graph(
         helper.make_node("MatMul", ["projected", "axes"], ["explained"]),
         helper.make_node("Sub", ["centred", "explained"], ["residual"]),
         helper.make_node("Mul", ["residual", "residual"], ["squared"]),
-        helper.make_node("ReduceSum", ["squared", "row_axis"], ["score"], keepdims=0),
+        helper.make_node(
+            "ReduceSum",
+            ["squared", "row_axis"],
+            ["score" if when_zero is None else "residual_score"],
+            keepdims=0,
+        ),
     ]
+    if when_zero is not None:
+        feature, amount = when_zero
+        initializers += [
+            numpy_helper.from_array(np.array(features.index(feature), dtype=np.int64), "column"),
+            numpy_helper.from_array(np.array(0.0, dtype=np.float64), "zero"),
+            numpy_helper.from_array(np.array(amount, dtype=np.float64), "amount"),
+        ]
+        nodes += [
+            helper.make_node("Gather", ["counts", "column"], ["value"], axis=1),
+            helper.make_node("Equal", ["value", "zero"], ["is_zero"]),
+            helper.make_node("Where", ["is_zero", "amount", "zero"], ["added"]),
+            helper.make_node("Add", ["residual_score", "added"], ["score"]),
+        ]
     graph = helper.make_graph(
         nodes,
         "pca_residual",
