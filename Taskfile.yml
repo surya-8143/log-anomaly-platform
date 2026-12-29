@@ -610,3 +610,32 @@ tasks:
     desc: Stop the local Docker stack (every profile)
     cmds:
       - docker compose --profile "*" down
+
+  # ---------------------------------------------------------------- Kubernetes (Phase 10)
+  # All of the platform and the shop in a k3d cluster (ADR 0094). Passwords come from .env.
+  k8s:up:
+    desc: "Put everything on Kubernetes, in a k3d cluster on this machine; again after a change (needs k3d, helm and kubectl)"
+    cmds:
+      - uv run python scripts/k8s.py up
+
+  k8s:open:
+    desc: "The cluster's dashboard, Grafana, Prometheus and MLflow, on this machine only, until Ctrl+C"
+    interactive: true
+    cmds:
+      - uv run python scripts/k8s.py open
+
+  k8s:stop:
+    desc: Stop the cluster, which frees its memory; its data stays (task k8s:up starts it again)
+    cmds:
+      - uv run python scripts/k8s.py stop
+
+  k8s:down:
+    desc: Delete the cluster with all its data
+    cmds:
+      - uv run python scripts/k8s.py down
+
+  k8s:kubectl:
+    desc: "kubectl on that cluster and no other: task k8s:kubectl -- -n platform get pods"
+    interactive: true
+    cmds:
+      - uv run python scripts/k8s.py kubectl {{.CLI_ARGS}}

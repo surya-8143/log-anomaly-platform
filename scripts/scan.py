@@ -86,7 +86,7 @@ def program(name: str) -> str:
     """A program's full path."""
     found = shutil.which(name)
     if found is None:
-        raise SystemExit(f"this scan needs {name}: install or start it first")
+        raise SystemExit(f"this needs {name}: install or start it first")
     return found
 
 

@@ -23,6 +23,14 @@ task test    # run the tests (Docker for those with a real Postgres or Redpanda)
 task test:all  # every layer in order, the whole stack in a browser last (about 30 minutes)
 ```
 
+The whole platform on this machine, on Kubernetes (also needs [k3d](https://k3d.io/), [Helm](https://helm.sh/) and [kubectl](https://kubernetes.io/docs/tasks/tools/), and 8 GB of memory for Docker). `.env.example` says how to make the two secrets it asks for.
+
+```sh
+task k8s:up    # make a cluster and install everything (about six minutes the first time)
+task k8s:open  # the dashboard is on http://127.0.0.1:8260
+task k8s:down  # delete it again
+```
+
 ## Docs
 
 - [Implementation plan](docs/PLAN.md)

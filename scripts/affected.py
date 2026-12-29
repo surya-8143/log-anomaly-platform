@@ -62,6 +62,13 @@ READS: dict[str, tuple[str, ...]] = {
     # Which numbers the services publish, for the alerts and dashboards that ask for them.
     "deploy/tests/test_observability.py": ("observability/", "services/"),
     "ml": ("services/detector/tests/fixtures/",),  # `logad record-behaviour` writes them
+    # It installs the charts, gives MLflow the models, and has the Kubernetes of that test.
+    "scripts/tests/test_k8s.py": (
+        "deploy/helm/",
+        "deploy/k8s/",
+        "services/detector/tests/fixtures/deployed/",
+        "services/chaos-controller/tests/test_kubernetes.py",
+    ),
 }
 
 # Folders without tests of their own that run with the components' (cover.py): what uses their
@@ -71,7 +78,7 @@ KNOWN = ("e2e", "observability")
 # What the running platform is made of: the images, and what the end-to-end test starts.
 STACK = ("libs/", "services/", "dashboard/", "loadtest/", "deploy/", "e2e/")
 # In one of those folders, and read by Kubernetes only: not by Compose, which both start.
-CHARTS = "deploy/helm/"
+CHARTS = ("deploy/helm/", "deploy/k8s/")
 
 
 @dataclass(frozen=True)

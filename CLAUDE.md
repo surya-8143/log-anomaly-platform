@@ -133,6 +133,16 @@ Dashboard (Phase 7, ADR 0062-0072): `dashboard/`, a React app (Vite, TypeScript,
 
 Observability (Phase 10, ADR 0093), Compose profile `observability`: Prometheus on http://127.0.0.1:8170 (alerts on `/alerts`) and Grafana on http://127.0.0.1:8180, without an account. Both read their files from `observability/`. A service that is not started counts as down, so start it with all the others: `task up PROFILES=shop,pipeline,chaos,ml,detector,api,observability`.
 
+Kubernetes (Phase 10, ADR 0088-0094): everything in a k3d cluster in Docker, with the passwords of `.env`. The first `up` takes about six minutes, later ones half a minute. It can run beside the Compose stack, if Docker has about 3 GB of memory left.
+
+| Command                                    | What it does                                                                                            |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------- |
+| `task k8s:up`                              | Make or start the cluster, load the images, install or update the charts, wait until all of it is ready |
+| `task k8s:open`                            | The cluster's dashboard (8260), Grafana (8280), Prometheus (8270) and MLflow (5100), until Ctrl+C       |
+| `task k8s:stop`                            | Stop it; its data stays                                                                                 |
+| `task k8s:down`                            | Delete it with its data                                                                                 |
+| `task k8s:kubectl -- -n platform get pods` | `kubectl` on this cluster only: its login is in `.cache/k8s/config`, never in the owner's own settings  |
+
 ML (`logad`, run from the repo root). `task ml:repro` runs the whole pipeline (`ml/dvc.yaml`, settings in `ml/params.yaml`); the single steps below are for debugging. With `task up PROFILES=ml` running, evaluations are logged to MLflow at http://127.0.0.1:5000.
 
 | Command                    | What it does                                                                                    |
@@ -164,20 +174,20 @@ ML (`logad`, run from the repo root). `task ml:repro` runs the whole pipeline (`
 
 ## Repo layout
 
-| Path                  | Contents                                                                                            |
-| --------------------- | --------------------------------------------------------------------------------------------------- |
-| `libs/py-common/`     | Shared Python code: settings, logging, Kafka client, models from contracts                          |
-| `libs/log-templates/` | Log messages to templates (masking + Drain3), for `ml/` and the ingestor (ADR 0025)                 |
-| `services/`           | `shop-*` (the monitored demo shop) and the platform services                                        |
-| `dashboard/`          | React app (ADR 0063, 0064, 0072): pages, charts, the typed client of the API, and its nginx image   |
-| `e2e/`                | Playwright test: a chaos run through the dashboard (ADR 0073), run by `deploy/tests/test_e2e.py`    |
-| `loadtest/`           | k6 scripts in TypeScript (run by k6, not Node): the shop's traffic and the load tests (ADR 0074)    |
-| `ml/`                 | `logad` package: parsing, sessionizing, features, models, evaluation, ONNX                          |
-| `contracts/`          | JSON Schemas of the messages (ADR 0027), and the API's `openapi.json` (ADR 0060)                    |
-| `deploy/`             | Configs mounted into Compose containers (and their tests); the Helm charts                          |
-| `observability/`      | Prometheus' targets and alert rules, Grafana's settings and dashboards (ADR 0093)                   |
-| `scripts/`            | What CI runs: `cover.py` (coverage), `affected.py` (what a change affects), `scan.py`, `release.py` |
-| `docs/`               | Plan, ADRs, results, runbooks, and `testing.md`: the layers of tests                                |
+| Path                  | Contents                                                                                              |
+| --------------------- | ----------------------------------------------------------------------------------------------------- |
+| `libs/py-common/`     | Shared Python code: settings, logging, Kafka client, models from contracts                            |
+| `libs/log-templates/` | Log messages to templates (masking + Drain3), for `ml/` and the ingestor (ADR 0025)                   |
+| `services/`           | `shop-*` (the monitored demo shop) and the platform services                                          |
+| `dashboard/`          | React app (ADR 0063, 0064, 0072): pages, charts, the typed client of the API, and its nginx image     |
+| `e2e/`                | Playwright test: a chaos run through the dashboard (ADR 0073), run by `deploy/tests/test_e2e.py`      |
+| `loadtest/`           | k6 scripts in TypeScript (run by k6, not Node): the shop's traffic and the load tests (ADR 0074)      |
+| `ml/`                 | `logad` package: parsing, sessionizing, features, models, evaluation, ONNX                            |
+| `contracts/`          | JSON Schemas of the messages (ADR 0027), and the API's `openapi.json` (ADR 0060)                      |
+| `deploy/`             | Configs mounted into Compose containers (and their tests); the Helm charts                            |
+| `observability/`      | Prometheus' targets and alert rules, Grafana's settings and dashboards (ADR 0093)                     |
+| `scripts/`            | `cover.py` (coverage), `affected.py` (what a change affects), `scan.py`, `release.py`; `k8s.py` (k3d) |
+| `docs/`               | Plan, ADRs, results, runbooks, and `testing.md`: the layers of tests                                  |
 
 ## Tooling
 

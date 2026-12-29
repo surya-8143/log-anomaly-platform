@@ -91,7 +91,7 @@ services:
       - --serve-artifacts
       # The Host headers it answers (MLflow refuses others, against DNS rebinding): this
       # machine, and the detector, which calls it mlflow:5000 on Compose's network.
-      - --allowed-hosts=localhost:5000,127.0.0.1:5000,mlflow:5000
+      - --allowed-hosts=localhost:*,127.0.0.1:*,mlflow:5000
     ports:
       - "127.0.0.1:5000:5000" # reachable from this machine only
     volumes:
