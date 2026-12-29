@@ -59,6 +59,11 @@ The alarms of shop-orders are right. In those minutes an order took 180 ms inste
 
 The platform ran on the cluster of `task k8s:up` with the new model. The browser's chaos test passes there now: the outage was detected 25 s after its start, and the incident ended 198 s after the fault was healed. With the old model it had not ended after 15 minutes.
 
+A campaign of 12 faults in the cluster followed (seed 107, 77 minutes). 11 were detected, half of them within 34 s.
+
+- **The one missed** was a database outage of one minute in the simulated night. There were one to three shoppers a minute, and none of them ordered. No line mentions the outage, so no model could find it.
+- **One of the 22 normal minutes alarmed,** at 1.6 times the threshold, and opened a false incident. The answers were as quick as always. It was the shoppers: 28 new carts and only 4 checkouts, where the minutes around it had 11 to 15. Such chance minutes remain, as in Compose, where there are 6 in 1,785.
+
 ### Planted mistakes
 
 42 mistakes were planted in the training code, one at a time. Four were missed at first and have a test now: in the made-up data every threshold was exactly 1 and every service had both rules.
