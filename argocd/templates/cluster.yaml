@@ -1,0 +1,23 @@
+# What belongs to the machine and not to a release: the namespaces, the way in from the internet,
+# and Argo CD itself.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: cluster
+  namespace: {{ .Release.Namespace }}
+spec:
+  project: cluster
+  source:
+    repoURL: {{ .Values.repository }}
+    targetRevision: {{ required "commit: which one to install" .Values.commit | quote }}
+    path: deploy/k8s
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: kube-system
+  syncPolicy:
+    # Nothing here is ever deleted because a file is gone: with a namespace go its databases.
+    automated: {prune: false, selfHeal: true}
+    syncOptions: [ServerSideApply=true]
+    retry:
+      limit: 10
+      backoff: {duration: 10s, factor: 2, maxDuration: 5m}

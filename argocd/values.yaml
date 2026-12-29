@@ -1,0 +1,14 @@
+# The dashboard's name on the internet, such as example.duckdns.org (docs/oracle.md). Without
+# one it is not on the internet.
+host: ""
+
+repository: https://github.com/surya-8143/log-anomaly-platform
+
+# Which commit to install, and its images by service: from images.json, next to the copy of this
+# folder on the branch `deploy`. Only commits that passed all tests get there (ADR 0085).
+# Without them, Helm stops.
+commit: ""
+images: {}
+
+# Each is a chart in deploy/helm, and a namespace.
+releases: [shop, platform, collector, observability]

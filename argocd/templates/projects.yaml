@@ -1,0 +1,46 @@
+# What a release may make, and where: only the kinds that our charts have, in the namespaces of
+# the releases, and nothing that counts for the whole cluster.
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: releases
+  namespace: {{ .Release.Namespace }}
+  annotations: {argocd.argoproj.io/sync-wave: "-1"} # before what needs it
+spec:
+  description: The charts in deploy/helm
+  sourceRepos: [{{ .Values.repository }}]
+  destinations:
+    {{- range .Values.releases }}
+    - {server: https://kubernetes.default.svc, namespace: {{ . }}}
+    {{- end }}
+  namespaceResourceWhitelist:
+    - {group: "", kind: ConfigMap}
+    - {group: "", kind: Service}
+    - {group: "", kind: ServiceAccount}
+    - {group: apps, kind: DaemonSet}
+    - {group: apps, kind: Deployment}
+    - {group: apps, kind: StatefulSet}
+    - {group: autoscaling, kind: HorizontalPodAutoscaler}
+    - {group: batch, kind: Job}
+    - {group: networking.k8s.io, kind: Ingress}
+    - {group: networking.k8s.io, kind: NetworkPolicy}
+    - {group: policy, kind: PodDisruptionBudget}
+    - {group: rbac.authorization.k8s.io, kind: Role}
+    - {group: rbac.authorization.k8s.io, kind: RoleBinding}
+---
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: cluster
+  namespace: {{ .Release.Namespace }}
+  annotations: {argocd.argoproj.io/sync-wave: "-1"} # before what needs it
+spec:
+  description: The files in deploy/k8s
+  sourceRepos: [{{ .Values.repository }}]
+  destinations:
+    - {server: https://kubernetes.default.svc, namespace: kube-system}
+  clusterResourceWhitelist:
+    - {group: "", kind: Namespace}
+  namespaceResourceWhitelist:
+    - {group: helm.cattle.io, kind: HelmChart}
+    - {group: helm.cattle.io, kind: HelmChartConfig}
