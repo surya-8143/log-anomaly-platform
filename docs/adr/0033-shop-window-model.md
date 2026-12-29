@@ -1,6 +1,6 @@
 # 33. The shop's window model: PCA residual per service, compared with Isolation Forest
 
-- **Status:** Accepted
+- **Status:** Accepted. [ADR 0095](0095-what-the-window-model-must-not-mind.md) changes three things: request times count as varying by at least 5 ms, a silent minute and a line never seen always alert, and the kept components explain 97 % of the variance. The numbers below are those of the first model; today's are in the [results](../results/shop-windows.md).
 - **Date:** 2026-12-21
 
 ## Context

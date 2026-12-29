@@ -3,13 +3,22 @@
   "title": "PCA residual",
   "window_s": 60,
   "alert_rule": "score >= threshold",
-  "threshold_from": "the highest score of the held-out normal baseline minutes, plus 1e-6 of it (at least 1e-6)",
+  "threshold_from": "the highest score of the held-out normal baseline minutes, plus 1e-6 of it (at least 1e-6); never below 1, one spread away from normal",
   "features": "key=<key>: the window's lines with that key; unseen: its lines with any other key; lines, errors, warnings, requests, server_errors: its counts; duration_*_ms: its requests' durations, 0 if it has none",
+  "always_alerts": {
+    "silent": "a minute without a line: scores the threshold more, if no normal minute had one",
+    "never_seen": "a line never written in training: scores the threshold more, if no normal minute had one"
+  },
+  "least_duration_spread_ms": 5.0,
   "services": {
     "shop-orders": {
       "file": "shop-orders.onnx",
-      "sha256": "24152d5e1202b7f19aee5e37635b80b81fb360e69e0356d485f6a80bc0e80372",
+      "sha256": "3b3b2e5fad4c784d6f87c0667a4f3c5577ee52a467874e95ee88972726c3775d",
       "threshold": 2.0004674157832087,
+      "always_alerts": [
+        "silent",
+        "never_seen"
+      ],
       "features": [
         "key=shop-orders | info | order created",
         "key=shop-orders | info | order paid",
@@ -30,8 +39,12 @@
     },
     "shop-payments": {
       "file": "shop-payments.onnx",
-      "sha256": "683b45bd55dabc16fbfbbdb1a2242dc5b318f3d9b1d2e0ff8e21fe9badf5de9c",
+      "sha256": "8d159d2694b16af8742393f581d3135a525c2afa57e800f323121fd0538fc40c",
       "threshold": 2.029700248878332,
+      "always_alerts": [
+        "silent",
+        "never_seen"
+      ],
       "features": [
         "key=shop-payments | info | payment authorized",
         "key=shop-payments | info | payment captured",
@@ -53,8 +66,12 @@
     },
     "shop-storefront": {
       "file": "shop-storefront.onnx",
-      "sha256": "067f017c3491d016baaf8c6d5fe7c8bf6b10562771157a5b9e6e29222fd9d548",
-      "threshold": 4.379817508892519,
+      "sha256": "acf51820914794d4cdf7a01089df05b6b7d7b54b9fae4d222464ce735b078519",
+      "threshold": 4.287898187890498,
+      "always_alerts": [
+        "silent",
+        "never_seen"
+      ],
       "features": [
         "key=shop-storefront | info | cart created",
         "key=shop-storefront | info | checkout started",
@@ -96,19 +113,19 @@
   "parity": {
     "shop-orders": {
       "windows": 1441,
-      "max_rel_score_diff": 2.220446049250313e-16,
+      "max_rel_score_diff": 2.9206526949730957e-16,
       "alerts_differing": 0
     },
     "shop-payments": {
       "windows": 1441,
-      "max_rel_score_diff": 2.220446049250313e-16,
+      "max_rel_score_diff": 2.92247296803753e-16,
       "alerts_differing": 0
     },
     "shop-storefront": {
       "windows": 1441,
-      "max_rel_score_diff": 4.305483592325299e-16,
+      "max_rel_score_diff": 4.3246192867790475e-16,
       "alerts_differing": 0
     }
   },
-  "git_commit": "b71cb23def39f8666f8505e07d673cdf8c65ac4e"
+  "git_commit": "9f8351a6fec3ecbf15605db96c1d31fab0d85306"
 }

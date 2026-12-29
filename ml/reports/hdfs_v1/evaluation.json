@@ -295,7 +295,7 @@
     {
       "model": "pca",
       "trained_on": "CPU",
-      "fit_seconds": 1.41,
+      "fit_seconds": 1.7,
       "served_with": "ONNX Runtime",
       "size_bytes": 5070,
       "session_p50_ms": 0.0172,
@@ -304,7 +304,7 @@
     {
       "model": "iforest",
       "trained_on": "CPU",
-      "fit_seconds": 12.06,
+      "fit_seconds": 13.92,
       "served_with": "scikit-learn",
       "size_bytes": 3587229,
       "session_p50_ms": 20.2,
@@ -331,7 +331,7 @@
     {
       "model": "logreg_reference",
       "trained_on": "CPU",
-      "fit_seconds": 5.97,
+      "fit_seconds": 6.19,
       "served_with": "scikit-learn",
       "size_bytes": 2598,
       "session_p50_ms": 0.495,

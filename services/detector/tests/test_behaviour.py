@@ -1,16 +1,17 @@
 """Model-behaviour tests (task 5.7, ADR 0044): the deployed models, on real minutes.
 
-`fixtures/deployed/` is a copy of the shop's deployed models: the versions MLflow's
-alias `champion` pointed at during chaos campaign 4 (shop_windows 2, shop_traces 1).
-`fixtures/recorded/` holds real minutes of that campaign, chosen by rule, each with the
-verdicts the live detector gave (`task ml:record-behaviour`). Each minute is replayed
-through the detector's core with the copy:
+`fixtures/deployed/` is a copy of the shop's deployed models. `fixtures/recorded/` holds
+real minutes of chaos campaign 4, chosen by rule, each with the verdicts the live detector
+gave then, with shop_windows 2 and shop_traces 1 (`task ml:record-behaviour`). Each minute
+is replayed through the detector's core with the copy:
 
 - a normal minute must raise nothing, neither a window nor a trace;
 - a fault's minute must raise something, and exactly what the live detector raised;
-- the known false alarm, a quiet storefront minute, must raise nothing too. The deployed
-  models get it wrong, so the test is expected to fail (strict): a model that gets it
-  right makes it pass, and the suite says so.
+- the minute shop_windows 2 got wrong (`known_wrong`), a quiet storefront minute, must
+  raise nothing too, as it does since ADR 0095.
+
+Normal minutes changed a little ask what ADR 0095 promises: a machine a fraction of a
+millisecond slower raises nothing, and a service that writes nothing always does.
 
 After retraining the shop's models: `task detector:copy-models`, then run these.
 """
@@ -20,6 +21,7 @@ from __future__ import annotations
 import hashlib
 import json
 from collections import defaultdict
+from dataclasses import replace
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -71,9 +73,9 @@ def lines_of(case: dict[str, Any]) -> list[Line]:
     ]
 
 
-def replay(case: dict[str, Any]) -> tuple[list[str], list[str]]:
+def replay(case: dict[str, Any], lines: list[Line] | None = None) -> tuple[list[str], list[str]]:
     """The services whose windows alert in the case's minute, and the traces that alert,
-    when the detector's core reads the case's lines with the deployed models."""
+    when the detector's core reads the case's lines (or `lines`) with the deployed models."""
     minute = datetime.fromisoformat(case["minute"])
     detector = Detector(deployed())
     # A line 3 minutes before starts the clock. Its minute is the warm-up, so the
@@ -88,7 +90,7 @@ def replay(case: dict[str, Any]) -> tuple[list[str], list[str]]:
         trace_id=None,
     )
     found: list[Finding] = detector.add(start)
-    for added in lines_of(case):
+    for added in lines_of(case) if lines is None else lines:
         found += detector.add(added)
     found += detector.progress(ONE_SOURCE, minute + 4 * MINUTE)  # past every line and trace
     assert detector.stats.late_lines == detector.stats.late_trace_lines == 0
@@ -99,23 +101,13 @@ def replay(case: dict[str, Any]) -> tuple[list[str], list[str]]:
     return alerting, traces
 
 
-def _cases() -> list[Any]:
-    params = []
-    for path in sorted(RECORDED.glob("campaign-*/*.json")):
-        case = read(path)
-        marks = (
-            [
-                pytest.mark.xfail(
-                    strict=True,
-                    reason="known weakness of shop_windows 2: quiet storefront minutes can"
-                    " score just over the threshold (17 of 104 normal minutes in campaign 4)",
-                )
-            ]
-            if case["known_wrong"]
-            else []
-        )
-        params.append(pytest.param(path, id=f"{path.parent.name}/{path.stem}", marks=marks))
-    return params
+def _cases(*names: str) -> list[Any]:
+    """The recorded cases, or those with these names."""
+    return [
+        pytest.param(path, id=f"{path.parent.name}/{path.stem}")
+        for path in sorted(RECORDED.glob("campaign-*/*.json"))
+        if not names or path.stem in names
+    ]
 
 
 def _sha256(path: Path) -> str:
@@ -167,6 +159,37 @@ def test_a_recorded_minute_gets_the_right_verdicts(path: Path) -> None:
         # Exactly what the live detector raised in that minute.
         assert alerting == case["verdicts"]["windows"]
         assert traces == sorted(case["verdicts"]["traces"])
+
+
+NORMAL = _cases("normal-quiet", "normal-busy", "false-alarm")
+
+
+@pytest.mark.parametrize("slower_ms", [0.24, 1.0])
+@pytest.mark.parametrize("path", NORMAL)
+def test_a_normal_minute_on_a_slightly_slower_machine_raises_nothing(
+    path: Path, slower_ms: float
+) -> None:
+    """0.24 ms is what Kubernetes added to every request on this laptop: shop_windows 2
+    called 77 % of the storefront's minutes there anomalies (ADR 0094, 0095)."""
+    case = read(path)
+    slower = [
+        each
+        if each.duration_ms is None
+        else replace(each, duration_ms=each.duration_ms + slower_ms)
+        for each in lines_of(case)
+    ]
+
+    assert replay(case, slower) == ([], [])
+
+
+@pytest.mark.parametrize("silent", ["shop-orders", "shop-payments", "shop-storefront"])
+@pytest.mark.parametrize("path", NORMAL)
+def test_a_service_that_writes_nothing_alerts(path: Path, silent: str) -> None:
+    case = read(path)
+
+    alerting, _ = replay(case, [each for each in lines_of(case) if each.service != silent])
+
+    assert silent in alerting
 
 
 def test_a_checkout_that_failed_on_the_database_is_flagged_and_a_paid_one_is_not() -> None:

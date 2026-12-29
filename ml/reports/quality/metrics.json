@@ -30,7 +30,7 @@
   },
   "shop": {
     "faults": 12,
-    "faults_caught": 11,
+    "faults_caught": 10,
     "alarms_outside_faults": 6
   }
 }

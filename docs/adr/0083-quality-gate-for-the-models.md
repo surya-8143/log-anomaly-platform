@@ -1,6 +1,6 @@
 # 83. A change that makes the models worse fails the pull request
 
-- **Status:** Accepted. Adds a gate to [ADR 0081](0081-ci-runs-what-a-change-can-affect.md)'s run.
+- **Status:** Accepted. Adds a gate to [ADR 0081](0081-ci-runs-what-a-change-can-affect.md)'s run. Since [ADR 0095](0095-what-the-window-model-must-not-mind.md) the shop's model is recorded with 10 of 12 faults.
 - **Date:** 2026-12-24
 
 ## Context

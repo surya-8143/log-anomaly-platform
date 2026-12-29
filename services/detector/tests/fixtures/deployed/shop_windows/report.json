@@ -1,7 +1,8 @@
 {
   "settings": {
     "train_share": 0.75,
-    "pca_variance": 0.95,
+    "pca_variance": 0.97,
+    "least_duration_spread_ms": 5.0,
     "iforest_trees": 300,
     "seed": 0
   },
@@ -29,12 +30,16 @@
         "pca": 2.0004674157832087,
         "iforest": 0.7134074792484081
       },
+      "always_alerts": [
+        "silent",
+        "never_seen"
+      ],
       "unusual": [
         {
           "start": "2026-12-17T10:42:00+00:00",
           "errors": 2,
           "pca": {
-            "score": 37.897,
+            "score": 39.8975,
             "alert": true
           },
           "iforest": {
@@ -44,6 +49,10 @@
         }
       ],
       "probes": {
+        "barely_slower": {
+          "pca": 0.0,
+          "iforest": 0.0028328611898017
+        },
         "slower": {
           "pca": 1.0,
           "iforest": 0.4985835694050991
@@ -59,6 +68,10 @@
         "double": {
           "pca": 0.20113314447592068,
           "iforest": 0.1643059490084986
+        },
+        "one_new_line": {
+          "pca": 1.0,
+          "iforest": 0.0028328611898017
         }
       }
     },
@@ -76,8 +89,16 @@
         "pca": 2.029700248878332,
         "iforest": 0.7138672575801167
       },
+      "always_alerts": [
+        "silent",
+        "never_seen"
+      ],
       "unusual": [],
       "probes": {
+        "barely_slower": {
+          "pca": 0.005649717514124294,
+          "iforest": 0.0
+        },
         "slower": {
           "pca": 1.0,
           "iforest": 0.002824858757062147
@@ -87,12 +108,16 @@
           "iforest": 0.002824858757062147
         },
         "silent": {
-          "pca": 0.0,
+          "pca": 1.0,
           "iforest": 0.0
         },
         "double": {
           "pca": 0.1638418079096045,
           "iforest": 0.18926553672316385
+        },
+        "one_new_line": {
+          "pca": 1.0,
+          "iforest": 0.002824858757062147
         }
       }
     },
@@ -107,15 +132,19 @@
       "features": 28,
       "pca_components": 10,
       "thresholds": {
-        "pca": 4.379817508892519,
+        "pca": 4.287898187890498,
         "iforest": 0.6249082462917825
       },
+      "always_alerts": [
+        "silent",
+        "never_seen"
+      ],
       "unusual": [
         {
           "start": "2026-12-17T10:42:00+00:00",
           "errors": 2,
           "pca": {
-            "score": 83.8622,
+            "score": 15.3017,
             "alert": true
           },
           "iforest": {
@@ -125,6 +154,10 @@
         }
       ],
       "probes": {
+        "barely_slower": {
+          "pca": 0.0028328611898017,
+          "iforest": 0.0028328611898017
+        },
         "slower": {
           "pca": 1.0,
           "iforest": 0.10198300283286119
@@ -138,8 +171,12 @@
           "iforest": 0.0
         },
         "double": {
-          "pca": 0.6742209631728046,
+          "pca": 0.13031161473087818,
           "iforest": 0.34560906515580736
+        },
+        "one_new_line": {
+          "pca": 1.0,
+          "iforest": 0.0
         }
       }
     }
@@ -184,6 +221,7 @@
         "scenario": "memory_leak",
         "status": "ended",
         "pca": [
+          "shop-orders",
           "shop-payments",
           "shop-storefront"
         ],
@@ -245,9 +283,7 @@
         "id": 11,
         "scenario": "memory_leak",
         "status": "ended",
-        "pca": [
-          "shop-storefront"
-        ],
+        "pca": [],
         "iforest": []
       },
       {
@@ -274,7 +310,7 @@
     ],
     "models": {
       "pca": {
-        "faults_caught": 11,
+        "faults_caught": 10,
         "faults": 12,
         "alarms_outside_faults": [
           [
@@ -313,17 +349,17 @@
   "parity": {
     "shop-orders": {
       "windows": 1441,
-      "max_rel_score_diff": 2.220446049250313e-16,
+      "max_rel_score_diff": 2.9206526949730957e-16,
       "alerts_differing": 0
     },
     "shop-payments": {
       "windows": 1441,
-      "max_rel_score_diff": 2.220446049250313e-16,
+      "max_rel_score_diff": 2.92247296803753e-16,
       "alerts_differing": 0
     },
     "shop-storefront": {
       "windows": 1441,
-      "max_rel_score_diff": 4.305483592325299e-16,
+      "max_rel_score_diff": 4.3246192867790475e-16,
       "alerts_differing": 0
     }
   }

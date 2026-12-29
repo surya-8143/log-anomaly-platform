@@ -1,6 +1,6 @@
 # 44. Model-behaviour tests: the deployed models on real minutes of a campaign
 
-- **Status:** Accepted
+- **Status:** Accepted. The model of [ADR 0095](0095-what-the-window-model-must-not-mind.md) gets the known false alarm right, so its test no longer expects a failure. That record also adds two kinds of tests: normal minutes on a slightly slower machine, and with one service silent.
 - **Date:** 2026-12-22
 
 ## Context
