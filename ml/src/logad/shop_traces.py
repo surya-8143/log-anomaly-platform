@@ -463,7 +463,9 @@ def train_traces(
 # ---------------------------------------------------------------- the deployed file
 
 
-def write_manifest(trained: Trained, out_dir: Path, traces_sha256: str) -> dict[str, Any]:
+def write_manifest(
+    lookup: Lookup, baseline: Mapping[str, Any], out_dir: Path, traces_sha256: str
+) -> dict[str, Any]:
     """``traces.json``: what the detector (5.4) needs to tell a normal trace."""
     from logad.tracking import git_commit
 
@@ -472,9 +474,9 @@ def write_manifest(trained: Trained, out_dir: Path, traces_sha256: str) -> dict[
         "title": TITLES[DEPLOYED],
         "pattern_rule": PATTERN_RULE,
         "alert_rule": ALERT_RULE,
-        "keys": trained.lookup.keys,
-        "patterns": [{"keys": list(p), "count": n} for p, n in trained.lookup.patterns.items()],
-        "baseline": {**trained.report["baseline"], "traces_sha256": traces_sha256},
+        "keys": lookup.keys,
+        "patterns": [{"keys": list(p), "count": n} for p, n in lookup.patterns.items()],
+        "baseline": {**baseline, "traces_sha256": traces_sha256},
         "git_commit": git_commit() or "unknown",
     }
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -520,7 +522,7 @@ def train_shop_traces(
         dev_faults = summary.get("faults", [])
     trained = train_traces(traces, windows, settings, dev, dev_faults)
     digest = sha256(baseline_dir / "traces.parquet")
-    write_manifest(trained, out_dir, digest)
+    write_manifest(trained.lookup, trained.report["baseline"], out_dir, digest)
     report = trained.report
     report["baseline"] = {
         **report["baseline"],

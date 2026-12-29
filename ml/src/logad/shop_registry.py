@@ -7,8 +7,9 @@ with a manifest the detector reads, and registers it here:
   becomes a version of the registered model;
 - the same files again (the same manifest, by its sha256 tag) keep their version, and
   only its tags are refreshed;
-- the alias ``champion`` points at the latest registration. There is no contest:
-  each model has one deployed form.
+- the alias ``champion`` points at the version the detector runs. What a person registers
+  (``task ml:register-shop``) becomes it at once. What the retraining makes (ADR 0105) has
+  to win against it first, and gets the alias ``challenger``, or none.
 """
 
 from __future__ import annotations
@@ -21,6 +22,7 @@ log = logging.getLogger(__name__)
 
 EXPERIMENT = "shop_registry"
 CHAMPION = "champion"
+CHALLENGER = "challenger"
 ARTIFACT_PATH = "model"
 
 
@@ -32,9 +34,10 @@ def register_folder(
     tags: Mapping[str, str],
     version_description: str,
     uri: str,
+    alias: str | None = CHAMPION,
 ) -> int:
     """Register `model_dir` as a version of `name` (tagged `tags`, which must hold the
-    manifest's ``sha256``) and point `champion` at it. Returns the version number."""
+    manifest's ``sha256``) and point `alias` at it, if any. Returns the version number."""
     import mlflow
     from mlflow import MlflowClient
     from mlflow.exceptions import MlflowException
@@ -66,7 +69,8 @@ def register_folder(
         )
         version = int(created.version)
         log.info("registered as version %d", version)
-    client.set_registered_model_alias(name, CHAMPION, str(version))
+    if alias is not None:
+        client.set_registered_model_alias(name, alias, str(version))
     return version
 
 

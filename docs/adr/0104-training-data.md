@@ -26,6 +26,8 @@ The detector already has both when it judges a minute. They hold only counts and
 
 **Four weeks are kept** (`TRAINING_DAYS`); what is older is deleted every hour. They take 200 MB, and are in the nightly backup ([ADR 0102](0102-nightly-backups.md)).
 
+> **Changed by [ADR 0105](0105-retraining-and-its-gate.md):** the minutes of a _minor_ incident, without errors or a silent service, now count as normal. Left out are those of the others.
+
 **What is normal is decided when the data is read** (`logad training-data`), because a fault or an incident is often known only later. A minute is normal unless it overlaps
 
 - **a fault that chaos made,** from the request until 2 minutes after its end, as in every other place; or

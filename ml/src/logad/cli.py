@@ -259,6 +259,32 @@ def _build_parser() -> argparse.ArgumentParser:
         help="platform-db (default: PLATFORM_DATABASE_URL, else the local stack's)",
     )
 
+    retrain = commands.add_parser(
+        "retrain",
+        help="train the shop's models again on the minutes the detector kept, and register each"
+        " as challenger if it beats the champion (ADR 0105)",
+    )
+    retrain.add_argument(
+        "--since", type=_moment, help="learn only from here on: ISO time, UTC unless it says so"
+    )
+    retrain.add_argument(
+        "--incidents-are-normal",
+        action="store_true",
+        help="the shop was changed on purpose, and the incidents since --since are the change",
+    )
+    retrain.add_argument(
+        "--dry-run", action="store_true", help="train and compare, but register nothing"
+    )
+    retrain.add_argument("--work-dir", type=Path, default=Path("data/retraining"))
+    retrain.add_argument(
+        "--params", type=Path, help="settings file (retraining, shop_windows, shop_traces)"
+    )
+    retrain.add_argument(
+        "--database-url",
+        default=os.environ.get("PLATFORM_DATABASE_URL"),
+        help="platform-db (default: PLATFORM_DATABASE_URL, else the local stack's)",
+    )
+
     chaos_eval = commands.add_parser(
         "chaos-eval",
         help="how well a chaos campaign's faults were caught: recall, precision, false alarms,"
@@ -551,6 +577,57 @@ def _training_data(args: argparse.Namespace) -> int:
         return 1
     print(json.dumps(summary, indent=2))
     print(f"wrote {args.out_dir}")
+    return 0
+
+
+def _retrain(args: argparse.Namespace) -> int:
+    """Train challengers and let them try to beat the champions (task 12.3, ADR 0105)."""
+    from logad.params import load_params
+    from logad.retrain import NoChampionError, NotEnoughDataError, RetrainSettings, retrain
+    from logad.shop import DEFAULT_DATABASE_URL, ExportError, UnreachableError
+    from logad.shop_traces import TraceSettings
+    from logad.shop_windows import WindowSettings
+    from logad.tracking import server_is_up, tracking_uri
+
+    if args.incidents_are_normal and args.since is None:
+        print("--incidents-are-normal needs --since: the time the shop was changed")
+        return 1
+    uri = tracking_uri()
+    if uri is None or not server_is_up(uri):
+        print("MLflow is not reachable: start it with `task up PROFILES=ml` (MLFLOW_TRACKING_URI)")
+        return 1
+    params = load_params(args.params)
+    try:
+        report = retrain(
+            args.database_url or DEFAULT_DATABASE_URL,
+            args.work_dir,
+            uri=uri,
+            settings=RetrainSettings.from_mapping(params.get("retraining")),
+            window_settings=WindowSettings.from_mapping(params.get("shop_windows")),
+            trace_settings=TraceSettings.from_mapping(params.get("shop_traces")),
+            since=args.since,
+            incidents_are_normal=args.incidents_are_normal,
+            dry_run=args.dry_run,
+        )
+    except ModuleNotFoundError as error:
+        if error.name not in ("psycopg", "onnx"):
+            raise
+        print(f"logad retrain needs {error.name}: uv sync --all-packages --all-extras")
+        return 1
+    except NotEnoughDataError as error:  # an answer, not a failure
+        print(f"not trained: {error}")
+        return 0
+    except (ExportError, NoChampionError, UnreachableError) as error:
+        print(f"not trained: {error}")
+        return 1
+    print(
+        f"trained on {report['training_minutes'] / 60:.1f} hours of normal traffic; tried on"
+        f" {report['ordinary_minutes'] / 60:.1f} other hours and {len(report['faults'])} faults"
+    )
+    for name, model in report["models"].items():
+        said = "passed" if model["passed"] else "turned down"
+        version = "" if model["version"] is None else f" version {model['version']}"
+        print(f"{name}{version} {said}: {model['why']}")
     return 0
 
 
@@ -888,6 +965,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _export_shop(args)
     elif args.command == "training-data":
         return _training_data(args)
+    elif args.command == "retrain":
+        return _retrain(args)
     elif args.command == "chaos-eval":
         return _chaos_eval(args)
     elif args.command == "record-behaviour":

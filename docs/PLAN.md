@@ -474,9 +474,11 @@ log-anomaly-platform/
 - [x] 12.2 Training data store: the detector keeps sampled sequences and windows. A sample counts as "normal" only if it overlaps no chaos ground truth and no incident.
   - Done ([ADR 0104](adr/0104-training-data.md)): two tables in platform-db with every minute the detector judged, counted, for four weeks (200 MB). Nothing is sampled, as the shop has only about 20 kinds of request. `task ml:training-data` reads them and says which minutes are normal. Models trained on them are the same as models trained on the log lines. For 12.3: leaving out the incidents made one of three services' models stricter (5.0 false alarms an hour instead of 3.1), so the gate has to notice that.
 - [ ] 12.3 Retraining CronJob (weekly, plus a manual admin trigger):
+  - In four parts: (a) training a challenger and the gate, (b) shadow mode and promotion, (c) the image and the CronJob, (d) the admin's button and the history in the dashboard.
+  - (a) Done ([ADR 0105](adr/0105-retraining-and-its-gate.md)): `task ml:retrain` trains both models on the minutes the detector kept and lets each challenger and its champion judge the same minutes. It passes if it is as good in F1 and in false alarms, and better in one of them. Unlike planned, minutes of incidents without errors count as normal. With them left out, a new model repeated every false alarm of the old one (5.5 an hour); with them it made 2.4.
   - Build the dataset and train a challenger.
   - Evaluate it on held-out data and the last chaos campaign.
-  - **Gate:** it must beat the champion's F1 without more false alarms per hour, and stay within the latency budget.
+  - **Gate:** it must beat the champion's F1 without more false alarms per hour, and stay within the latency budget. (Now: as good in both and better in one, ADR 0105.)
   - Then 24 h in **shadow mode** (it scores but sends no alerts), then promotion to `champion`, and the detector hot-reloads.
   - Every decision is logged as a model_event and shown in the dashboard.
 - [ ] 12.4 Tests: unit tests for the gate logic; an integration test that a promotion makes the detector switch versions.
