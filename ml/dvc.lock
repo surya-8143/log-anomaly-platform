@@ -469,8 +469,8 @@ stages:
       size: 12811
     - path: src/logad/shop_traces.py
       hash: md5
-      md5: 220eca02e9db6400ad5d6dae40a2a8c4
-      size: 29453
+      md5: 5f6bb234baba85ab3975200c6232f659
+      size: 29487
     - path: src/logad/shop_windows.py
       hash: md5
       md5: 36d2a3825debb085151de0808aa184d1

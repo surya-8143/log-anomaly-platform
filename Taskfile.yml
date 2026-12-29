@@ -561,6 +561,14 @@ tasks:
         export PLATFORM_DATABASE_URL="postgresql://platform:${PLATFORM_DB_PASSWORD:-platform-local}@127.0.0.1:5434/platform"
         && uv run logad training-data {{.CLI_ARGS}}
 
+  ml:retrain:
+    desc: "Train the shop's live models again on the minutes the detector kept, and register each as `challenger` if it beats the champion (`-- --dry-run`, `-- --since T --incidents-are-normal`; needs platform-db and MLflow; ADR 0105)"
+    dir: ml
+    cmds:
+      - >-
+        export PLATFORM_DATABASE_URL="postgresql://platform:${PLATFORM_DB_PASSWORD:-platform-local}@127.0.0.1:5434/platform"
+        && uv run logad retrain --params params.yaml {{.CLI_ARGS}}
+
   ml:train-shop:
     desc: "The shop's live models from the baseline export: windows (PCA per service, ONNX; Isolation Forest to compare) and traces (known patterns; LogBERT-lite to compare); writes docs/results/shop-*.md"
     dir: ml

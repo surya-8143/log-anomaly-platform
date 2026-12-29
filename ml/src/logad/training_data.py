@@ -19,12 +19,17 @@ incident may be known only later. A minute is `normal` unless it meets
 
 - **a fault of chaos** (`fault_id`), from the request until ``margin_s`` after its end, as
   ``logad export`` labels it; or
-- **an incident** (`incident_id`), from its first anomaly to the end of its last one. An
-  open incident is not over: every minute since its start counts.
+- **a serious incident** (`incident_id`), from its first anomaly to the end of its last one:
+  one with error lines or a silent service (severity major or critical, ADR 0041). An open
+  incident is not over: every minute since its start counts.
 
-**When the shop itself has changed,** the old model takes the new normal for an incident,
-and by that rule no model could ever learn it. Then ``incidents_are_normal`` says that the
-incidents since are the change: they are still named, but only faults count.
+**The minutes of a minor incident stay normal** (ADR 0105), though they are named too. Most
+are false alarms of the model that runs. A new model that never saw them would repeat every
+one. What it learns from them, it must still prove (``logad.gate``).
+
+**When the shop itself was changed** so that it writes more errors, no model could learn it
+by that rule. Then ``incidents_are_normal`` says that the incidents since are the change:
+only faults count.
 """
 
 from __future__ import annotations
@@ -58,6 +63,7 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 ROWS = 10_000  # read at a time
+MINOR = "minor"  # an incident without error lines or a silent service (ADR 0041)
 MICROSECOND = timedelta(microseconds=1)
 
 PERIOD_SQL = """
@@ -88,7 +94,7 @@ ORDER BY start_at, traces DESC, pattern_id
 
 INCIDENTS_SQL = """
 SELECT incident_id, started_at,
-       CASE WHEN status = 'open' THEN %(until)s::timestamptz ELSE last_end_at END
+       CASE WHEN status = 'open' THEN %(until)s::timestamptz ELSE last_end_at END, severity
 FROM incidents.incidents
 WHERE started_at < %(until)s AND (status = 'open' OR last_end_at > %(since)s)
 ORDER BY started_at, incident_id
@@ -113,6 +119,7 @@ INCIDENT_COLUMNS: dict[str, pl.DataType] = {
     "id": pl.String(),
     "start": SHOP_TIME,
     "end": SHOP_TIME,
+    "severity": pl.String(),
 }
 
 
@@ -159,16 +166,18 @@ def label_minutes(kept: Kept, *, incidents_are_normal: bool = False) -> pl.DataF
     """Every minute kept, with the fault and the incident it meets, and whether it is normal."""
     starts = kept.windows.get_column("start").unique().sort()
     length = timedelta(seconds=kept.period.window_s)
-    normal = pl.col("fault_id").is_null()
-    if not incidents_are_normal:
-        normal &= pl.col("incident_id").is_null()
+    faults = labels(starts, length, kept.faults, end=True)
+    serious = kept.incidents.filter(pl.col("severity") != MINOR)
+    if incidents_are_normal:
+        serious = serious.clear()
     return pl.DataFrame(
         {
             "start": starts,
-            "fault_id": labels(starts, length, kept.faults, end=True),
+            "fault_id": faults,
             "incident_id": labels(starts, length, kept.incidents, end=False),
+            "normal": faults.is_null() & labels(starts, length, serious, end=False).is_null(),
         }
-    ).with_columns(normal=normal)
+    )
 
 
 # ---------------------------------------------------------------- the tables
@@ -273,7 +282,6 @@ def summarize(
 ) -> dict[str, Any]:
     minutes, windows, traces = training.minutes, training.windows, training.traces
     faulty = pl.col("fault_id").is_not_null()
-    in_incident = pl.col("incident_id").is_not_null()
     services = (
         windows.group_by("service")
         .agg(
@@ -293,7 +301,7 @@ def summarize(
         "minutes": minutes.height,
         "normal": minutes.filter("normal").height,
         "in_faults": minutes.filter(faulty).height,
-        "in_incidents_only": minutes.filter(in_incident & ~faulty).height,
+        "in_incidents_only": minutes.filter(~faulty & ~pl.col("normal")).height,  # serious ones
         "traces": int(cast(int, traces.get_column("traces").cast(pl.Int64).sum())),
         "patterns": traces.get_column("keys").n_unique(),
         "patterns_normal": traces.filter("normal").get_column("keys").n_unique(),

@@ -44,6 +44,15 @@ shop_windows: # the shop's window model (ADR 0033, docs/results/shop-windows.md)
   iforest_trees: 300 # Isolation Forest, trained for comparison only
   seed: 0
 
+retraining: # the weekly retraining and its gate (ADR 0105)
+  test_share: 0.25 # the newest quarter of the minutes is only for the exam
+  least_training_hours: 18 # of normal minutes; with less, nothing is trained
+  least_ordinary_hours: 4 # to count false alarms in
+  least_faults: 6 # of chaos, to try the models on
+  most_faults: 24 # the last ones: a campaign's worth
+  quiet_before_s: 600 # how much before each fault belongs to the exam
+  verdict_budget_ms: 1.0 # how long a verdict may take: a service's minute, or a request
+
 shop_traces: # the shop's trace model (ADR 0034, docs/results/shop-traces.md)
   train_share: 0.75 # as shop_windows: both models hold out the same minutes
   logbert: # LogBERT-lite, trained for comparison only; small enough for the CPU (~1 min)

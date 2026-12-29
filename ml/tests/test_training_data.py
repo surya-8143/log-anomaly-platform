@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 from collections import Counter
 from collections.abc import Iterator, Mapping, Sequence
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -90,8 +91,10 @@ def kept(
     traces: Sequence[tuple[int, Sequence[str], int]] = (),
     faults: Sequence[tuple[int, float, float]] = (),
     incidents: Sequence[tuple[str, float, float]] = (),
+    severity: str = "major",
 ) -> Kept:
     frame = pl.DataFrame(windows, schema=WINDOW_COLUMNS)
+    named = {name: kind for name, kind in INCIDENT_COLUMNS.items() if name != "severity"}
     return Kept(
         Period(frame["start"].min(), frame["end"].max(), 60),  # type: ignore[arg-type]
         frame,
@@ -104,7 +107,7 @@ def kept(
             orient="row",
         ),
         spans(FAULT_SPAN, *faults),
-        spans(INCIDENT_COLUMNS, *incidents),
+        spans(named, *incidents).with_columns(severity=pl.lit(severity)),
     )
 
 
@@ -141,6 +144,19 @@ def test_an_incident_ends_with_its_last_anomaly_and_a_fault_with_its_margin() ->
         0, 1, 5, 6, 7, 8, 9,
     ]  # fmt: skip
     assert normal_minutes(build_training(kept(TEN, faults=[(1, 2, 5)]))) == [0, 1, 6, 7, 8, 9]
+
+
+def test_the_minutes_of_a_minor_incident_stay_normal() -> None:
+    """Most are false alarms: a model that never saw them would repeat every one (ADR 0105)."""
+    minor = build_training(kept(TEN, incidents=[("a", 3, 5)], severity="minor"))
+    assert normal_minutes(minor) == list(range(10))
+    assert minor.minutes["incident_id"].count() == 2  # still named
+
+    both = kept(TEN, incidents=[("a", 3, 5)], severity="critical")
+    later = kept(TEN, incidents=[("b", 4, 6)], severity="minor")
+    mixed = replace(both, incidents=pl.concat([both.incidents, later.incidents]))
+    training = build_training(mixed)
+    assert normal_minutes(training) == [0, 1, 2, 5, 6, 7, 8, 9]  # 4 is in both: not normal
 
 
 def test_once_the_shop_was_changed_incidents_may_count_as_normal_but_faults_never() -> None:
@@ -296,16 +312,19 @@ def _minute(n: int) -> TrainingMinute:
     )  # fmt: skip
 
 
-def _incident(url: str, name: str, start: float, end: float, *, resolved: float | None) -> None:
+def _incident(
+    url: str, name: str, start: float, end: float, *, resolved: float | None, severity: str
+) -> None:
     times = [T0 + m * MINUTE for m in (start, end, end, end)]
     _execute(
         url,
         "INSERT INTO incidents.incidents (incident_id, status, severity, started_at, last_end_at,"
         " detected_at, opened_at, resolved_at, services, silent_services, error_services, windows,"
-        " traces, unseen, sample_traces) VALUES (%s, %s, 'minor', %s, %s, %s, %s, %s,"
+        " traces, unseen, sample_traces) VALUES (%s, %s, %s, %s, %s, %s, %s, %s,"
         " '{shop-orders}', '{}', '{}', 1, 0, '[]', '{}')",
         name,
         "open" if resolved is None else "resolved",
+        severity,
         *times,
         None if resolved is None else T0 + resolved * MINUTE,
     )
@@ -314,7 +333,7 @@ def _incident(url: str, name: str, start: float, end: float, *, resolved: float 
 @pytest.fixture(scope="module")
 def platform_db(docker: None) -> Iterator[str]:
     """20 minutes kept, but for 11 and 12; a fault in minute 5; an incident from 6 to 8,
-    resolved in 11; and one open since 16, whose last anomaly was in 17."""
+    resolved in 11; a minor one in 14; and one open since 16, whose last anomaly was in 17."""
     with database_container() as database:
         url = database.url
         for migrate in (migrate_chaos, migrate_detector, migrate_correlator):
@@ -333,8 +352,9 @@ def platform_db(docker: None) -> Iterator[str]:
             T0 + 5 * MINUTE + 11 * S,
             T0 + 5 * MINUTE + 40 * S,
         )
-        _incident(url, "over", 6, 9, resolved=11)
-        _incident(url, "open", 16, 18, resolved=None)
+        _incident(url, "over", 6, 9, resolved=11, severity="critical")
+        _incident(url, "minor", 14, 15, resolved=15.5, severity="minor")
+        _incident(url, "open", 16, 18, resolved=None, severity="major")
         yield url
 
 
@@ -361,6 +381,7 @@ def test_the_minutes_kept_are_read_with_what_happened_in_them(
         8: (None, "over"),
         **dict.fromkeys((16, 17, 18, 19), (None, "open")),  # not over yet
     }
+    assert minutes.filter("normal")["incident_id"].drop_nulls().to_list() == ["minor"]
     assert minutes["key_lines"].to_list() == [[n + 1] for n in range(20) if n not in (11, 12)]
     failed = windows.filter((pl.col("service") == ORDERS) & (pl.col("errors") > 0))
     assert failed.select("start", "keys", "key_lines").rows() == [
