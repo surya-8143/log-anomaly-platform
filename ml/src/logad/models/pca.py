@@ -11,7 +11,9 @@
 
 from __future__ import annotations
 
-from typing import Self
+from collections.abc import Sequence
+from dataclasses import dataclass
+from typing import Literal, Self
 
 import numpy as np
 import numpy.typing as npt
@@ -47,22 +49,44 @@ def q_statistic(residual_eigenvalues: npt.ArrayLike, c_alpha: float) -> float:
     return float(g * stats.chi2.ppf(stats.norm.cdf(c_alpha), h))
 
 
+@dataclass(frozen=True)
+class Surcharge:
+    """What a row scores on top of its residual when one of its features is 0 (``zero``),
+    or above 0 (``positive``). It states a rule the residual cannot learn from normal
+    data, such as "a minute without a line is never normal" (ADR 0095)."""
+
+    feature: str
+    when: Literal["zero", "positive"]
+    amount: float
+
+    def on(self, x: Matrix, features: Sequence[str]) -> Matrix:
+        """The surcharge of each row of ``x``, whose columns are ``features``."""
+        value = x[:, features.index(self.feature)]
+        applies = value == 0.0 if self.when == "zero" else value > 0.0
+        return np.where(applies, self.amount, 0.0)
+
+
 class PCAResidual(AnomalyScorer):
     name = "pca"
     title = "PCA residual"
     default_rule = "Q-statistic at 99.95 %"
 
     def __init__(
-        self, variance: float = 0.95, c_alpha: float = 3.2905, weighting: Weighting = "tfidf"
+        self,
+        variance: float = 0.95,
+        c_alpha: float = 3.2905,
+        weighting: Weighting = "tfidf",
+        least_spread: Sequence[float] | None = None,
     ) -> None:
         self.variance = variance  # share of variance the normal subspace must explain
         # Normal deviate. 3.2905 (loglizer's default) is the 99.95th percentile:
         # 0.05 % false alarms if the residuals were Gaussian.
         self.c_alpha = c_alpha
         self.weighting = weighting
+        self._least_spread = least_spread  # per column of one data set: not a setting to track
 
     def fit(self, x: Matrix, y: Labels | None = None) -> Self:
-        self._weight = make_weighting(self.weighting).fit(x)
+        self._weight = make_weighting(self.weighting, self._least_spread).fit(x)
         z = dense(self._weight.transform(x))
         self._pca = PCA(svd_solver="full").fit(z)
 

@@ -7,7 +7,7 @@
     "tolerance_rel": 1e-09,
     "counts_match": true,
     "alerts_differing": 0,
-    "source_bytes": 7917,
+    "source_bytes": 7934,
     "onnx_bytes": 5070
   },
   "deeplog": {

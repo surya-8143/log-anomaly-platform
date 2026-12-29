@@ -24,7 +24,7 @@ from __future__ import annotations
 import json
 import logging
 import warnings
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -39,7 +39,7 @@ from onnx import TensorProto, helper, numpy_helper
 
 from logad.features import feature_matrix
 from logad.files import write_json
-from logad.models.pca import PCAResidual
+from logad.models.pca import PCAResidual, Surcharge
 from logad.runtime import FORMAT, PREFIX, DeepLogRuntime, LogBERTRuntime, PCARuntime
 from logad.sequences import Floats, Tokens
 from logad.train import SCORED_SPLITS
@@ -284,12 +284,18 @@ def logbert_parity(model_dir: Path, onnx_path: Path, sequences: list[list[int]])
 
 
 def pca_graph(
-    model: PCAResidual, features: list[str], metadata: Mapping[str, Any] | None = None
+    model: PCAResidual,
+    features: list[str],
+    metadata: Mapping[str, Any] | None = None,
+    surcharges: Sequence[Surcharge] = (),
 ) -> onnx.ModelProto:
     """The PCA residual score as an ONNX graph: counts (float64) -> squared residual.
 
     ``metadata`` adds to what the file says about itself (the shop's models add their
-    service and alert threshold)."""
+    service and alert threshold).
+
+    ``surcharges`` are added to the score, in the graph: the shop's models have one for a
+    minute without a line and one for a line never seen in training (ADR 0095)."""
     weights, mean, axes = model.residual_parts()
     n = len(features)
     if mean.shape != (n,):
@@ -312,8 +318,30 @@ def pca_graph(
         helper.make_node("MatMul", ["projected", "axes"], ["explained"]),
         helper.make_node("Sub", ["centred", "explained"], ["residual"]),
         helper.make_node("Mul", ["residual", "residual"], ["squared"]),
-        helper.make_node("ReduceSum", ["squared", "row_axis"], ["score"], keepdims=0),
+        helper.make_node(
+            "ReduceSum",
+            ["squared", "row_axis"],
+            ["residual_score" if surcharges else "score"],
+            keepdims=0,
+        ),
     ]
+    if surcharges:
+        initializers.append(numpy_helper.from_array(np.array(0.0, dtype=np.float64), "zero"))
+    for i, rule in enumerate(surcharges):
+        column = np.array(features.index(rule.feature), dtype=np.int64)
+        initializers += [
+            numpy_helper.from_array(column, f"column_{i}"),
+            numpy_helper.from_array(np.array(rule.amount, dtype=np.float64), f"amount_{i}"),
+        ]
+        compare = "Equal" if rule.when == "zero" else "Greater"
+        before = "residual_score" if i == 0 else f"score_{i}"
+        after = "score" if i == len(surcharges) - 1 else f"score_{i + 1}"
+        nodes += [
+            helper.make_node("Gather", ["counts", f"column_{i}"], [f"value_{i}"], axis=1),
+            helper.make_node(compare, [f"value_{i}", "zero"], [f"applies_{i}"]),
+            helper.make_node("Where", [f"applies_{i}", f"amount_{i}", "zero"], [f"added_{i}"]),
+            helper.make_node("Add", [before, f"added_{i}"], [after]),
+        ]
     graph = helper.make_graph(
         nodes,
         "pca_residual",

@@ -16,7 +16,7 @@ from onnx import TensorProto, helper  # noqa: E402 (after the onnx check)
 
 from logad.export import pca_graph  # noqa: E402
 from logad.features import EventCountVectorizer  # noqa: E402
-from logad.models.pca import PCAResidual  # noqa: E402
+from logad.models.pca import PCAResidual, Surcharge  # noqa: E402
 from logad.runtime import DeepLogRuntime, PCARuntime, load_detector  # noqa: E402
 
 FEATURES = ["T1", "T2", "T5", "T9", "OOV"]
@@ -45,6 +45,40 @@ def test_onnx_pca_scores_like_the_original(pca_file: tuple[PCAResidual, Path]) -
     got = PCARuntime(path).score_counts(x)
 
     np.testing.assert_allclose(got, model.score(x), rtol=1e-12, atol=1e-12)
+
+
+@pytest.mark.parametrize(
+    "rules",
+    [
+        [Surcharge("T5", "zero", 7.5)],
+        [Surcharge("T9", "positive", 2.25)],
+        [Surcharge("T5", "zero", 7.5), Surcharge("T9", "positive", 2.25)],
+        [
+            Surcharge("T9", "positive", 2.25),
+            Surcharge("T5", "zero", 7.5),
+            Surcharge("T1", "zero", 1),
+        ],
+    ],
+    ids=["zero", "positive", "both", "three"],
+)
+def test_surcharges_raise_the_rows_they_name(tmp_path: Path, rules: list[Surcharge]) -> None:
+    """The shop's models raise the score of a minute without a line, or with one never
+    seen in training (ADR 0095)."""
+    model = PCAResidual(variance=0.8, weighting="none").fit(_counts(np.random.default_rng(0), 300))
+    onnx.save(pca_graph(model, FEATURES, surcharges=rules), tmp_path / "pca.onnx")
+    x = _counts(np.random.default_rng(1), 200)
+    x[0], x[1], x[2] = 0.0, 1.0, 1e-300  # all zero; none zero; not quite zero
+    expected = model.score(x)
+    for rule in rules:
+        applies = x[:, FEATURES.index(rule.feature)] == 0.0
+        if rule.when == "positive":
+            applies = ~applies
+        assert 5 < applies.sum() < 195
+        expected[applies] += rule.amount
+
+    got = PCARuntime(tmp_path / "pca.onnx").score_counts(x)
+
+    np.testing.assert_allclose(got, expected, rtol=1e-12)
 
 
 def test_the_file_carries_its_features_and_threshold(pca_file: tuple[PCAResidual, Path]) -> None:

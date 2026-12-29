@@ -9,7 +9,7 @@
       "iforest": 0.7138672575801167
     },
     "shop-storefront": {
-      "pca": 4.379817508892519,
+      "pca": 4.287898187890498,
       "iforest": 0.6249082462917825
     }
   },
@@ -19,7 +19,7 @@
   },
   "dev_faults": 12,
   "dev_faults_caught": {
-    "pca": 11,
+    "pca": 10,
     "iforest": 1
   },
   "dev_alarms_outside_faults": {

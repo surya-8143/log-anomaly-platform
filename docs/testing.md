@@ -24,7 +24,7 @@ There are many quick tests, and only a few that start the whole platform. `task 
 
 | Layer           | What it proves                                                                               | What it needs                                                               | Tests | Time    |
 | --------------- | -------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- | ----: | ------- |
-| **Unit**        | One component's rules: a parser, a verdict, a page as the user sees it                       | Nothing outside its process                                                 | 2,205 | 7 min   |
+| **Unit**        | One component's rules: a parser, a verdict, a page as the user sees it                       | Nothing outside its process                                                 | 2,243 | 7 min   |
 | **Integration** | The component works with the real thing: its SQL in Postgres, its offsets in Redpanda        | Docker; Testcontainers starts Postgres, Redpanda, Toxiproxy, MLflow and k3s |   680 | 11 min  |
 | **Contract**    | Every writer and reader of a message agrees with its schema; the API breaks no client        | Mostly nothing; Docker for oasdiff                                          |   235 | 1.5 min |
 | **End to end**  | A database outage in the running platform becomes an incident, in the database and on screen | Docker, about 1.5 GB more memory, Chrome or Edge                            |     2 | 12 min  |
@@ -58,7 +58,7 @@ Vitest's and Go's tests need no Docker, and all run in the unit layer.
 | `log-templates`    | Python     |   16 |           – |        – |                                                                                          |
 | `deploy`           | Python     |  365 |          58 |        – | Real settings of Redpanda, the Collector, Prometheus and Grafana; the charts; e2e tests  |
 | `contracts`        | Python, TS |   76 |           – |       17 | The OpenAPI breaking-change check; the generated TypeScript types                        |
-| `scripts`          | Python     |  220 |           5 |        – | What CI runs, such as coverage gates, scans and releases; the cluster on the laptop      |
+| `scripts`          | Python     |  221 |           5 |        – | What CI runs, such as coverage gates, scans and releases; the cluster on the laptop      |
 | `dashboard`        | TypeScript |  292 |           – |        – | `*.test.ts` in Node, `*.test.tsx` in jsdom with the API faked at the network             |
 | `shop-storefront`  | TypeScript |   89 |           – |        – |                                                                                          |
 | `loadtest`         | TypeScript |   44 |           – |        – | The data and the arithmetic; k6 runs the scripts themselves                              |
@@ -97,7 +97,7 @@ A pull request also fails on a password or key in any commit, on an unsafe setti
 
 These run inside the layers above, except the load tests, and answer questions a pass or fail of one function cannot.
 
-- **Does the detector still judge as it did?** Its _behaviour tests_ replay real minutes recorded in a chaos campaign through a copy of the deployed models, and expect the recorded verdicts. After retraining, run `task detector:copy-models`; a test fails until you do ([ADR 0044](adr/0044-model-behaviour-tests.md)).
+- **Does the detector still judge as it did?** Its _behaviour tests_ replay real minutes recorded in a chaos campaign through a copy of the deployed models, and expect the recorded verdicts. The same normal minutes on a slightly slower machine must raise nothing, and with one service silent must alert ([ADR 0095](adr/0095-what-the-window-model-must-not-mind.md)). After retraining, run `task detector:copy-models`; a test fails until you do ([ADR 0044](adr/0044-model-behaviour-tests.md)).
 - **Did a change make the models worse?** The _quality gate_ (`task ml:gate`, 40 seconds) trains them on a small real sample and compares their results with the recorded ones. CI runs it when `ml` is affected, and the full HDFS benchmark every Monday. If a lower result is meant, record it with `task ml:gate -- --record` and say why in the pull request ([ADR 0083](adr/0083-quality-gate-for-the-models.md)).
 - **Does the detector compute what the models were trained on?** Its _parity tests_ feed the same lines to the detector and to `ml`'s training code, and compare every feature and verdict. The ONNX files are compared with the models they were exported from in the same way.
 - **Does a rule hold for inputs nobody thought of?** _Property tests_ (Hypothesis) state the rule and generate the inputs: masking a log line twice changes nothing, any order of late lines gives the reference detector's verdicts. Locally each run tries new inputs; CI tries more, and the same ones every time.

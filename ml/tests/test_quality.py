@@ -74,7 +74,7 @@ def test_a_model_that_is_gone_does_not_pass() -> None:
 def test_the_table_says_what_got_worse() -> None:
     checks = quality.gate_checks(RECORDED, changed("shop", "faults_caught", by=-3))
     lines = quality.table("Models", checks, ["A note."]).splitlines()
-    assert "| shop: faults caught, of 12 | 11 | 8 | at least 11 | WORSE |" in lines
+    assert "| shop: faults caught, of 12 | 10 | 7 | at least 10 | WORSE |" in lines
     assert "| F1, pca | 0.984 | 0.984 | at least 0.934 | ok |" in lines
     assert lines[0] == "### Models"
     assert lines[-1] == "A note."
