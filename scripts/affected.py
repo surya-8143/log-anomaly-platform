@@ -68,6 +68,8 @@ READS: dict[str, tuple[str, ...]] = {
         "dashboard/api.conf.template",
         "dashboard/Dockerfile",
     ),
+    # It copies a database and puts it back with the owner's command, and has the same nginx.
+    "deploy/tests/test_backups.py": ("scripts/server.py", "dashboard/Dockerfile"),
     # Which numbers the services publish, for the alerts and dashboards that ask for them.
     "deploy/tests/test_observability.py": ("observability/", "services/"),
     "ml": ("services/detector/tests/fixtures/",),  # `logad record-behaviour` writes them

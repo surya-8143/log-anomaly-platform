@@ -25,6 +25,8 @@ and its values.yaml says the rest. All of the keys it may have:
              env and secrets it needs, since it gets none of the service's
   setup      what runs once the service answers, and again when it has changed: the same, with
              files and resources of its own. It may call this service and nobody else
+  backup     of a Postgres (ADR 0102): every night a copy of it goes to a storage far away, if
+             global.backups says when. without: tables whose rows are left out, or []
   probes     a path, or a command as a list. live: the process answers, or it is restarted.
              ready: it gets requests. started: it can begin to work. Both are the same as
              live if not given
@@ -44,7 +46,7 @@ and its values.yaml says the rest. All of the keys it may have:
              internet: whether it may call addresses outside, by HTTPS
 */}}
 {{- define "library.service" -}}
-{{- $keys := list "global" "image" "user" "args" "port" "ports" "env" "secrets" "files" "migrate" "setup" "probes" "resources" "scale" "single" "volume" "scratch" "kubernetes" "namespaces" "network" }}
+{{- $keys := list "global" "image" "user" "args" "port" "ports" "env" "secrets" "files" "migrate" "setup" "backup" "probes" "resources" "scale" "single" "volume" "scratch" "kubernetes" "namespaces" "network" }}
 {{- range $key := keys .Values | sortAlpha }}
 {{- if not (has $key $keys) }}
 {{- fail (printf "%s: no such setting: %s" $.Chart.Name $key) }}
@@ -74,6 +76,10 @@ and its values.yaml says the rest. All of the keys it may have:
 {{- if .Values.setup }}
 ---
 {{ include "library.setup" . }}
+{{- end }}
+{{- if include "library.isBackedUp" . }}
+---
+{{ include "library.backup" . }}
 {{- end }}
 {{- if .Values.scale }}
 ---
@@ -278,7 +284,7 @@ service's own: its disk, its scratch folders and its login to Kubernetes. */}}
 {{- $global := .chart.Values.global }}
 {{- $name := .chart.Chart.Name -}}
 {{- $ours := get ($global.images | default dict) $name -}}
-image: {{ .chart.Values.image | default $ours | required (printf "global.images.%s: which image to run" $name) | quote }}
+image: {{ .settings.image | default .chart.Values.image | default $ours | required (printf "global.images.%s: which image to run" $name) | quote }}
 imagePullPolicy: IfNotPresent
 {{- if or .settings.secrets .settings.env }}
 env:
@@ -405,7 +411,14 @@ spec:
         {{- range prepend (values (.Values.ports | default dict)) .Values.port }}
         - {port: {{ . }}}
         {{- end }}
-    {{- else if not .Values.network.from }}
+    {{- end }}
+    {{- if include "library.isBackedUp" . }}
+    - from:
+        - {{ include "library.peer" (printf "%s-backup" .Chart.Name) }}
+      ports:
+        - {port: {{ .Values.port }}}
+    {{- end }}
+    {{- if not (or .Values.network.from .Values.setup (include "library.isBackedUp" .)) }}
     []
     {{- end }}
   egress:
@@ -417,13 +430,7 @@ spec:
         - {port: {{ $port }}}
     {{- end }}
     {{- if .Values.network.internet }}
-    # Every address but the private ones, which the cluster's own are among.
-    - to:
-        - ipBlock:
-            cidr: 0.0.0.0/0
-            except: [10.0.0.0/8, 100.64.0.0/10, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16]
-      ports:
-        - {port: 443}
+    {{- include "library.internet" . | nindent 4 }}
     {{- end }}
     {{- if .Values.kubernetes }}
     # Kubernetes is no pod, so it cannot be named. It is on the machine, on this port, which
@@ -443,6 +450,17 @@ spec:
   ports:
     - {port: 53, protocol: UDP}
     - {port: 53, protocol: TCP}
+{{- end }}
+
+
+{{/* Every address but the private ones, which the cluster's own are among. */}}
+{{- define "library.internet" -}}
+- to:
+    - ipBlock:
+        cidr: 0.0.0.0/0
+        except: [10.0.0.0/8, 100.64.0.0/10, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16]
+  ports:
+    - {port: 443}
 {{- end }}
 
 
@@ -529,6 +547,103 @@ containers:
   - name: setup
     command: {{ toJson $setup.command }}
     {{- include "library.container" (dict "chart" .chart "settings" $setup) | nindent 4 }}
+{{- end }}
+
+
+{{/* Something, or nothing: Helm has no other answers. */}}
+{{- define "library.isBackedUp" -}}
+{{- if and .Values.backup ((.Values.global).backups).schedule }}yes{{ end }}
+{{- end }}
+
+
+{{/* First a copy on this machine's disk. Only when that is whole is it sent, by a program that
+does not know the password. */}}
+{{- define "library.backup" -}}
+{{- $name := printf "%s-backup" .Chart.Name }}
+{{- $labels := include "library.labels" (dict "chart" . "name" $name) }}
+{{- $backups := .Values.global.backups }}
+{{- $small := dict "requests" (dict "cpu" "10m" "memory" "32Mi") "limits" (dict "memory" "128Mi") }}
+{{- $dump := dict "resources" $small
+  "env" (dict "PGHOST" .Chart.Name "PGUSER" .Values.env.POSTGRES_USER "PGDATABASE" .Values.env.POSTGRES_DB "PGCONNECT_TIMEOUT" "10")
+  "secrets" (dict "PGPASSWORD" .Values.secrets.POSTGRES_PASSWORD) }}
+{{- $send := dict "resources" $small "image" $backups.image
+  "env" (dict "DATABASE" .Chart.Name) "secrets" (dict "BACKUP_URL" "backup-url") -}}
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- $labels | nindent 4 }}
+spec:
+  schedule: {{ $backups.schedule | quote }}
+  timeZone: Etc/UTC
+  concurrencyPolicy: Forbid
+  # If the machine was off at that time: as soon as it is back, within half a day.
+  startingDeadlineSeconds: 43200
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 5 # each try waits twice as long as the last
+      activeDeadlineSeconds: 7200
+      template:
+        metadata:
+          labels:
+            {{- $labels | nindent 12 }}
+        spec:
+          {{- include "library.pod" (dict "chart" .) | nindent 10 }}
+            - name: copy
+              emptyDir: {sizeLimit: 5Gi}
+          restartPolicy: Never
+          initContainers:
+            - name: dump
+              # The rules of the network let a new pod through some seconds after it starts, and each
+              # try is a new pod.
+              command:
+                - sh
+                - -euc
+                - |
+                  for _ in $(seq 60); do pg_isready --quiet && break; sleep 1; done
+                  pg_dump --format=custom --no-password --file=/copy/dump
+                  {{- range .Values.backup.without }} --exclude-table-data={{ . | squote }}{{ end }}
+              {{- include "library.container" (dict "chart" . "settings" $dump) | nindent 14 }}
+                - {name: copy, mountPath: /copy}
+          containers:
+            - name: send
+              # The address is a secret, so it is not in the command, where others could see it.
+              command:
+                - sh
+                - -euc
+                - |
+                  file="$DATABASE/$(date -u +%Y-%m-%dT%H%MZ).dump"
+                  printf 'url = "%s%s"' "$BACKUP_URL" "$file" |
+                    curl --config - --upload-file /copy/dump --fail --silent --show-error --retry 5 --retry-connrefused --max-time 1800
+                  echo "sent $file, $(wc -c < /copy/dump) bytes"
+              {{- include "library.container" (dict "chart" . "settings" $send) | nindent 14 }}
+                - {name: copy, mountPath: /copy, readOnly: true}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- $labels | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: {{ $name }}
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  policyTypes: [Ingress, Egress]
+  ingress: []
+  egress:
+    {{- include "library.dns" . | nindent 4 }}
+    - to:
+        - {{ include "library.peer" .Chart.Name }}
+      ports:
+        - {port: {{ .Values.port }}}
+    {{- include "library.internet" . | nindent 4 }}
 {{- end }}
 
 

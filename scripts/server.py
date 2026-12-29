@@ -4,6 +4,7 @@
     task server:seal      its passwords, encrypted for the repository (ADR 0100)
     task server:models    the repository's models, for an MLflow that has none
     task server:open      its pages that are not public, on this machine only, until Ctrl+C
+    task server:restore   a nightly copy of a database in place of what is in it (ADR 0102)
 
 Its address and its passwords are in `.env.server`, which git ignores. The first command makes
 that file, with passwords that nobody has to think of. They are other ones than Compose's.
@@ -14,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import secrets
 import shlex
 import shutil
@@ -26,9 +28,14 @@ import urllib.request
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
+from typing import IO
 
 import k8s
 from scan import ROOT, program, run
+
+# The laptop's, and where the nightly copies of the databases go (ADR 0102).
+SECRETS = {release: {**keys, "backup-url": "BACKUP_URL"} for release, keys in k8s.SECRETS.items()}
+OWNERS = k8s.OPTIONAL | {"BACKUP_URL"}  # nobody else can say what they are
 
 SETTINGS = ROOT / ".env.server"
 SEALED = ROOT / "deploy/sealed"
@@ -39,6 +46,23 @@ CERTIFICATE = (
     "/api/v1/namespaces/sealed-secrets/services/http:sealed-secrets:8080/proxy/v1/cert.pem"
 )
 PASSWORD_MIN = 12  # as platform-api wants it (ADR 0048)
+# Those with a nightly copy: the namespace of each, and what its database and its user are called.
+DATABASES = {"orders-db": ("shop", "orders"), "platform-db": ("platform", "platform")}
+# Runs next to a database, with a copy as its input. The copy gets a database of its own, and the
+# two change names once it is complete. Over the old one it would not work: tables that are newer
+# than the copy would stay, and the programs' migrations want to make them.
+REPLACE = """
+name=$1
+sql() { psql --username "$name" --dbname postgres --no-psqlrc --quiet --set ON_ERROR_STOP=1 "$@"; }
+sql --command "DROP DATABASE IF EXISTS ${name}_new"
+sql --command "CREATE DATABASE ${name}_new TEMPLATE template0"
+pg_restore --username "$name" --dbname "${name}_new" --single-transaction
+sql --command "DROP DATABASE IF EXISTS ${name}_before"
+sql --output /dev/null --command "
+  SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '$name';
+  ALTER DATABASE $name RENAME TO ${name}_before;
+  ALTER DATABASE ${name}_new RENAME TO $name;"
+"""
 
 # 200 more than Compose's ports: all three can run (k8s.py has 100 more).
 PAGES = (
@@ -60,6 +84,9 @@ SERVER=
 API_ADMIN_PASSWORD=
 # Optional: a channel's webhook, for incidents (.env.example says how to make one).
 DISCORD_WEBHOOK_URL=
+# Where the nightly backups go. This prints it:
+#   terraform -chdir=deploy/terraform/oci output -raw backup_url
+BACKUP_URL=
 
 # Made up for you. Leave them as they are: a database keeps the first password it was given.
 """
@@ -69,13 +96,13 @@ DISCORD_WEBHOOK_URL=
 def settings() -> dict[str, str]:
     """From the file only: Task has read `.env` too, and those are the laptop's passwords."""
     if not SETTINGS.exists():
-        chosen = {name for keys in k8s.SECRETS.values() for name in keys.values()} - k8s.OPTIONAL
+        chosen = {name for keys in SECRETS.values() for name in keys.values()} - OWNERS
         made = "".join(f"{name}={secrets.token_urlsafe(36)}\n" for name in sorted(chosen))
         SETTINGS.touch(mode=0o600)
         SETTINGS.write_text(NEW + made, encoding="utf-8", newline="\n")
         raise SystemExit(
-            f"made {SETTINGS.name}. Write the server's address in it, and choose your password "
-            "for the dashboard. Then run this again."
+            f"made {SETTINGS.name}. Write the server's address in it and that of the backups, and "
+            "choose your password for the dashboard. Then run this again."
         )
     lines = SETTINGS.read_text(encoding="utf-8").splitlines()
     pairs = (line.partition("=") for line in lines if line.strip() and not line.startswith("#"))
@@ -84,14 +111,16 @@ def settings() -> dict[str, str]:
 
 def passwords(found: dict[str, str]) -> dict[str, dict[str, str]]:
     """What is in each release's Secret. Says what is wrong before anything is encrypted."""
-    wanted = {name for keys in k8s.SECRETS.values() for name in keys.values()}
+    wanted = {name for keys in SECRETS.values() for name in keys.values()}
     if missing := sorted(name for name in wanted - k8s.OPTIONAL if not found.get(name)):
         raise SystemExit(f"not set in {SETTINGS.name}: {', '.join(missing)}")
     if 0 < len(found.get("API_ADMIN_PASSWORD", "")) < PASSWORD_MIN:
         raise SystemExit(f"API_ADMIN_PASSWORD: at least {PASSWORD_MIN} characters")
+    if not re.fullmatch(r"https://[\w.-]+/p/[\w-]+/n/[\w-]+/b/[\w-]+/o/", found["BACKUP_URL"]):
+        raise SystemExit("BACKUP_URL: https://…/p/…/n/…/b/…/o/, as Terraform prints it")
     return {
         release: {key: found[name] for key, name in keys.items() if found.get(name)}
-        for release, keys in k8s.SECRETS.items()
+        for release, keys in SECRETS.items()
     }
 
 
@@ -103,9 +132,10 @@ def ssh(*options: str) -> list[str]:
     return ["ssh", "-i", str(KEY), "-o", "IdentitiesOnly=yes", *options, f"ubuntu@{address}"]
 
 
-def ask(*args: str, sent: str = "") -> subprocess.CompletedProcess[str]:
+def ask(*args: str, sent: str | IO[bytes] = "") -> subprocess.CompletedProcess[str]:
     """`kubectl` on the server. SSH hands one line to a shell there, so each word is quoted."""
-    return run(*ssh(), f"{KUBECTL} {shlex.join(args)}", sent=sent.encode())
+    given = sent.encode() if isinstance(sent, str) else sent
+    return run(*ssh(), f"{KUBECTL} {shlex.join(args)}", sent=given)
 
 
 def kubectl(*args: str, sent: str = "") -> str:
@@ -243,11 +273,43 @@ def open_pages() -> None:
     raise SystemExit("the connection to the server ended")
 
 
+def restore(database: str, file: Path) -> None:
+    """Before anything changes, it says what would, and asks."""
+    namespace, name = DATABASES[database]
+    here = ("--namespace", namespace)
+    there = (*here, "exec", "--stdin", f"statefulset/{database}", "--")
+    with file.open("rb") as copy:
+        listed = ask(*there, "pg_restore", "--list", sent=copy)
+    if listed.returncode != 0:
+        raise SystemExit(f"{file.name} cannot be read as a copy: {listed.stderr.strip()}")
+    made = re.search(r"^; Archive created at (.+)$", listed.stdout, re.M)
+    if not made or not re.search(rf"^; +dbname: {name}$", listed.stdout, re.M):
+        raise SystemExit(f"{file.name} is a copy of another database, not of {database}")
+    print(f"This puts {database} on the server back to {made[1]}. What came later is not in it.")
+    if input(f"Type {database} to go on: ").strip() != database:
+        raise SystemExit("nothing was changed")
+    with file.open("rb") as copy:
+        done = ask(*there, "sh", "-euc", REPLACE, "sh", name, sent=copy)
+    if done.returncode != 0:
+        raise SystemExit(f"{database} is as it was before: {done.stderr.strip()}")
+    # Their migrations bring an old copy up to date, and those run when a program starts.
+    kubectl(*here, "rollout", "restart", "deployment")
+    k8s.say(f"{database} is as on {made[1]}, and the programs start again")
+    print(f"What was in it is kept in the database {name}_before, until the next time.")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=(__doc__ or "").split("\n")[0])
-    commands = {"install": install, "seal": seal, "models": models, "open": open_pages}
-    parser.add_argument("command", choices=commands)
-    commands[parser.parse_args(argv).command]()
+    commands = parser.add_subparsers(required=True)
+    simple = {"install": install, "seal": seal, "models": models, "open": open_pages}
+    for name, do in simple.items():
+        commands.add_parser(name).set_defaults(do=do)
+    back = commands.add_parser("restore")
+    back.add_argument("database", choices=DATABASES)
+    back.add_argument("file", type=Path, help="as it was downloaded from the bucket")
+    back.set_defaults(do=restore)
+    asked = vars(parser.parse_args(argv))
+    asked.pop("do")(**asked)
     return 0
 
 

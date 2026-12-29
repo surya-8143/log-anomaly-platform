@@ -15,7 +15,6 @@ from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
-import k8s
 import pytest
 import server
 import yaml
@@ -394,7 +393,7 @@ def test_nobody_else_can_ask_it_anything(fetched: Callable[..., Any]) -> None:
     assert container["resources"]["limits"]["memory"] == "128Mi"
 
 
-@pytest.mark.parametrize("release", sorted(k8s.SECRETS))
+@pytest.mark.parametrize("release", sorted(server.SECRETS))
 def test_kubernetes_takes_an_encrypted_password(
     k3s: DockerContainer, kubectl: Kubectl, fetched: Callable[..., Any], release: str
 ) -> None:
@@ -409,7 +408,7 @@ def test_kubernetes_takes_an_encrypted_password(
         "kind": "SealedSecret",
         "metadata": where,
         "spec": {
-            "encryptedData": dict.fromkeys(k8s.SECRETS[release], "AgBMwZJy"),
+            "encryptedData": dict.fromkeys(server.SECRETS[release], "AgBMwZJy"),
             "template": {"metadata": where},
         },
     }

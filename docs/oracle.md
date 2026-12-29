@@ -46,7 +46,7 @@ task infra:plan   # shows what would be made, and changes nothing
 task infra:apply  # makes exactly that
 ```
 
-Read the plan first. The first one makes seven things and deletes none. `apply` ends with the machine's address. It then takes a few minutes to install Kubernetes:
+Read the plan first. The first one makes eleven things and deletes none. `apply` ends with the machine's address. It then takes a few minutes to install Kubernetes:
 
 ```sh
 ssh -i ~/.ssh/log-anomaly ubuntu@<address> cloud-init status --wait --long
@@ -79,7 +79,13 @@ The machine installs everything by itself from this repository, and later every 
    task server:install
    ```
 
-   The first time it only makes the file `.env.server`, and stops. Write the machine's address in it, and choose your password for the dashboard. The other passwords are made up for you. **Put a copy of this file into your password manager:** nobody else has these passwords, and git ignores the file. Then run the command again. It ends when Argo CD is ready, and Kyverno, which checks every image. That takes a few minutes.
+   The first time it only makes the file `.env.server`, and stops. Write the machine's address in it, and choose your password for the dashboard. `BACKUP_URL` is where the nightly backups go. This prints it, and it is a secret like the passwords:
+
+   ```sh
+   terraform -chdir=deploy/terraform/oci output -raw backup_url
+   ```
+
+   The other passwords are made up for you. **Put a copy of this file into your password manager:** nobody else has these passwords, and git ignores the file. Then run the command again. It ends when Argo CD is ready, and Kyverno, which checks every image. That takes a few minutes.
 
 3. **Encrypt the passwords:**
 
@@ -121,7 +127,36 @@ ssh -i ~/.ssh/log-anomaly ubuntu@<address> sudo k3s kubectl -n platform rollout 
 - **`JWT_SECRET`:** everybody has to sign in again.
 - **The databases' passwords:** leave them. A database keeps the first password it was given, and the programs could not sign in with another one.
 
+## Backups
+
+Every night at 2 o'clock the machine copies its two databases into the bucket `log-anomaly-backups`: the shop's orders, and the platform's accounts, incidents and scores. A copy stays for 30 days. Why it is built like this: [ADR 0102](adr/0102-nightly-backups.md).
+
+**Look now and then whether they arrive.** In Oracle's console open Storage, Buckets, `log-anomaly-backups`. The newest file in each folder should be from last night. If a copy failed, Argo CD shows `shop` or `platform` as "Degraded". Nobody sends you a message.
+
+**Keep one at home** from time to time. The bucket is in the same account as the machine.
+
+**To bring one back:**
+
+1. Download the file from the folder `platform-db` or `orders-db` in the console.
+2. Only if the machine is new: do everything in "Install the platform" first, and wait until the dashboard answers.
+3. Give it to the server. It says from when the copy is, and asks before it changes anything:
+
+   ```sh
+   task server:restore -- platform-db ~/Downloads/2026-12-29T2030Z.dump
+   ```
+
+The programs start again by themselves, which takes about half a minute. The dashboard then shows one incident, "orders stopping", because the shop was restarted too. What was in the database before stays in a second one, `platform_before` or `orders_before`, until you do this again.
+
+**To make a copy right now,** for example before you try something:
+
+```sh
+ssh -i ~/.ssh/log-anomaly ubuntu@<address> sudo k3s kubectl -n platform create job --from=cronjob/platform-db-backup by-hand
+```
+
 ## When something is wrong
+
+- **`apply` ends with `InsufficientServicePermissions`:** Oracle has not noticed yet that its storage may delete old backups. Wait a minute, then plan and apply again.
+- **A backup failed:** `sudo k3s kubectl -n platform logs -l app.kubernetes.io/name=platform-db-backup --all-containers` says why. `403` or `404` means that `BACKUP_URL` is not right.
 
 - **Pods say `CreateContainerConfigError`:** they have no passwords yet. Either the pull request with `deploy/sealed` is not merged, or its release is not published.
 - **`no key could decrypt secret`** (in `sudo k3s kubectl get sealedsecrets -A`): the files were encrypted for another machine, or were renamed. Run `task server:seal` again, commit and merge. A new machine always needs this.

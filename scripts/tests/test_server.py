@@ -9,6 +9,7 @@ import shlex
 import subprocess
 from collections.abc import Callable
 from pathlib import Path
+from typing import IO
 
 import k8s
 import pytest
@@ -16,11 +17,15 @@ import server
 import yaml
 from scan import ROOT
 
-MADE_UP = sorted({name for keys in k8s.SECRETS.values() for name in keys.values()} - k8s.OPTIONAL)
+URL = "https://objectstorage.ap-mumbai-1.oraclecloud.com/p/the-token/n/mine/b/copies/o/"
+MADE_UP = sorted(
+    {name for keys in server.SECRETS.values() for name in keys.values()} - server.OWNERS
+)
 FILLED = {
     "SERVER": "203.0.113.7",
     "API_ADMIN_PASSWORD": "the-admin-password",
     "DISCORD_WEBHOOK_URL": "",
+    "BACKUP_URL": URL,
     **{name: f"the-{name}" for name in MADE_UP},
 }
 
@@ -34,9 +39,12 @@ class Played:
         self.sent: list[str] = []
         self.answers: list[tuple[str, Callable[[], tuple[int, str]]]] = []
 
-    def run(self, *command: str, sent: bytes | None = None) -> subprocess.CompletedProcess[str]:
+    def run(
+        self, *command: str, sent: bytes | IO[bytes] | None = None
+    ) -> subprocess.CompletedProcess[str]:
         self.asked.append(command)
-        self.sent.append((sent or b"").decode())
+        given = sent if isinstance(sent, bytes | None) else sent.read()
+        self.sent.append((given or b"").decode())
         for part, answer in self.answers:
             if part in " ".join(command):
                 code, said = answer()
@@ -70,6 +78,7 @@ def test_the_first_command_makes_the_file_and_stops(played: Played) -> None:
         server.main(["seal"])
 
     assert str(told.value).startswith("made .env.server. Write the server's address in it")
+    assert "backups" in str(told.value)
     made = server.settings()
     assert set(made) == set(FILLED)
     # What is the owner's to say is empty; the rest is made up, and long.
@@ -116,6 +125,30 @@ def test_a_short_password_is_refused_here(played: Played) -> None:
     assert "at least 12 characters" in str(told.value)
     assert "short-one" not in str(told.value)
     assert played.asked == []
+
+
+@pytest.mark.parametrize(
+    ("url", "why"),
+    [
+        ("", "not set in .env.server: BACKUP_URL"),
+        (URL.replace("https", "http"), "BACKUP_URL: https"),
+        (URL.removesuffix("o/"), "BACKUP_URL: https"),  # copied without its end
+        (URL + "platform-db", "BACKUP_URL: https"),
+        (URL.replace("the-token", 'a"b'), "BACKUP_URL: https"),
+    ],
+)
+def test_backups_that_would_go_nowhere_are_refused_here(played: Played, url: str, why: str) -> None:
+    """On the server nobody would see it before the first night is over."""
+    fill_in(BACKUP_URL=url)
+    with pytest.raises(SystemExit) as told:
+        server.seal()
+    assert str(told.value).startswith(why)
+    assert "token" not in str(told.value)
+    assert played.asked == []
+
+
+def test_the_laptop_has_no_backups() -> None:
+    assert "BACKUP_URL" not in {name for keys in k8s.SECRETS.values() for name in keys.values()}
 
 
 def test_without_an_address_nobody_is_asked(played: Played) -> None:
@@ -186,10 +219,11 @@ def test_the_passwords_are_encrypted_for_the_server(played: Played) -> None:
     assert all(command[command.index("--scope") + 1] == "strict" for command in seals)
     given = [json.loads(text) for text in played.sent if text]
     assert [one["metadata"] for one in given] == [
-        {"name": release, "namespace": release} for release in k8s.SECRETS
+        {"name": release, "namespace": release} for release in server.SECRETS
     ]
     for one in given:
-        keys = k8s.SECRETS[one["metadata"]["name"]]
+        keys = server.SECRETS[one["metadata"]["name"]]
+        assert one["stringData"]["backup-url"] == URL
         # Nobody has to be told: what is empty is not there.
         wanted = {key: FILLED[name] for key, name in keys.items() if FILLED[name]}
         assert one["stringData"] == wanted
@@ -205,7 +239,7 @@ def test_no_password_is_in_a_command_or_a_message(
     fill_in()
     server.seal()
     commands = " ".join(word for command in played.asked for word in command)
-    assert "the-" not in commands + "".join(capsys.readouterr())
+    assert "the-" not in commands + "".join(capsys.readouterr())  # as in the-token, too
     # And the server gets none of them this way.
     assert [line for line in played.there() if "get --raw" not in line] == []
 
@@ -305,3 +339,67 @@ def test_all_three_can_be_open_at_once() -> None:
     assert len(ours) == len(server.PAGES)
     assert not ours & {port for _, port, *_ in k8s.PAGES}
     assert not [port for port in ours if f":{port}:" in compose]
+
+
+# ---------------------------------------------------------------- the backups (ADR 0102)
+LISTED = """;
+; Archive created at 2026-12-29 20:30:02 UTC
+;     dbname: platform
+;     TOC Entries: 120
+"""
+
+
+@pytest.fixture
+def copy(tmp_path: Path, played: Played, monkeypatch: pytest.MonkeyPatch) -> Path:
+    fill_in()
+    played.answers = [("--list", lambda: (0, LISTED))]
+    monkeypatch.setattr("builtins.input", lambda question: "platform-db")
+    file = tmp_path / "2026-12-29T2030Z.dump"
+    file.write_bytes(b"PGDMP and so on")
+    return file
+
+
+def test_a_copy_takes_the_place_of_a_database(played: Played, copy: Path) -> None:
+    assert server.main(["restore", "platform-db", str(copy)]) == 0
+
+    looked, restored, started = map(shlex.split, played.there())
+    there = ["--namespace", "platform", "exec", "--stdin", "statefulset/platform-db", "--"]
+    assert looked[3:] == [*there, "pg_restore", "--list"]
+    # What that does, deploy/tests/test_backups.py tries on a real Postgres.
+    assert restored[3:] == [*there, "sh", "-euc", server.REPLACE, "sh", "platform"]
+    assert played.sent == ["PGDMP and so on", "PGDMP and so on", ""]
+    # An old copy may need a migration, which runs when a program starts.
+    assert started[3:] == ["--namespace", "platform", "rollout", "restart", "deployment"]
+
+
+def test_nothing_is_replaced_unless_the_owner_says_so(
+    played: Played, copy: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr("builtins.input", lambda question: "yes")
+    with pytest.raises(SystemExit, match="nothing was changed"):
+        server.restore("platform-db", copy)
+    assert len(played.there()) == 1
+    assert "back to 2026-12-29 20:30:02 UTC" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("answer", "why"),
+    [
+        ((0, LISTED.replace("platform", "orders")), "a copy of another database"),
+        ((1, "input file does not appear to be a valid archive"), "cannot be read as a copy"),
+    ],
+)
+def test_the_wrong_file_changes_nothing(
+    played: Played, copy: Path, answer: tuple[int, str], why: str
+) -> None:
+    played.answers = [("--list", lambda: answer)]
+    with pytest.raises(SystemExit, match=why):
+        server.restore("platform-db", copy)
+    assert len(played.there()) == 1
+
+
+def test_a_copy_that_does_not_fit_is_reported(played: Played, copy: Path) -> None:
+    played.answers += [("-euc", lambda: (1, 'role "platform_api" does not exist'))]
+    with pytest.raises(SystemExit, match=r"is as it was before: role .* does not exist"):
+        server.restore("platform-db", copy)
+    assert not [line for line in played.there() if "restart" in line]
