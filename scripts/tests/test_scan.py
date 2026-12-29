@@ -8,9 +8,11 @@ import json
 import re
 import subprocess
 import tarfile
+from base64 import b64encode
 from collections.abc import Callable, Sequence
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
+from secrets import token_bytes, token_urlsafe
 from typing import Any
 from urllib.parse import parse_qs
 
@@ -161,6 +163,7 @@ def repository(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[...,
         (tmp_path / path).write_text(text, encoding="utf-8")
 
     write(scan.EXCEPTIONS, "misconfigurations: []\n")
+    write(scan.RULES, (ROOT / scan.RULES).read_text(encoding="utf-8"))
     return write
 
 
@@ -209,6 +212,7 @@ def test_trivy_sees_new_files_and_none_that_git_ignores(
         assert set(archive.getnames()) == {
             ".gitignore",
             scan.EXCEPTIONS,
+            scan.RULES,
             "not added/Dockerfile",
         }
 
@@ -328,6 +332,26 @@ def test_gitleaks_finds_a_key_that_a_later_commit_removed(
     page = capsys.readouterr().out
     assert "aws-access-token" in page
     assert planted not in page
+
+
+@pytest.mark.usefixtures("docker")
+def test_gitleaks_knows_an_encrypted_password_from_a_plain_one(
+    repository: Callable[..., None], capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The server's are in this public repository, encrypted (ADR 0100)."""
+
+    def leaks(path: str, value: str) -> bool:
+        repository(path, f"spec:\n  encryptedData:\n    fault-token: {value}\n")
+        scan.output("git", "add", "--all")
+        who = ("-c", "user.name=t", "-c", "user.email=t@example.com")
+        scan.output("git", *who, "commit", "--quiet", "--message", "made")
+        return scan.main(["secrets"]) == 1
+
+    # As kubeseal writes it: the length of the encrypted key (512), then that key, then the rest.
+    encrypted = b64encode((512).to_bytes(2) + token_bytes(512 + 48 + 16)).decode()
+    assert not leaks("deploy/sealed/shop.yaml", encrypted)
+    assert leaks("deploy/sealed/shop.yaml", token_urlsafe(36))
+    assert "generic-api-key" in capsys.readouterr().out
 
 
 def test_a_clone_without_its_history_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:

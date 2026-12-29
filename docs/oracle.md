@@ -64,11 +64,67 @@ The dashboard gets a name of its own on the internet, by HTTPS. Nothing else in 
    nslookup my-logs.duckdns.org
    ```
 
-3. **Tell the entrance and the dashboard.** The entrance is `deploy/k8s/entrance.yaml`, and the name is the setting `global.host` of the chart `platform`. Installing them on this machine is the next step of the [plan](PLAN.md) (11.3).
+3. **Write it into the repository:** it is `host` in `deploy/argocd/values.yaml`. Commit it together with the passwords, in the next part.
 
-The certificate comes by itself a few seconds later, and is renewed by itself. If the name does not lead to the machine yet, the entrance uses up Let's Encrypt's five tries an hour within seconds.
+The certificate comes by itself a few seconds after the dashboard is installed, and is renewed by itself. If the name does not lead to the machine yet, the entrance uses up Let's Encrypt's five tries an hour within seconds.
+
+## Install the platform
+
+The machine installs everything by itself from this repository, and later every merge too. It needs three things from you: a start, its passwords and the models. Why it is built like this: [ADR 0099](adr/0099-argo-cd.md) and [ADR 0100](adr/0100-sealed-secrets.md).
+
+1. **Get kubeseal,** which encrypts the passwords. Download version 0.41.2 for your system from [its releases](https://github.com/bitnami/sealed-secrets/releases/tag/v0.41.2), compare it with the checksum there, and unpack it into `.cache/tools/kubeseal`.
+2. **Start the installation:**
+
+   ```sh
+   task server:install
+   ```
+
+   The first time it only makes the file `.env.server`, and stops. Write the machine's address in it, and choose your password for the dashboard. The other passwords are made up for you. **Put a copy of this file into your password manager:** nobody else has these passwords, and git ignores the file. Then run the command again. It ends when Argo CD is ready, after a few minutes.
+
+3. **Encrypt the passwords:**
+
+   ```sh
+   task server:seal
+   ```
+
+   This writes `shop.yaml` and `platform.yaml` into `deploy/sealed`. Only this machine can read them, so they may be public. Commit them with the name from the part above, open a pull request and merge it. The programs start about 25 minutes later, when the release is published.
+
+4. **Give it the models.** They are not in the images:
+
+   ```sh
+   task server:models
+   ```
+
+5. **Look at it.** The dashboard is at your name, by HTTPS. The other pages are for you only:
+
+   ```sh
+   task server:open  # Argo CD, Grafana, Prometheus and MLflow, until Ctrl+C
+   ```
+
+   Argo CD asks for a password. The user is `admin`, and this prints the first one:
+
+   ```sh
+   ssh -i ~/.ssh/log-anomaly ubuntu@<address> "sudo k3s kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d"
+   ```
+
+   Choose another one on its page "User Info", then delete the first: `sudo k3s kubectl -n argocd delete secret argocd-initial-admin-secret`.
+
+## Change a password
+
+Change it in `.env.server`, run `task server:seal`, commit and merge. Once Argo CD shows the new release, start the programs again, because they read passwords only when they start:
+
+```sh
+ssh -i ~/.ssh/log-anomaly ubuntu@<address> sudo k3s kubectl -n platform rollout restart deployment
+```
+
+- **`FAULT_TOKEN`** is used by the shop too: do the same with `-n shop`.
+- **`JWT_SECRET`:** everybody has to sign in again.
+- **The databases' passwords:** leave them. A database keeps the first password it was given, and the programs could not sign in with another one.
 
 ## When something is wrong
+
+- **Pods say `CreateContainerConfigError`:** they have no passwords yet. Either the pull request with `deploy/sealed` is not merged, or its release is not published.
+- **`no key could decrypt secret`** (in `sudo k3s kubectl get sealedsecrets -A`): the files were encrypted for another machine, or were renamed. Run `task server:seal` again, commit and merge. A new machine always needs this.
 
 - **"Out of host capacity":** Oracle has no free ARM machine at the moment. Try again some hours later, or set `availability_domain = 2` in `terraform.tfvars` if your region has more than one data centre.
 - **SSH does not answer:** your address at home has probably changed. Correct `ssh_from`, then plan and apply.

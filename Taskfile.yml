@@ -641,6 +641,28 @@ tasks:
       - uv run python scripts/k8s.py kubectl {{.CLI_ARGS}}
 
   # ---------------------------------------------------------------- The machine at Oracle (Phase 11)
+  # What runs on it, through SSH (ADR 0099, 0100). Its address and passwords are in .env.server.
+  server:install:
+    desc: "What a new server needs to install everything by itself; the first run makes .env.server and stops (docs/oracle.md)"
+    cmds:
+      - uv run python scripts/server.py install
+
+  server:seal:
+    desc: "Encrypt the passwords of .env.server for the server, into deploy/sealed: then commit them (needs kubeseal)"
+    cmds:
+      - uv run python scripts/server.py seal
+
+  server:models:
+    desc: "Give the server's MLflow the repository's models, if it has none"
+    cmds:
+      - uv run python scripts/server.py models
+
+  server:open:
+    desc: "The server's Argo CD, Grafana, Prometheus and MLflow, on this machine only, until Ctrl+C"
+    interactive: true
+    cmds:
+      - uv run python scripts/server.py open
+
   # Described in deploy/terraform/oci (ADR 0097), and made with your own account.
   infra:check:
     desc: "Format, validity, lint and tests of the Terraform files, on a made-up Oracle: no account needed (needs terraform and tflint; the first run downloads Oracle's plugin, 70 MB)"

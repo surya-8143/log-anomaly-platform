@@ -47,6 +47,7 @@ from urllib.parse import urlencode
 ROOT = Path(__file__).resolve().parent.parent
 LIST = ROOT / ".cache/trivy"  # Trivy's list of vulnerabilities, 1.9 GB; renewed daily
 EXCEPTIONS = ".trivyignore.yaml"
+RULES = ".gitleaks.toml"
 
 # Pinned by digest, for amd64 and arm64: a tag can be moved to other code, and trivy:0.69.5
 # and 0.69.6 on Docker Hub were an attacker's. Moved by hand (ADR 0084).
@@ -369,10 +370,11 @@ def secrets() -> tuple[str, bool]:
         "--env", "GIT_CONFIG_KEY_0=safe.directory",
         "--env", "GIT_CONFIG_VALUE_0=*",
     ]  # fmt: skip
+    sees = [*volume(history, "/repo/.git"), *volume(ROOT / RULES, "/rules.toml")]
     found = run(
         *contained(
-            GITLEAKS, "git", "/repo", "--redact", "--verbose", "--no-banner", "--no-color",
-            options=[*volume(history, "/repo/.git"), *trusted],
+            GITLEAKS, "git", "/repo", "--config", "/rules.toml",
+            "--redact", "--verbose", "--no-banner", "--no-color", options=[*sees, *trusted],
         )
     )  # fmt: skip
     return read_secrets(found)

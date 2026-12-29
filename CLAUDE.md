@@ -149,6 +149,8 @@ The way in from the internet (ADR 0098): Traefik, k3s's own, with our settings i
 
 Argo CD (ADR 0099) installs everything on the server: `deploy/argocd` is the chart of its entries, `deploy/k8s` is what belongs to the machine (namespaces, entrance, Argo CD itself). Each release copies `deploy/argocd` to the branch `deploy`, next to `images.json`, and Argo CD reads only that branch, so charts and images are one commit. A chart that makes a new kind of object needs it in `deploy/argocd/templates/projects.yaml`. Never add a finalizer to an entry or `prune: true` to `cluster`: the databases would go with it.
 
+The server's passwords (ADR 0100) are in `deploy/sealed`, encrypted with Sealed Secrets: only the server can read them. The owner's commands are `task server:install`, `seal`, `models` and `open` (`scripts/server.py`, through SSH). They read `.env.server`, which belongs to the owner: never read it, print it or commit it, and only the owner runs these commands. A new secret of a pod goes into `SECRETS` in `scripts/k8s.py`, and has to be sealed again. `.gitleaks.toml` lets encrypted values pass in that folder only.
+
 ML (`logad`, run from the repo root). `task ml:repro` runs the whole pipeline (`ml/dvc.yaml`, settings in `ml/params.yaml`); the single steps below are for debugging. With `task up PROFILES=ml` running, evaluations are logged to MLflow at http://127.0.0.1:5000.
 
 | Command                    | What it does                                                                                    |
@@ -180,20 +182,20 @@ ML (`logad`, run from the repo root). `task ml:repro` runs the whole pipeline (`
 
 ## Repo layout
 
-| Path                  | Contents                                                                                              |
-| --------------------- | ----------------------------------------------------------------------------------------------------- |
-| `libs/py-common/`     | Shared Python code: settings, logging, Kafka client, models from contracts                            |
-| `libs/log-templates/` | Log messages to templates (masking + Drain3), for `ml/` and the ingestor (ADR 0025)                   |
-| `services/`           | `shop-*` (the monitored demo shop) and the platform services                                          |
-| `dashboard/`          | React app (ADR 0063, 0064, 0072): pages, charts, the typed client of the API, and its nginx image     |
-| `e2e/`                | Playwright test: a chaos run through the dashboard (ADR 0073), run by `deploy/tests/test_e2e.py`      |
-| `loadtest/`           | k6 scripts in TypeScript (run by k6, not Node): the shop's traffic and the load tests (ADR 0074)      |
-| `ml/`                 | `logad` package: parsing, sessionizing, features, models, evaluation, ONNX                            |
-| `contracts/`          | JSON Schemas of the messages (ADR 0027), and the API's `openapi.json` (ADR 0060)                      |
-| `deploy/`             | Configs mounted into Compose containers (and their tests); the Helm charts                            |
-| `observability/`      | Prometheus' targets and alert rules, Grafana's settings and dashboards (ADR 0093)                     |
-| `scripts/`            | `cover.py` (coverage), `affected.py` (what a change affects), `scan.py`, `release.py`; `k8s.py` (k3d) |
-| `docs/`               | Plan, ADRs, results, runbooks, and `testing.md`: the layers of tests                                  |
+| Path                  | Contents                                                                                          |
+| --------------------- | ------------------------------------------------------------------------------------------------- |
+| `libs/py-common/`     | Shared Python code: settings, logging, Kafka client, models from contracts                        |
+| `libs/log-templates/` | Log messages to templates (masking + Drain3), for `ml/` and the ingestor (ADR 0025)               |
+| `services/`           | `shop-*` (the monitored demo shop) and the platform services                                      |
+| `dashboard/`          | React app (ADR 0063, 0064, 0072): pages, charts, the typed client of the API, and its nginx image |
+| `e2e/`                | Playwright test: a chaos run through the dashboard (ADR 0073), run by `deploy/tests/test_e2e.py`  |
+| `loadtest/`           | k6 scripts in TypeScript (run by k6, not Node): the shop's traffic and the load tests (ADR 0074)  |
+| `ml/`                 | `logad` package: parsing, sessionizing, features, models, evaluation, ONNX                        |
+| `contracts/`          | JSON Schemas of the messages (ADR 0027), and the API's `openapi.json` (ADR 0060)                  |
+| `deploy/`             | Configs mounted into Compose containers (and their tests); the Helm charts                        |
+| `observability/`      | Prometheus' targets and alert rules, Grafana's settings and dashboards (ADR 0093)                 |
+| `scripts/`            | `cover.py`, `affected.py` (what a change affects), `scan.py`, `release.py`, `k8s.py`, `server.py` |
+| `docs/`               | Plan, ADRs, results, runbooks, and `testing.md`: the layers of tests                              |
 
 ## Tooling
 

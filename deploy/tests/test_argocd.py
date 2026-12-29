@@ -7,8 +7,10 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+import k8s
 import pytest
 import release
+import server
 import yaml
 
 from deploy_testing import HELM, RELEASES, ROOT, helm
@@ -99,7 +101,9 @@ def test_what_the_root_makes(told: dict[tuple[str, str], Any]) -> None:
     assert set(told) == {
         ("AppProject", "cluster"),
         ("AppProject", "releases"),
+        ("AppProject", "secrets"),
         ("Application", "cluster"),
+        ("Application", "secrets"),
         *(("Application", name) for name in RELEASES),
     }
     # What may be done has to be there first.
@@ -194,6 +198,16 @@ def test_what_belongs_to_the_machine(told: Any) -> None:
     assert places == {one["namespace"] for one in project["destinations"]} == {"kube-system"}
 
 
+def test_every_entry_goes_where_its_project_allows(told: Any) -> None:
+    """Argo CD refuses the whole entry otherwise, also one that names no namespace."""
+    entries = [one for (kind, _), one in told.items() if kind == "Application"]
+    for entry in entries:
+        spec = entry["spec"]
+        project = told["AppProject", spec["project"]]["spec"]
+        assert spec["destination"] in project["destinations"], entry["metadata"]["name"]
+        assert spec["source"]["repoURL"] in project["sourceRepos"], entry["metadata"]["name"]
+
+
 def test_no_database_goes_because_a_line_in_git_did(told: Any) -> None:
     # A namespace takes everything in it along.
     automated = told["Application", "cluster"]["spec"]["syncPolicy"]["automated"]
@@ -208,6 +222,36 @@ def test_argo_cd_has_the_namespace_that_it_is_installed_in() -> None:
         one["metadata"]["name"]
         for one in documents((CLUSTER / "namespaces.yaml").read_text("utf-8"))
     }
-    assert names == {*RELEASES, "argocd"}
+    assert names == {*RELEASES, "argocd", "sealed-secrets"}
     assert chart["spec"]["targetNamespace"] == "argocd"
     assert re.fullmatch(r"\d+\.\d+\.\d+", chart["spec"]["version"])
+
+
+# ---------------------------------------------------------------- the passwords (ADR 0100)
+def test_only_encrypted_passwords_are_given(told: Any) -> None:
+    spec = told["Application", "secrets"]["spec"]
+    project = told["AppProject", "secrets"]["spec"]
+    assert spec["project"] == "secrets"
+    assert (spec["source"]["repoURL"], spec["source"]["targetRevision"]) == (GITHUB, COMMIT)
+    assert ROOT / spec["source"]["path"] == server.SEALED
+    # Without them no pod starts again: a file that is gone takes none along.
+    assert spec["syncPolicy"]["automated"] == {"prune": False, "selfHeal": True}
+    assert project["sourceRepos"] == [GITHUB]
+    kinds = [{"group": "bitnami.com", "kind": "SealedSecret"}]
+    assert project["namespaceResourceWhitelist"] == kinds
+    assert "clusterResourceWhitelist" not in project
+    assert {one["namespace"] for one in project["destinations"]} >= set(k8s.SECRETS)
+
+
+def test_the_files_have_what_the_pods_ask_for() -> None:
+    """Once the owner has written them (`task server:seal`)."""
+    files = {file.stem: file for file in server.SEALED.glob("*") if file.name != "README.md"}
+    assert set(files) in (set(), set(k8s.SECRETS))
+    for name, file in files.items():
+        (one,) = documents(file.read_text("utf-8"))
+        assert (file.suffix, one["kind"]) == (".yaml", "SealedSecret")
+        assert (one["metadata"]["name"], one["metadata"]["namespace"]) == (name, name)
+        # An annotation would let another name or namespace open it.
+        assert not one["metadata"].get("annotations")
+        optional = {key for key, value in k8s.SECRETS[name].items() if value in k8s.OPTIONAL}
+        assert set(k8s.SECRETS[name]) - optional <= set(one["spec"]["encryptedData"])

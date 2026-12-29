@@ -1,0 +1,14 @@
+# What gitleaks takes for a password or a key, on every commit and in CI (ADR 0084): its own
+# rules, with one exception.
+[extend]
+useDefault = true
+
+# The server's passwords, which only the server can read (ADR 0100). Both have to be true: the
+# file is one of those, and the value is as long as one encrypted with a key of 4096 bits. So a
+# password that is written there as it is, by mistake, is still found.
+[[allowlists]]
+description = "Encrypted by kubeseal"
+condition = "AND"
+paths = ['''^deploy/sealed/[\w-]+\.yaml$''']
+regexTarget = "line"
+regexes = ['''^\s*[\w-]+: Ag[A-D][A-Za-z0-9+/]{680,}={0,2}\s*$''']
