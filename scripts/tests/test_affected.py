@@ -5,6 +5,7 @@ change could have failed, so what it leaves out is what these tests look at."""
 from __future__ import annotations
 
 import ast
+import re
 import shutil
 import subprocess
 from collections.abc import Callable, Iterator
@@ -144,6 +145,20 @@ def test_images_and_the_end_to_end_tests_follow_what_runs(
 ) -> None:
     found = plan([path])
     assert (found.images, found.e2e) == (images, e2e)
+
+
+def test_the_end_to_end_tests_follow_every_file_their_stack_reads() -> None:
+    """Such as the detector's models, which are in a folder of its tests."""
+    files = [ROOT / "docker-compose.yml", ROOT / "deploy/e2e/compose.yml"]
+    text = "\n".join(file.read_text(encoding="utf-8") for file in files)
+    mounted = set(re.findall(r"^ +- \./([^:]+):/", text, re.M))
+    # Prometheus and Grafana are not started there.
+    read = {folder for folder in mounted if not folder.startswith("observability/")}
+    assert {"deploy/redpanda", "services/detector/tests/fixtures/deployed"} <= read
+
+    for path in affected.tracked():
+        if path.startswith(tuple(read)) and not path.endswith(".test.ts"):
+            assert plan([path]).e2e, path
 
 
 def test_ml_runs_on_kaggles_python_whenever_ml_is_tested() -> None:
