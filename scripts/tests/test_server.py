@@ -69,6 +69,7 @@ def test_the_first_command_makes_the_file_and_stops(played: Played) -> None:
     with pytest.raises(SystemExit) as told:
         server.main(["seal"])
 
+    assert str(told.value).startswith("made .env.server. Write the server's address in it")
     made = server.settings()
     assert set(made) == set(FILLED)
     # What is the owner's to say is empty; the rest is made up, and long.
@@ -216,6 +217,7 @@ class Tunnel:
     """In place of the program that keeps the connection."""
 
     commands: list[list[str]]
+    ended: int | None = None  # its exit code
 
     def __init__(self, command: list[str], **_: object) -> None:
         self.commands.append(command)
@@ -225,18 +227,25 @@ class Tunnel:
 
     def __exit__(self, *_: object) -> None: ...
     def terminate(self) -> None: ...
+    def poll(self) -> int | None:
+        return self.ended
+
     def wait(self) -> int:
         raise KeyboardInterrupt
 
 
-def test_its_pages_are_on_this_machine_only(
-    played: Played, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
+@pytest.fixture
+def connected(played: Played, monkeypatch: pytest.MonkeyPatch) -> Played:
     fill_in()
-    Tunnel.commands = []
+    monkeypatch.setattr(Tunnel, "commands", [], raising=False)
     monkeypatch.setattr(server, "program", lambda name: name)
     monkeypatch.setattr(subprocess, "Popen", Tunnel)
     played.answers = [("clusterIP", lambda: (0, "10.43.0.9"))]
+    return played
+
+
+@pytest.mark.usefixtures("connected")
+def test_its_pages_are_on_this_machine_only(capsys: pytest.CaptureFixture[str]) -> None:
     assert server.main(["open"]) == 0
 
     (command,) = Tunnel.commands
@@ -246,6 +255,41 @@ def test_its_pages_are_on_this_machine_only(
     said = capsys.readouterr().out
     for title, ours, *_ in server.PAGES:
         assert re.search(rf"{title} +http://127\.0\.0\.1:{ours}\n", said)
+
+
+@pytest.mark.parametrize("given", [True, False])
+def test_the_models_go_to_the_servers_mlflow(
+    connected: Played, monkeypatch: pytest.MonkeyPatch, given: bool
+) -> None:
+    asked, filled = [], []
+    answers = iter([False, False, True])
+
+    def answer(url: str) -> bool:
+        asked.append(url)
+        return next(answers)
+
+    def fill(mlflow: str) -> bool:
+        filled.append(mlflow)
+        return given
+
+    monkeypatch.setattr(server, "answers", answer)
+    monkeypatch.setattr(k8s, "fill", fill)
+    server.models()
+
+    assert set(asked) == {"http://127.0.0.1:5200/health"}
+    assert filled == ["http://127.0.0.1:5200"]
+    (command,) = Tunnel.commands
+    assert "127.0.0.1:5200:10.43.0.9:5000" in command
+    # The detector gave up without them. One that has them goes on working.
+    assert ["restart deployment/detector" in line for line in connected.there()][-1] is given
+
+
+@pytest.mark.usefixtures("connected")
+def test_without_a_connection_it_does_not_wait_for_mlflow(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(server, "answers", lambda url: False)
+    monkeypatch.setattr(Tunnel, "ended", 255)
+    with pytest.raises(SystemExit, match="no connection to the server"):
+        server.models()
 
 
 def test_all_three_can_be_open_at_once() -> None:

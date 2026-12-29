@@ -3,7 +3,7 @@ runs pods. It is asked to say what it would do (a dry run), so nothing is made. 
 field and its type, and what a namespace of ours lets a pod do: more than a list of schemas.
 
 It also has the chart of Traefik, the entrance from the internet, with k3s's settings for it.
-Argo CD's is fetched from the internet, as k3s would do.
+Those of Argo CD and Sealed Secrets are fetched from the internet, as k3s would do.
 """
 
 import base64
@@ -12,9 +12,12 @@ import shutil
 import subprocess
 import time
 from collections.abc import Callable, Iterator
+from functools import cache
 from typing import Any
 
+import k8s
 import pytest
+import server
 import yaml
 from testcontainers.core.container import DockerContainer
 
@@ -276,29 +279,43 @@ CLUSTER = [
     for file in sorted((ROOT / "deploy/k8s").glob("*.yaml"))
     for one in yaml.safe_load_all(file.read_text(encoding="utf-8"))
 ]
-ARGO = next(one["spec"] for one in CLUSTER if one["metadata"]["name"] == "argocd" and "spec" in one)
 
 
 @pytest.fixture(scope="module")
-def argo_cd(
+def fetched(
     docker: None, helm: Helm, tmp_path_factory: pytest.TempPathFactory
-) -> list[dict[str, Any]]:
-    """What k3s makes of it: its chart, in our version and with our settings. It is fetched, so
-    this is no quick test (hence `docker`)."""
-    values = tmp_path_factory.mktemp("argocd") / "values.yaml"
-    values.write_text(ARGO["valuesContent"], encoding="utf-8")
-    return helm(
-        "template", "argocd", ARGO["chart"], "--repo", ARGO["repo"], "--version", ARGO["version"],
-        "--namespace", ARGO["targetNamespace"], "--values", str(values),
-    )  # fmt: skip
+) -> Callable[[str], list[dict[str, Any]]]:
+    """What k3s makes of a chart that it fetches, in our version and with our settings. So this
+    is no quick test (hence `docker`)."""
+
+    @cache
+    def fetch(name: str) -> list[dict[str, Any]]:
+        (told,) = [one for one in CLUSTER if one["metadata"]["name"] == name and "spec" in one]
+        spec = told["spec"]
+        values = tmp_path_factory.mktemp(name) / "values.yaml"
+        values.write_text(spec["valuesContent"], encoding="utf-8")
+        return helm(
+            "template", name, spec["chart"], "--repo", spec["repo"], "--version", spec["version"],
+            "--namespace", spec["targetNamespace"], "--values", str(values), "--include-crds",
+        )  # fmt: skip
+
+    return fetch
 
 
-def test_its_namespace_lets_argo_cd_start(kubectl: Kubectl, argo_cd: Any) -> None:
-    accounts = [one for one in argo_cd if one["kind"] == "ServiceAccount"]
-    code, told = kubectl("apply", accounts)
+@pytest.fixture(scope="module")
+def argo_cd(fetched: Callable[..., Any]) -> list[dict[str, Any]]:
+    return list(fetched("argocd"))
+
+
+@pytest.mark.parametrize("name", ["argocd", "sealed-secrets"])
+def test_its_namespace_lets_it_start(
+    kubectl: Kubectl, fetched: Callable[..., Any], name: str
+) -> None:
+    accounts = [one for one in fetched(name) if one["kind"] == "ServiceAccount"]
+    code, told = kubectl(f"--namespace {name} apply", accounts)
     assert code == 0, told
 
-    code, told = kubectl(f"create {ONLY_ASK}", pods(argo_cd))
+    code, told = kubectl(f"--namespace {name} create {ONLY_ASK}", pods(fetched(name)))
 
     assert code == 0, told
 
@@ -339,3 +356,56 @@ def test_kubernetes_takes_what_argo_cd_is_given(
         code, told = kubectl(f"apply {ONLY_ASK}", documents)
         assert code == 0, told
         assert len(told.splitlines()) == len(documents) > 0, told
+
+
+# ---------------------------------------------------------------- Sealed Secrets (ADR 0100)
+def test_the_server_can_be_asked_for_the_key_that_encrypts(fetched: Callable[..., Any]) -> None:
+    """At the address that `task server:seal` uses."""
+    found = re.fullmatch(
+        r"/api/v1/namespaces/([\w-]+)/services/http:([\w-]+):(\d+)/proxy/v1/cert\.pem",
+        server.CERTIFICATE,
+    )
+    assert found
+    services = {
+        (one["metadata"]["namespace"], one["metadata"]["name"], str(port["port"]))
+        for one in fetched("sealed-secrets")
+        if one["kind"] == "Service"
+        for port in one["spec"]["ports"]
+    }
+    assert found.groups() in services
+
+
+def test_nobody_else_can_ask_it_anything(fetched: Callable[..., Any]) -> None:
+    documents = fetched("sealed-secrets")
+    services = [one["spec"] for one in documents if one["kind"] == "Service"]
+    assert {one.get("type", "ClusterIP") for one in services} == {"ClusterIP"}
+    # Its chart would let everybody who can sign in to the cluster through.
+    assert [one for one in documents if "proxier" in one["metadata"]["name"]] == []
+    (program,) = [
+        one["spec"]["template"]["spec"] for one in documents if one["kind"] == "Deployment"
+    ]
+    (container,) = program["containers"]
+    assert container["resources"]["limits"]["memory"] == "128Mi"
+
+
+@pytest.mark.parametrize("release", sorted(k8s.SECRETS))
+def test_kubernetes_takes_an_encrypted_password(
+    k3s: DockerContainer, kubectl: Kubectl, fetched: Callable[..., Any], release: str
+) -> None:
+    """In the form that kubeseal writes."""
+    kinds = [one for one in fetched("sealed-secrets") if one["kind"] == "CustomResourceDefinition"]
+    code, told = kubectl("apply --server-side", kinds)
+    assert code == 0, told
+    wait_for(k3s, "get sealedsecrets.bitnami.com --all-namespaces")
+    where = {"name": release, "namespace": release}
+    sealed = {
+        "apiVersion": "bitnami.com/v1alpha1",
+        "kind": "SealedSecret",
+        "metadata": where,
+        "spec": {
+            "encryptedData": dict.fromkeys(k8s.SECRETS[release], "AgBMwZJy"),
+            "template": {"metadata": where},
+        },
+    }
+    code, told = kubectl(f"apply {ONLY_ASK}", [sealed])
+    assert code == 0, told

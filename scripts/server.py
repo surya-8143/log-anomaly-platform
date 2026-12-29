@@ -206,6 +206,7 @@ def models() -> None:
     port = PAGES[-1][1]
     with tunnels([PAGES[-1][1:]]) as tunnel:
         mlflow = f"http://127.0.0.1:{port}"
+        k8s.say("waiting for MLflow, which starts once it has its passwords")
         while not answers(f"{mlflow}/health"):
             if tunnel.poll() is not None:
                 raise SystemExit("no connection to the server")
