@@ -136,6 +136,14 @@ def test_the_copy_loads_as_the_detector_loads_models() -> None:
     assert len(models.traces.patterns) == 15
 
 
+def test_the_copy_knows_what_was_normal_so_that_drift_can_be_measured() -> None:
+    """Without it the detector runs as well, and says nothing (ADR 0103)."""
+    for service, model in deployed().windows.services.items():
+        assert model.normal is not None, service
+        assert sum(model.normal.lines.values()) > 20_000
+        assert sum(model.normal.score_minutes) > 350  # the last quarter of the baseline
+
+
 def test_the_recording_has_normal_traffic_and_every_scenario() -> None:
     names = {path.stem for path in RECORDED.glob("campaign-*/*.json")}
 

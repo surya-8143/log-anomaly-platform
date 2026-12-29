@@ -54,6 +54,10 @@ def test_the_window_model_loads_every_service_as_logad_wrote_it(trained: Trained
         assert list(loaded.features) == entry["features"]
         assert list(loaded.keys) == sw.keys_of(entry["features"])
         assert loaded.threshold == entry["threshold"]
+        assert loaded.normal is not None
+        assert loaded.normal.lines == entry["normal"]["lines"]
+        assert list(loaded.normal.score_edges) == entry["normal"]["scores"]["edges"]
+        assert list(loaded.normal.score_minutes) == entry["normal"]["scores"]["minutes"]
 
 
 def test_its_scores_are_the_ones_logad_checked(trained: Trained) -> None:
@@ -97,6 +101,52 @@ def test_a_window_model_that_does_not_match_its_files_is_refused(
     folder = changed(trained.windows, tmp_path / "model", "windows.json", change)
 
     with pytest.raises(ModelError, match=error):
+        WindowModel.load(folder)
+
+
+def test_a_version_from_before_drift_was_measured_still_loads(
+    trained: Trained, tmp_path: Path
+) -> None:
+    """Going back to it must stay possible."""
+    folder = changed(trained.windows, tmp_path / "model", "windows.json", without_normal)
+
+    loaded = WindowModel.load(folder)
+
+    assert [model.normal for model in loaded.services.values()] == [None, None, None]
+
+
+def without_normal(manifest: dict[str, Any]) -> None:
+    for entry in manifest["services"].values():
+        del entry["normal"]
+
+
+@pytest.mark.parametrize(
+    ("change", "error"),
+    [
+        (lambda n: n["lines"].popitem(), "lines are not those of its keys"),
+        (lambda n: n["lines"].update(more=1), "lines are not those of its keys"),
+        (
+            lambda n: n["lines"].update(dict.fromkeys(n["lines"], 0)),
+            "lines are not those of its keys",
+        ),
+        (lambda n: n["scores"]["edges"].reverse(), "scores do not add up"),
+        (lambda n: n["scores"]["edges"].pop(), "scores do not add up"),
+        (lambda n: n["scores"]["minutes"].append(1), "scores do not add up"),
+        (lambda n: n["scores"].update(minutes=[0] * 10), "scores do not add up"),
+        (lambda n: n["scores"].update(minutes=[-1] + [5] * 9), "scores do not add up"),
+    ],
+)
+def test_a_normal_that_does_not_add_up_is_refused(
+    trained: Trained, tmp_path: Path, change: Callable[[dict[str, Any]], None], error: str
+) -> None:
+    """Better than a drift that is none, or a start that fails an hour later."""
+
+    def of_one(manifest: dict[str, Any]) -> None:
+        change(manifest["services"]["shop-orders"]["normal"])
+
+    folder = changed(trained.windows, tmp_path / "model", "windows.json", of_one)
+
+    with pytest.raises(ModelError, match=f"shop-orders: its normal {error}"):
         WindowModel.load(folder)
 
 

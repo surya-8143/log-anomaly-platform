@@ -104,6 +104,19 @@ def test_after_a_restart_the_same_lines_get_the_same_template_ids(store: Store) 
     assert after.new_templates == []
 
 
+def test_the_templates_known_are_counted_across_a_restart(store: Store) -> None:
+    """A counter would begin at 0 again, and the day's new ones with it."""
+    ingestor = Ingestor(store, Templates())
+    assert metric("ingestor_templates") == 0
+    ingestor.process([SHOP_PAYMENTS])
+    assert metric("ingestor_templates") == 3
+
+    restarted = Ingestor(store, Templates(store.load_parser_state()))
+    assert metric("ingestor_templates") == 3  # before its first line
+    restarted.process([message("shop-orders", record("order paid"))])
+    assert metric("ingestor_templates") == 4
+
+
 def test_a_message_that_is_not_otlp_json_is_skipped(store: Store) -> None:
     skipped = metric("ingestor_rejected_messages_total")
     good = message("shop-orders", record("order paid"))

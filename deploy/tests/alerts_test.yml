@@ -40,6 +40,10 @@ tests:
           series: 'correlator_judged_until_timestamp_seconds{job="correlator"}',
           values: "-83+30x240",
         }
+      # The highest of 28 normal hours (ADR 0103), rounded up.
+      - { series: ingestor_templates, values: "25x240" }
+      - { series: 'detector_drift_lines{service="shop-orders"}', values: "0.004x240" }
+      - { series: 'detector_drift_scores{service="shop-orders"}', values: "0.05x240" }
       # MLflow away for a minute.
       - { series: detector_registry_errors_total, values: "0x50 1 2x189" }
       - { series: correlator_notifier_stopped, values: "0x240" }
@@ -285,6 +289,62 @@ tests:
             exp_annotations:
               summary: The detector cannot reach MLflow
               description: It goes on with the models it has. A new one is not noticed.
+
+  - name: new kinds of lines
+    interval: 5m
+    input_series:
+      # Everything is new in the first hour, and 5 kinds more after 30 hours.
+      - series: 'ingestor_templates{job="log-ingestor"}'
+        values: "0+2x11 22x347 27x480"
+      # 4 more are not many.
+      - series: 'ingestor_templates{job="another"}'
+        values: "22x359 26x480"
+    alert_rule_test:
+      - { eval_time: 5h, alertname: NewKindsOfLines, exp_alerts: [] }
+      - { eval_time: 24h30m, alertname: NewKindsOfLines, exp_alerts: [] }
+      - { eval_time: 26h, alertname: NewKindsOfLines, exp_alerts: [] }
+      - { eval_time: 31h50m, alertname: NewKindsOfLines, exp_alerts: [] }
+      - eval_time: 32h10m
+        alertname: NewKindsOfLines
+        exp_alerts:
+          - exp_labels: { job: log-ingestor, severity: warning }
+            exp_annotations:
+              summary: The shop writes 5 kinds of lines that it did not write yesterday
+              description: Probably a new version of a service. The dashboard's page Templates shows them. If they are to stay, train the models again.
+      # A day later they are nothing new.
+      - { eval_time: 54h10m, alertname: NewKindsOfLines, exp_alerts: [] }
+
+  - name: the shop has changed
+    interval: 1m
+    input_series:
+      # Something else after an hour, for good.
+      - series: 'detector_drift_lines{service="shop-payments"}'
+        values: "0.002x59 0.012x300"
+      - series: 'detector_drift_scores{service="shop-payments"}'
+        values: "0.02x59 0.12x300"
+      # A campaign of faults, 77 minutes long: it leaves the lines after another hour, the
+      # scores after another six.
+      - series: 'detector_drift_lines{service="shop-orders"}'
+        values: "0.002x59 0.33x137 0.002x163"
+      - series: 'detector_drift_scores{service="shop-orders"}'
+        values: "0.02x59 0.06x300"
+    alert_rule_test:
+      - { eval_time: 3h58m, alertname: LinesDrifted, exp_alerts: [] }
+      - eval_time: 4h2m
+        alertname: LinesDrifted
+        exp_alerts:
+          - exp_labels: { service: shop-payments, severity: warning }
+            exp_annotations:
+              summary: The lines of shop-payments are no longer those its model was trained on
+              description: A new version, or other customers. If it is to stay so, train the models again. Otherwise the false alarms go on.
+      - { eval_time: 1h58m, alertname: ScoresDrifted, exp_alerts: [] }
+      - eval_time: 2h2m
+        alertname: ScoresDrifted
+        exp_alerts:
+          - exp_labels: { service: shop-payments, severity: warning }
+            exp_annotations:
+              summary: The model finds shop-payments stranger than in its training, for hours
+              description: Are its answers slower than before? If that is to stay so, train the models again. Otherwise the false alarms go on.
 
   - name: Discord refuses the webhook
     interval: 30s

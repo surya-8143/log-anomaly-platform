@@ -10,6 +10,7 @@
     "never_seen": "a line never written in training: scores the threshold more, if no normal minute had one"
   },
   "least_duration_spread_ms": 5.0,
+  "normal": "lines: how many of each key the training minutes had; scores: the held-out normal minutes, counted in the parts that the edges cut their scores into",
   "services": {
     "shop-orders": {
       "file": "shop-orders.onnx",
@@ -35,7 +36,42 @@
         "duration_p50_ms",
         "duration_p95_ms",
         "duration_max_ms"
-      ]
+      ],
+      "normal": {
+        "lines": {
+          "shop-orders | info | order created": 5740,
+          "shop-orders | info | order paid": 5562,
+          "shop-orders | info | request completed | GET /healthz 200": 5982,
+          "shop-orders | info | request completed | POST /orders 201": 5562,
+          "shop-orders | info | request completed | POST /orders 402": 178,
+          "shop-orders | warn | payment declined": 178
+        },
+        "scores": {
+          "edges": [
+            0.01736993857095783,
+            0.019242720188675243,
+            0.03506328874964496,
+            0.06548368746729546,
+            0.0805515935591414,
+            0.11476880233131505,
+            0.20850375770380045,
+            0.3226084467498748,
+            0.5134334899078455
+          ],
+          "minutes": [
+            36,
+            35,
+            35,
+            35,
+            35,
+            36,
+            35,
+            35,
+            35,
+            36
+          ]
+        }
+      }
     },
     "shop-payments": {
       "file": "shop-payments.onnx",
@@ -62,7 +98,43 @@
         "duration_p50_ms",
         "duration_p95_ms",
         "duration_max_ms"
-      ]
+      ],
+      "normal": {
+        "lines": {
+          "shop-payments | info | payment authorized": 5562,
+          "shop-payments | info | payment captured": 5562,
+          "shop-payments | info | request completed | GET /healthz 200": 6175,
+          "shop-payments | info | request completed | POST /payments/authorize 201": 5562,
+          "shop-payments | info | request completed | POST /payments/authorize 402": 178,
+          "shop-payments | info | request completed | POST /payments/{payment_id}/capture 200": 5562,
+          "shop-payments | warn | payment declined": 178
+        },
+        "scores": {
+          "edges": [
+            0.007059285755510044,
+            0.036647429175677565,
+            0.05167368935613092,
+            0.08002401984407138,
+            0.1522816050122396,
+            0.23667978624134905,
+            0.3236683104096904,
+            0.4626208017599271,
+            0.6136145593406842
+          ],
+          "minutes": [
+            36,
+            35,
+            35,
+            36,
+            35,
+            35,
+            36,
+            35,
+            35,
+            36
+          ]
+        }
+      }
     },
     "shop-storefront": {
       "file": "shop-storefront.onnx",
@@ -101,7 +173,55 @@
         "duration_p50_ms",
         "duration_p95_ms",
         "duration_max_ms"
-      ]
+      ],
+      "normal": {
+        "lines": {
+          "shop-storefront | info | cart created": 13598,
+          "shop-storefront | info | checkout started": 5740,
+          "shop-storefront | info | item added to cart": 26189,
+          "shop-storefront | info | item removed from cart": 2194,
+          "shop-storefront | info | order placed": 5562,
+          "shop-storefront | info | request completed | DELETE /cart/:cartId/items/:productId 200": 2194,
+          "shop-storefront | info | request completed | GET /cart/:cartId 200": 9430,
+          "shop-storefront | info | request completed | GET /cart/:cartId 404": 577,
+          "shop-storefront | info | request completed | GET /healthz 200": 6097,
+          "shop-storefront | info | request completed | GET /products 200": 29361,
+          "shop-storefront | info | request completed | GET /products/:productId 200": 56583,
+          "shop-storefront | info | request completed | GET /products/:productId 404": 557,
+          "shop-storefront | info | request completed | POST /cart 201": 13598,
+          "shop-storefront | info | request completed | POST /cart/:cartId/items 200": 26189,
+          "shop-storefront | info | request completed | POST /cart/:cartId/items 400": 526,
+          "shop-storefront | info | request completed | POST /checkout 201": 5562,
+          "shop-storefront | info | request completed | POST /checkout 402": 178,
+          "shop-storefront | info | request completed | POST /checkout 404": 570,
+          "shop-storefront | warn | payment declined": 178
+        },
+        "scores": {
+          "edges": [
+            0.0453411371442491,
+            0.10375764551557459,
+            0.16185300996195698,
+            0.2129549658479161,
+            0.3026753230102902,
+            0.4218623264904968,
+            0.5742739303265674,
+            0.7410218574083033,
+            1.1162364753188525
+          ],
+          "minutes": [
+            36,
+            35,
+            35,
+            35,
+            35,
+            36,
+            35,
+            35,
+            35,
+            36
+          ]
+        }
+      }
     }
   },
   "baseline": {
@@ -127,5 +247,5 @@
       "alerts_differing": 0
     }
   },
-  "git_commit": "9f8351a6fec3ecbf15605db96c1d31fab0d85306"
+  "git_commit": "d188c4bee12449346fc2687dfeb7930b2ee89f4a"
 }

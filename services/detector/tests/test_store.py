@@ -11,6 +11,7 @@ from collections.abc import Iterator
 import pytest
 
 from detector.detect import Finding
+from detector.drift import Scored
 from detector.model_events import ModelEvent
 from detector.store import Store
 from detector.verdicts import anomaly_of, to_json
@@ -120,6 +121,26 @@ def test_many_rows_go_in_one_save(store: Store, database: Database) -> None:
     assert store.save(scores, anomalies(*scores), SEEN) == 7_000  # 105,000 values
 
     assert database.scalar("SELECT count(*) FROM detector.window_scores") == 7_000
+
+
+def test_the_last_scores_are_every_services_in_the_last_minutes(store: Store) -> None:
+    """The latest first, as DriftWatch reads them back after a start."""
+    store.save(
+        [
+            window_score(service=service, start=T0 + i * MINUTE, score=float(i), model_version=i)
+            for i in (3, 0, 1, 9)  # minutes without a line are not there
+            for service in (PAYMENTS, ORDERS)
+        ],
+        [],
+        SEEN,
+    )
+
+    assert store.last_scores(3) == [
+        Scored(service, T0 + i * MINUTE, float(i), 2.5, i)
+        for i in (9, 3, 1)
+        for service in (ORDERS, PAYMENTS)
+    ]
+    assert len(store.last_scores(100)) == 8
 
 
 def test_nothing_to_save_is_fine(store: Store, database: Database) -> None:

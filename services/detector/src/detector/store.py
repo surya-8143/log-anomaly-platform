@@ -50,6 +50,7 @@ from sqlalchemy.dialects.postgresql import ARRAY, JSONB, insert
 from sqlalchemy.exc import SQLAlchemyError
 
 from detector.detect import WindowScore
+from detector.drift import Scored
 from detector.model_events import KINDS, ModelEvent
 from py_common.contracts import Anomaly
 
@@ -237,6 +238,24 @@ class Store:
                 )
                 new += len(connection.execute(statement).all())
         return new
+
+    def last_scores(self, minutes: int) -> list[Scored]:
+        """Every service's scores in the last `minutes` that were scored, the latest first."""
+        latest = select(window_scores.c.start_at).distinct().order_by(
+            window_scores.c.start_at.desc()).limit(minutes).subquery()  # fmt: skip
+        query = (
+            select(
+                window_scores.c.service,
+                window_scores.c.start_at.label("start"),
+                window_scores.c.score,
+                window_scores.c.threshold,
+                window_scores.c.model_version,
+            )
+            .where(window_scores.c.start_at.in_(select(latest.c.start_at)))
+            .order_by(window_scores.c.start_at.desc(), window_scores.c.service)
+        )
+        with self.engine.connect() as connection:
+            return [Scored(**row) for row in connection.execute(query).mappings()]
 
     def save_model_events(self, events: Sequence[ModelEvent]) -> None:
         """Stores what happened to the models, in one transaction, in the given order."""

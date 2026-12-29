@@ -73,6 +73,7 @@ class Ingestor:
     def __init__(self, store: Storage, templates: Templates) -> None:
         self._store = store
         self._templates = templates
+        metrics.TEMPLATES.set(len(templates.texts()))
 
     def process(self, payloads: list[bytes]) -> BatchResult:
         events = self._decode(payloads)
@@ -93,6 +94,7 @@ class Ingestor:
         for template_id in new_templates:
             logger.info("template created", template_id=template_id, template=texts[template_id])
         metrics.TEMPLATES_CREATED.inc(len(new_templates))
+        metrics.TEMPLATES.set(len(texts))
         metrics.STORED.inc(stored)
         for event in events:
             metrics.RECORDS.labels(service=event.service).inc()

@@ -18,6 +18,8 @@
   entered a new window (a minute), and after that batch's anomalies, one marker says
   every verdict up to that time is made. The incident correlator resolves incidents by them.
 - **On any database or Kafka error it stops** (crash-only); Compose starts it again.
+- **How far the shop is from the models' training** (drift.py, ADR 0103) is told by the
+  metrics, after each batch that closed a window.
 - **The models** are the versions the registry's alias points at (champion.py, ADR
   0038). Every so often it asks again, and swaps in a version the alias has moved to,
   between two batches. What it loaded, swapped in or refused is stored as model events
@@ -51,6 +53,7 @@ from detector import metrics
 from detector.champion import MANIFESTS, TRACES, WINDOWS, Champions, Registry
 from detector.config import SERVICE, Settings
 from detector.detect import Detector, Finding, WindowScore
+from detector.drift import SCORES_OVER, DriftWatch
 from detector.lines import Line, from_event
 from detector.model_events import ModelEvent
 from detector.models import Models, sha256
@@ -191,6 +194,8 @@ def serve(settings: Settings, stop: threading.Event) -> None:
                 consumer.assign([TopicPartition(settings.parsed_topic, p) for p in partitions])
                 detector = Detector(models, sources=[str(p) for p in partitions])
                 metrics.running(models)
+                watch = DriftWatch(models, store.last_scores(SCORES_OVER // detector.window))
+                metrics.drift(watch.now())
                 resent = publish(store, producer, settings.anomalies_topic)  # a crash's
                 logger.info(
                     "detector started",
@@ -205,7 +210,7 @@ def serve(settings: Settings, stop: threading.Event) -> None:
                 if champions is not None:
                     check = partial(reload, champions, detector, store)
                     chores.append(Every(settings.model_check_s, check))
-                loop(settings, detector, store, consumer, producer, stop, chores)
+                loop(settings, detector, watch, store, consumer, producer, stop, chores)
             finally:
                 consumer.close()
                 producer.flush(FLUSH_TIMEOUT_S)
@@ -252,6 +257,7 @@ def reload(champions: Champions, detector: Detector, history: History) -> None:
 def loop(
     settings: Settings,
     detector: Detector,
+    watch: DriftWatch,
     store: Verdicts,
     consumer: Reader,
     producer: Writer,
@@ -273,6 +279,8 @@ def loop(
                 scores = [f for f in findings if isinstance(f, WindowScore)]
                 found = [a for f in findings if (a := anomaly_of(f, now)) is not None]
                 metrics.scores(scores)
+                watch.add(detector.models.windows, scores)
+                metrics.drift(watch.now())
                 _log(found)
                 if store.save(scores, found, now):
                     publish(store, producer, settings.anomalies_topic, clock)

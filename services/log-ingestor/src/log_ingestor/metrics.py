@@ -20,6 +20,11 @@ STORED = Counter(
     "Events stored in Postgres; lines read again after a restart are not counted twice",
 )
 TEMPLATES_CREATED = Counter("ingestor_templates_created_total", "New templates found by Drain3")
+TEMPLATES = Gauge(
+    "ingestor_templates",
+    "Templates known. Unlike the counter, it goes on after a restart: compared with a day"
+    " ago, it says how many kinds of lines are new (drift, ADR 0103)",
+)
 CONTRACT_VIOLATIONS = Counter(
     "ingestor_contract_violations_total",
     "Events stored but not passed on to logs.parsed because they break its contract (a bug)",

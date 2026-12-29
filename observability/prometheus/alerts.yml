@@ -102,6 +102,38 @@ groups:
           summary: The detector cannot reach MLflow
           description: It goes on with the models it has. A new one is not noticed.
 
+      # Drift (ADR 0103): the shop has changed, and the models judge it by what they learned
+      # before. The limits are three times what 28 normal hours had. An outage moves the
+      # numbers too, hence the long waits: a campaign of faults (77 minutes) does not set them off.
+      - alert: NewKindsOfLines
+        # Not on the first day, when every kind is new: there is no number from a day before.
+        # On the second it is that of the first hour, which still grew: `for` waits that out.
+        expr: ingestor_templates - ingestor_templates offset 1d >= 5
+        for: 2h
+        labels: { severity: warning }
+        annotations:
+          summary: "The shop writes {{ $value }} kinds of lines that it did not write yesterday"
+          description: Probably a new version of a service. The dashboard's page Templates shows them. If they are to stay, train the models again.
+
+      - alert: LinesDrifted
+        # About 2 in 100 lines of a kind that the model never saw, or as big a shift between
+        # the kinds it knows.
+        expr: detector_drift_lines > 0.01
+        for: 3h
+        labels: { severity: warning }
+        annotations:
+          summary: "The lines of {{ $labels.service }} are no longer those its model was trained on"
+          description: A new version, or other customers. If it is to stay so, train the models again. Otherwise the false alarms go on.
+
+      - alert: ScoresDrifted
+        # Over six hours already, so it needs no long wait of its own.
+        expr: detector_drift_scores > 0.1
+        for: 1h
+        labels: { severity: warning }
+        annotations:
+          summary: "The model finds {{ $labels.service }} stranger than in its training, for hours"
+          description: Are its answers slower than before? If that is to stay so, train the models again. Otherwise the false alarms go on.
+
       # ------------------------------------------------------------ who is told
       - alert: DiscordRefuses
         expr: correlator_notifier_stopped == 1

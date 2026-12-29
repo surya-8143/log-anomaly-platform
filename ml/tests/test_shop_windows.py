@@ -6,7 +6,9 @@ The windows are small and made up, in the shape `logad export` writes (``SHOP_WI
 
 from __future__ import annotations
 
+import itertools
 import json
+from collections import Counter
 from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -590,6 +592,39 @@ def test_the_stage_writes_one_onnx_file_per_service_and_the_manifest(
     assert set(manifest["always_alerts"]) == {"silent", "never_seen"}
     assert manifest["least_duration_spread_ms"] == 5.0
     assert manifest["baseline"]["windows_sha256"] == report["baseline"]["windows_sha256"]
+
+
+def test_the_manifest_says_what_was_normal(
+    trained: dict[str, Any], with_roles: pl.DataFrame
+) -> None:
+    """What the detector measures drift against (ADR 0103)."""
+    manifest = json.loads((trained["out"] / sw.MANIFEST).read_text(encoding="utf-8"))
+    for service, entry in manifest["services"].items():
+        own = with_roles.filter(pl.col("service") == service)
+        train, held = (own.filter(pl.col("role") == role) for role in (sw.TRAIN, sw.CALIBRATE))
+        written = Counter(key for keys in train.get_column("keys").to_list() for key in keys)
+        assert entry["normal"]["lines"] == written
+
+        edges, minutes = entry["normal"]["scores"]["edges"], entry["normal"]["scores"]["minutes"]
+        assert len(edges) == 9
+        assert edges == sorted(edges)
+        scores = sw.train_service(with_roles, service, "pca", sw.WindowSettings()).score(held)
+        bounds = [-np.inf, *edges, np.inf]
+        assert minutes == [int(((lo <= scores) & (scores < hi)).sum())
+                           for lo, hi in itertools.pairwise(bounds)]  # fmt: skip
+        assert sum(minutes) == held.height
+        assert max(minutes) - min(minutes) <= 1  # a tenth of them each
+
+
+def test_minutes_of_the_same_score_stay_in_one_part() -> None:
+    """A service as regular as clockwork: its parts cannot be equal."""
+    windows, _ = sw.roles(frame([window("shop-a", i, USUAL) for i in range(80)]), 0.75)
+    model = sw.train_service(windows, "shop-a", "pca", sw.WindowSettings())
+
+    scores = sw.normal_of(model, windows)["scores"]
+
+    assert scores["edges"] == [0.0] * 9
+    assert scores["minutes"] == [0] * 9 + [20]
 
 
 def test_onnx_runtime_scores_every_minute_like_the_trained_model(trained: dict[str, Any]) -> None:

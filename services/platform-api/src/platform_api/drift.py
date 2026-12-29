@@ -15,8 +15,8 @@ bins: the week up to the newest scored minute unless asked, at most 90 days.
   span to MAX_BINS. They start on the reader's clock (`offset_min`, its offset from UTC):
   `since` moves back to the start of its bin.
 
-The template mix against the training data's (PLAN 12.1) needs the training data's counts,
-which the models do not keep yet.
+The mix of the lines against the training data's is the detector's to measure, and its alerts
+are Prometheus' (ADR 0103): both have to work without knowing what was a fault.
 """
 
 from datetime import UTC, datetime, timedelta
