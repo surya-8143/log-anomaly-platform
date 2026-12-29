@@ -151,6 +151,8 @@ Argo CD (ADR 0099) installs everything on the server: `deploy/argocd` is the cha
 
 The server's passwords (ADR 0100) are in `deploy/sealed`, encrypted with Sealed Secrets: only the server can read them. The owner's commands are `task server:install`, `seal`, `models` and `open` (`scripts/server.py`, through SSH). They read `.env.server`, which belongs to the owner: never read it, print it or commit it, and only the owner runs these commands. A new secret of a pod goes into `SECRETS` in `scripts/k8s.py`, and has to be sealed again. `.gitleaks.toml` lets encrypted values pass in that folder only.
 
+Which images may run on the server (ADR 0101) is in `deploy/policy/images.yaml`, and Kyverno checks it before a pod starts: ours with the signature of `release.yml` on `main`, and other people's by name and version. A new or updated image in a chart needs its line there in the same pull request. Keep `matchConstraints` to pods and their ephemeral containers: with anything more, Kyverno no longer looks at Deployments. No test starts Kyverno, so try a changed rule on k3d.
+
 ML (`logad`, run from the repo root). `task ml:repro` runs the whole pipeline (`ml/dvc.yaml`, settings in `ml/params.yaml`); the single steps below are for debugging. With `task up PROFILES=ml` running, evaluations are logged to MLflow at http://127.0.0.1:5000.
 
 | Command                    | What it does                                                                                    |

@@ -67,7 +67,7 @@ The workflow was run from its branch before the merge, on the real registry. It 
 - **Nothing is deleted.** GHCR is free for public images. If that changes, GitHub gives a month's notice, and old images can go then.
 - **A new image is public from its first push.** GitHub's documentation says that a package begins as private, but all 10 of ours, pushed by a public repository's workflow, could be read at once. So nothing may be in an image that is not in the repository.
 - **Two sets of trial images stay on GHCR.** They are not listed, and `verify` refuses them.
-- **The bot can write to `deploy`,** and so can anyone who may push to the repository. That branch decides what runs, so Phase 11 should check the signatures on the server as well.
+- **The bot can write to `deploy`,** and so can anyone who may push to the repository. That branch decides what runs. The server checks the signatures as well ([ADR 0101](0101-only-our-images.md)).
 - **cosign and release-please are pinned** like the scanners and Actions. Dependabot moves release-please's pin, cosign's is moved by hand.
 
 ## Alternatives considered

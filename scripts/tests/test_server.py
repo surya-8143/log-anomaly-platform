@@ -143,7 +143,7 @@ def test_a_new_server_gets_argo_cd_then_what_it_installs(played: Played) -> None
     played.answers = [("deployment/argocd-repo-server", lambda: next(tries))]
     server.install()
 
-    first, *waited, last = played.there()
+    first, *waited, policy, ready, last = played.there()
     assert " apply " in first
     # All the files of the machine, of which each is whole.
     files = [path.read_text(encoding="utf-8") for path in (ROOT / "deploy/k8s").glob("*.yaml")]
@@ -152,17 +152,24 @@ def test_a_new_server_gets_argo_cd_then_what_it_installs(played: Played) -> None
     given = [one for one in yaml.safe_load_all(sent[0]) if one]
     assert sorted(map(json.dumps, given)) == sorted(map(json.dumps, wanted))
     # The root comes when what reads it is ready: else the next try is minutes later.
-    assert ["repo-server" in line for line in waited] == [True, True, True, False]
-    assert "application-controller" in waited[-1]
+    assert ["repo-server" in line for line in waited] == [True, True, True, False, False]
+    assert "statefulset/argocd-application-controller" in waited[-2]
+    assert "--namespace kyverno" in waited[-1]
+    # Before anything is installed, it is said what may run, and Kyverno has understood it.
+    assert " apply " in policy
+    rule = yaml.safe_load(sent[1])
+    assert rule["kind"] == "ImageValidatingPolicy"
+    assert " wait " in ready
+    assert f"{rule['kind'].lower()}/{rule['metadata']['name']}" in ready
     assert " apply " in last
-    assert yaml.safe_load(sent[1])["metadata"]["name"] == "root"
+    assert yaml.safe_load(sent[2])["metadata"]["name"] == "root"
 
 
 def test_it_does_not_wait_forever(played: Played, monkeypatch: pytest.MonkeyPatch) -> None:
     fill_in()
     monkeypatch.setattr(server, "PATIENCE", -1)
     played.answers = [("rollout", lambda: (1, "no space left"))]
-    with pytest.raises(SystemExit, match="Argo CD does not start: no space left"):
+    with pytest.raises(SystemExit, match="argocd-repo-server does not start: no space left"):
         server.install()
 
 

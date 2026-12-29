@@ -1,0 +1,58 @@
+# Which images may run (ADR 0101): those that release.yml built and signed on main, and seven of
+# other people. Kyverno asks Sigstore's public log; there is no key.
+apiVersion: policies.kyverno.io/v1
+kind: ImageValidatingPolicy
+metadata:
+  name: images
+spec:
+  validationActions: [Deny]
+  # While Kyverno does not answer, nothing new starts. What runs goes on.
+  failurePolicy: Fail
+  webhookConfiguration: { timeoutSeconds: 30 }
+  evaluation:
+    background: { enabled: false }
+  matchConstraints:
+    namespaceSelector:
+      matchExpressions:
+        - key: kubernetes.io/metadata.name
+          operator: In
+          values: [collector, observability, platform, shop]
+    # And what makes pods, such as a Deployment: Kyverno adds that itself.
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [pods, pods/ephemeralcontainers]
+  # Whatever is not named here has to be ours, also under another name.
+  matchImageReferences:
+    - expression: >-
+        !(ref in [
+          "ghcr.io/shopify/toxiproxy:2.13.0",
+          "grafana/grafana:13.4.1",
+          "grafana/k6:2.4.0",
+          "otel/opentelemetry-collector-contrib:0.167.0",
+          "postgres:17-alpine",
+          "prom/prometheus:v3.17.0",
+          "redpandadata/redpanda:v26.3.2"
+        ])
+  validationConfigurations:
+    verifyDigest: true # a tag can be moved after the check
+    mutateDigest: false
+    required: true
+  attestors:
+    - name: release
+      cosign:
+        keyless:
+          identities:
+            - issuer: https://token.actions.githubusercontent.com
+              subject: https://github.com/surya-8143/log-anomaly-platform/.github/workflows/release.yml@refs/heads/main
+  # What cosign 3 writes when it signs an image. verifyImageSignatures would take any statement of
+  # the workflow, such as the list of what is in an image.
+  attestations:
+    - name: signature
+      intoto: { type: https://sigstore.dev/cosign/sign/v1 }
+  validations:
+    - message: Only images that release.yml signed on main, and those named in deploy/policy
+      expression: >-
+        (images.containers + images.initContainers + images.ephemeralContainers).all(image,
+          verifyAttestationSignatures(image, attestations.signature, [attestors.release]) > 0)

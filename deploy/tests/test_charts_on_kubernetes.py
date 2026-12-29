@@ -3,7 +3,7 @@ runs pods. It is asked to say what it would do (a dry run), so nothing is made. 
 field and its type, and what a namespace of ours lets a pod do: more than a list of schemas.
 
 It also has the chart of Traefik, the entrance from the internet, with k3s's settings for it.
-Those of Argo CD and Sealed Secrets are fetched from the internet, as k3s would do.
+Those of Argo CD, Kyverno and Sealed Secrets are fetched from the internet, as k3s would do.
 """
 
 import base64
@@ -12,7 +12,7 @@ import shutil
 import subprocess
 import time
 from collections.abc import Callable, Iterator
-from functools import cache
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 import k8s
@@ -101,7 +101,8 @@ def helm() -> Helm:
             [program, *args], capture_output=True, encoding="utf-8", check=False
         )
         assert done.returncode == 0, done.stderr
-        return [one for one in yaml.safe_load_all(done.stdout) if one]
+        # Ten times as fast as safe_load_all, for the 6 MB of Kyverno.
+        return [one for one in yaml.load_all(done.stdout, Loader=yaml.CSafeLoader) if one]
 
     return documents
 
@@ -132,7 +133,8 @@ def pods(documents: list[dict[str, Any]]) -> list[dict[str, Any]]:
     for one in documents:
         template = one.get("spec", {}).get("template")
         if template:
-            about = {**one["metadata"], "labels": template["metadata"]["labels"]}
+            labels = template.get("metadata", {}).get("labels", {})
+            about = {**one["metadata"], "labels": labels}
             disks = [  # a StatefulSet adds these itself
                 {"name": disk["metadata"]["name"], "persistentVolumeClaim": {"claimName": "its"}}
                 for disk in one["spec"].get("volumeClaimTemplates", [])
@@ -281,25 +283,29 @@ CLUSTER = [
 ]
 
 
+FETCHED = [one["metadata"]["name"] for one in CLUSTER if one["kind"] == "HelmChart"]
+
+
 @pytest.fixture(scope="module")
 def fetched(
     docker: None, helm: Helm, tmp_path_factory: pytest.TempPathFactory
 ) -> Callable[[str], list[dict[str, Any]]]:
     """What k3s makes of a chart that it fetches, in our version and with our settings. So this
     is no quick test (hence `docker`)."""
+    folder = tmp_path_factory.mktemp("fetched")
 
-    @cache
     def fetch(name: str) -> list[dict[str, Any]]:
         (told,) = [one for one in CLUSTER if one["metadata"]["name"] == name and "spec" in one]
         spec = told["spec"]
-        values = tmp_path_factory.mktemp(name) / "values.yaml"
+        values = folder / f"{name}.yaml"
         values.write_text(spec["valuesContent"], encoding="utf-8")
         return helm(
             "template", name, spec["chart"], "--repo", spec["repo"], "--version", spec["version"],
             "--namespace", spec["targetNamespace"], "--values", str(values), "--include-crds",
         )  # fmt: skip
 
-    return fetch
+    with ThreadPoolExecutor() as pool:  # all at once: Argo CD's list of versions takes 25 s
+        return dict(zip(FETCHED, pool.map(fetch, FETCHED), strict=True)).__getitem__
 
 
 @pytest.fixture(scope="module")
@@ -307,7 +313,7 @@ def argo_cd(fetched: Callable[..., Any]) -> list[dict[str, Any]]:
     return list(fetched("argocd"))
 
 
-@pytest.mark.parametrize("name", ["argocd", "sealed-secrets"])
+@pytest.mark.parametrize("name", FETCHED)
 def test_its_namespace_lets_it_start(
     kubectl: Kubectl, fetched: Callable[..., Any], name: str
 ) -> None:
@@ -408,4 +414,35 @@ def test_kubernetes_takes_an_encrypted_password(
         },
     }
     code, told = kubectl(f"apply {ONLY_ASK}", [sealed])
+    assert code == 0, told
+
+
+# ---------------------------------------------------------------- Kyverno (ADR 0101)
+def test_only_the_part_of_kyverno_that_checks_images(fetched: Callable[..., Any]) -> None:
+    documents = fetched("kyverno")
+    (running,) = [one for one in documents if one["kind"] == "Deployment"]
+    assert f"deployment/{running['metadata']['name']}" in [part for _, part in server.PARTS]
+    (container,) = running["spec"]["template"]["spec"]["containers"]
+    assert container["resources"]["limits"]["memory"] == "384Mi"
+    # It would ask about every object in the cluster.
+    assert "--protectGenerationLabels=false" in container["args"]
+    # What the installation itself has to wait for: nothing.
+    hooks = [one["metadata"].get("annotations", {}).get("helm.sh/hook", "") for one in documents]
+    assert [hook for hook in hooks if "pre-install" in hook] == []
+
+
+def test_kubernetes_takes_the_policy(
+    k3s: DockerContainer, kubectl: Kubectl, fetched: Callable[..., Any]
+) -> None:
+    """Every field of it exists. What it means, only Kyverno can tell."""
+    kinds = [
+        one
+        for one in fetched("kyverno")
+        if one["metadata"]["name"] == "imagevalidatingpolicies.policies.kyverno.io"
+    ]
+    code, told = kubectl("apply --server-side", kinds)
+    assert code == 0, told
+    wait_for(k3s, "get imagevalidatingpolicies.policies.kyverno.io")
+    (file,) = (ROOT / "deploy/policy").glob("*.yaml")
+    code, told = kubectl(f"apply {ONLY_ASK}", [yaml.safe_load(file.read_text(encoding="utf-8"))])
     assert code == 0, told

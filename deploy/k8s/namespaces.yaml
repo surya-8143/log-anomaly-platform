@@ -35,3 +35,9 @@ kind: Namespace
 metadata:
   name: sealed-secrets # likewise (ADR 0100)
   labels: { pod-security.kubernetes.io/enforce: restricted }
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: kyverno # likewise (ADR 0101)
+  labels: { pod-security.kubernetes.io/enforce: restricted }
