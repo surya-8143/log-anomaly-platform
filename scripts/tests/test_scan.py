@@ -212,6 +212,7 @@ def test_trivy_sees_new_files_and_none_that_git_ignores(
         assert set(archive.getnames()) == {
             ".gitignore",
             scan.EXCEPTIONS,
+            scan.RULES,
             "not added/Dockerfile",
         }
 
