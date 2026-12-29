@@ -38,5 +38,10 @@ jobs:
         with:
           tflint_version: v0.66.0
 
+      - name: The lock file for both systems (only once, for this pull request)
+        run: |
+          terraform -chdir=deploy/terraform/oci providers lock -platform=linux_amd64 -platform=windows_amd64
+          cat deploy/terraform/oci/.terraform.lock.hcl
+
       - name: Format, validity, lint and tests
         run: task infra:check
