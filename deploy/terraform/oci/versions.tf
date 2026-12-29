@@ -1,6 +1,8 @@
 terraform {
   required_version = ">= 1.12" # the first with the backend "oci"
 
+  # After a change here, for the laptop and for CI:
+  #   terraform providers lock -platform=windows_amd64 -platform=linux_amd64
   required_providers {
     oci = {
       source  = "oracle/oci"

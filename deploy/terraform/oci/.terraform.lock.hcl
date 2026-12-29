@@ -5,6 +5,7 @@ provider "registry.terraform.io/oracle/oci" {
   version     = "10.1.0"
   constraints = "~> 10.1"
   hashes = [
+    "h1:ks6HxY379K2zeFOtZCr6Bc7JwGH7mnTKPSiXSdfYufE=",
     "h1:qyswNqTpCW/xt7+BBqiqPjSZIGm/3/yDrMMMkuDovAY=",
     "zh:0326ba74c8f7ce42dc6da7b8bfab06134188b0ff05f86d146cb7cbd6c88947b2",
     "zh:268c8e9a6be709fe00f62098ca050597a20030755e91fdaf411e7c4c961b162b",
