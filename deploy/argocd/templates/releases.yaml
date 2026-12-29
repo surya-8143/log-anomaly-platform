@@ -1,0 +1,36 @@
+{{- /* The charts, as they were in the commit that the images are from. */}}
+{{- $commit := required "commit: which one to install" .Values.commit }}
+{{- range .Values.releases }}
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  # Without a finalizer: if it goes, what it installed stays, and so do the databases.
+  name: {{ . }}
+  namespace: {{ $.Release.Namespace }}
+  annotations:
+    # Kubernetes itself says what would change: it fills in much that no chart says.
+    argocd.argoproj.io/compare-options: ServerSideDiff=true
+spec:
+  project: releases
+  source:
+    repoURL: {{ $.Values.repository }}
+    targetRevision: {{ $commit | quote }}
+    path: deploy/helm/{{ . }}
+    helm:
+      valueFiles: [values-prod.yaml]
+      ignoreMissingValueFiles: true
+      valuesObject:
+        global:
+          host: {{ $.Values.host | quote }}
+          images: {{- toYaml $.Values.images | nindent 12 }}
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: {{ . }}
+  syncPolicy:
+    automated: {prune: true, selfHeal: true}
+    syncOptions: [ServerSideApply=true]
+    retry: # what it waits for may still be on its way
+      limit: 10
+      backoff: {duration: 10s, factor: 2, maxDuration: 5m}
+{{- end }}

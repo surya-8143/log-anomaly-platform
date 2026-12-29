@@ -3,6 +3,7 @@ runs pods. It is asked to say what it would do (a dry run), so nothing is made. 
 field and its type, and what a namespace of ours lets a pod do: more than a list of schemas.
 
 It also has the chart of Traefik, the entrance from the internet, with k3s's settings for it.
+Argo CD's is fetched from the internet, as k3s would do.
 """
 
 import base64
@@ -267,3 +268,71 @@ def test_the_entrance_is_told_what_we_wanted(entrance: Any) -> None:
     assert told["api.dashboard"] == "false"
     assert "accesslog" not in told
     assert container["resources"]["limits"]["memory"] == "256Mi"
+
+
+# ---------------------------------------------------------------- Argo CD (ADR 0099)
+CLUSTER = [
+    one
+    for file in sorted((ROOT / "deploy/k8s").glob("*.yaml"))
+    for one in yaml.safe_load_all(file.read_text(encoding="utf-8"))
+]
+ARGO = next(one["spec"] for one in CLUSTER if one["metadata"]["name"] == "argocd" and "spec" in one)
+
+
+@pytest.fixture(scope="module")
+def argo_cd(helm: Helm, tmp_path_factory: pytest.TempPathFactory) -> list[dict[str, Any]]:
+    """What k3s makes of it: its chart, in our version and with our settings."""
+    values = tmp_path_factory.mktemp("argocd") / "values.yaml"
+    values.write_text(ARGO["valuesContent"], encoding="utf-8")
+    return helm(
+        "template", "argocd", ARGO["chart"], "--repo", ARGO["repo"], "--version", ARGO["version"],
+        "--namespace", ARGO["targetNamespace"], "--values", str(values),
+    )  # fmt: skip
+
+
+def test_its_namespace_lets_argo_cd_start(kubectl: Kubectl, argo_cd: Any) -> None:
+    accounts = [one for one in argo_cd if one["kind"] == "ServiceAccount"]
+    code, told = kubectl("apply", accounts)
+    assert code == 0, told
+
+    code, told = kubectl(f"create {ONLY_ASK}", pods(argo_cd))
+
+    assert code == 0, told
+
+
+def test_only_the_parts_of_argo_cd_that_we_use(argo_cd: Any) -> None:
+    """Its chart, too, takes a misspelt setting without a word."""
+    running = {
+        one["metadata"]["name"].removeprefix("argocd-"): one["spec"]["template"]["spec"]
+        for one in argo_cd
+        if one["kind"] in {"Deployment", "StatefulSet"} and one["spec"].get("replicas", 1) > 0
+    }
+    assert set(running) == {"application-controller", "repo-server", "server", "redis"}
+    for name, pod in running.items():
+        for container in pod["containers"]:
+            assert "memory" in container["resources"]["limits"], name
+    # Its page is for whoever has SSH: nothing leads to it from outside.
+    assert {one["kind"] for one in argo_cd} & {"Ingress", "IngressRoute", "Gateway"} == set()
+    services = [one["spec"] for one in argo_cd if one["kind"] == "Service"]
+    assert {one.get("type", "ClusterIP") for one in services} == {"ClusterIP"}
+    (settings,) = [one for one in argo_cd if one["metadata"]["name"] == "argocd-cmd-params-cm"]
+    assert settings["data"]["server.insecure"] == "true"
+
+
+def test_kubernetes_takes_what_argo_cd_is_given(
+    k3s: DockerContainer, kubectl: Kubectl, argo_cd: Any, helm: Helm
+) -> None:
+    """Its own kinds have to be there first, which are in its chart."""
+    kinds = [one for one in argo_cd if one["kind"] == "CustomResourceDefinition"]
+    code, told = kubectl("apply --server-side", kinds)
+    assert code == 0, told
+    wait_for(k3s, "get applications.argoproj.io,appprojects.argoproj.io --all-namespaces")
+    folder = ROOT / "deploy/argocd"
+    root = yaml.safe_load((folder / "root.yaml").read_text(encoding="utf-8"))
+    listed = ("--set=commit=0123abc", "--set=images.dashboard=ghcr.io/x/y/dashboard:0123abc")
+    made = helm("template", "root", str(folder), "--namespace", "argocd", *listed)
+
+    for documents in ([root], made, CLUSTER):
+        code, told = kubectl(f"apply {ONLY_ASK}", documents)
+        assert code == 0, told
+        assert len(told.splitlines()) == len(documents) > 0, told
