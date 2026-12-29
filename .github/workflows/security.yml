@@ -1,6 +1,7 @@
 # Security scans (ADR 0084). Jobs: codeql (unsafe code: GitHub's own analysis), code (whether
 # codeql found something serious in a pull request, ADR 0086), secrets (passwords and keys in
-# the whole history), config (unsafe settings in Dockerfiles, later Kubernetes and Terraform),
+# the whole history), config (unsafe settings in Dockerfiles and the Helm charts, ADR 0096,
+# later Terraform),
 # images (known vulnerabilities in what the images hold).
 #
 # ci.yml calls it on every pull request, with what the change can affect. On Mondays, and by

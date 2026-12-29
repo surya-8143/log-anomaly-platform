@@ -100,6 +100,7 @@ def test_what_it_cannot_place_affects_everything(path: str) -> None:
         ("observability/prometheus/alerts.yml", "deploy", "services/detector"),
         ("deploy/helm/shop/values.yaml", "scripts", "services/detector"),
         ("deploy/k8s/namespaces.yaml", "scripts", "dashboard"),
+        ("scripts/k8s.py", "deploy", "dashboard"),
         ("services/shop-orders/src/shop_orders/telemetry.py", "deploy", "services/detector"),
     ],
 )

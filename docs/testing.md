@@ -24,8 +24,8 @@ There are many quick tests, and only a few that start the whole platform. `task 
 
 | Layer           | What it proves                                                                               | What it needs                                                               | Tests | Time    |
 | --------------- | -------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- | ----: | ------- |
-| **Unit**        | One component's rules: a parser, a verdict, a page as the user sees it                       | Nothing outside its process                                                 | 2,243 | 7 min   |
-| **Integration** | The component works with the real thing: its SQL in Postgres, its offsets in Redpanda        | Docker; Testcontainers starts Postgres, Redpanda, Toxiproxy, MLflow and k3s |   680 | 11 min  |
+| **Unit**        | One component's rules: a parser, a verdict, a page as the user sees it                       | Nothing outside its process                                                 | 2,252 | 7 min   |
+| **Integration** | The component works with the real thing: its SQL in Postgres, its offsets in Redpanda        | Docker; Testcontainers starts Postgres, Redpanda, Toxiproxy, MLflow and k3s |   692 | 12 min  |
 | **Contract**    | Every writer and reader of a message agrees with its schema; the API breaks no client        | Mostly nothing; Docker for oasdiff                                          |   235 | 1.5 min |
 | **End to end**  | A database outage in the running platform becomes an incident, in the database and on screen | Docker, about 1.5 GB more memory, Chrome or Edge                            |     2 | 12 min  |
 
@@ -56,9 +56,9 @@ Vitest's and Go's tests need no Docker, and all run in the unit layer.
 | `shop-orders`      | Python     |   53 |          33 |        – |                                                                                          |
 | `py-common`        | Python     |   23 |           – |       97 | Every message schema against its valid and invalid examples                              |
 | `log-templates`    | Python     |   16 |           – |        – |                                                                                          |
-| `deploy`           | Python     |  365 |          58 |        – | Real settings of Redpanda, the Collector, Prometheus and Grafana; the charts; e2e tests  |
+| `deploy`           | Python     |  371 |          69 |        – | Real settings of Redpanda, the Collector, Prometheus and Grafana; the charts; e2e tests  |
 | `contracts`        | Python, TS |   76 |           – |       17 | The OpenAPI breaking-change check; the generated TypeScript types                        |
-| `scripts`          | Python     |  221 |           5 |        – | What CI runs, such as coverage gates, scans and releases; the cluster on the laptop      |
+| `scripts`          | Python     |  224 |           6 |        – | What CI runs, such as coverage gates, scans and releases; the cluster on the laptop      |
 | `dashboard`        | TypeScript |  292 |           – |        – | `*.test.ts` in Node, `*.test.tsx` in jsdom with the API faked at the network             |
 | `shop-storefront`  | TypeScript |   89 |           – |        – |                                                                                          |
 | `loadtest`         | TypeScript |   44 |           – |        – | The data and the arithmetic; k6 runs the scripts themselves                              |
@@ -84,9 +84,19 @@ The last job, `ci`, waits for all the others and fails if one did. It is the che
 - **On the pull request:** the run's summary page says which file affects each component, and has the coverage table.
 - **If your code reads another component's file by its path,** a test asks you to add it to `READS` in that script. Imports need nothing.
 
+### The Helm charts
+
+A chart can render without a word and still be refused by a cluster, so three things check them ([ADR 0096](adr/0096-what-checks-the-charts.md)):
+
+- **What we meant:** `test_helm.py` compares each chart with `docker-compose.yml`.
+- **What Kubernetes accepts:** `test_charts_on_kubernetes.py` sends every rendered chart to a real Kubernetes API and asks what would happen. Nothing is installed.
+- **What is unsafe:** the scan below reads the charts as Helm renders them.
+
+After changing a chart, run `uv run pytest deploy/tests/test_helm.py deploy/tests/test_charts_on_kubernetes.py`, about 40 seconds. It needs Docker and Helm.
+
 ### The security scans
 
-A pull request also fails on a password or key in any commit, on an unsafe setting in a Dockerfile, and on a high or critical vulnerability in an image if there is a fix for it. The run's summary page has a table of what was found ([ADR 0084](adr/0084-security-scans.md)).
+A pull request also fails on a password or key in any commit, on an unsafe setting in a Dockerfile or a Helm chart, and on a high or critical vulnerability in an image if there is a fix for it. The run's summary page has a table of what was found ([ADR 0084](adr/0084-security-scans.md)).
 
 - **To see it before you push:** `task security`, about 2 minutes. It scans the images as you last built them. The first run downloads Trivy, gitleaks and a list of vulnerabilities, which takes 1.9 GB in `.cache/trivy`.
 - **If it fails for something you did not change,** a fix was published since the last run. In a Linux package, building again is enough, and CI always does. In a Python, npm or Go package, move the version in its lockfile, in a pull request of its own.

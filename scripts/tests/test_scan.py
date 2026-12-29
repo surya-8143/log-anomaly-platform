@@ -213,6 +213,71 @@ def test_trivy_sees_new_files_and_none_that_git_ignores(
         }
 
 
+POD = """apiVersion: v1
+kind: Pod
+metadata: {name: it, namespace: {{ .Release.Namespace }}}  # é: two bytes
+spec:
+  containers:
+    - name: it
+      image: {{ .Values.image }}
+      securityContext: {privileged: {{ .Values.privileged }}}
+"""
+
+
+def write_chart(repository: Callable[..., None], name: str, more: str = "") -> None:
+    repository(
+        f"deploy/helm/{name}/Chart.yaml", f"apiVersion: v2\nname: {name}\nversion: 1.0.0\n{more}"
+    )
+    repository(f"deploy/helm/{name}/values.yaml", "image: none\nprivileged: false\n")
+    repository(f"deploy/helm/{name}/values-local.yaml", "image: ours\n")
+    repository(f"deploy/helm/{name}/values-prod.yaml", "privileged: true\n")
+    repository(f"deploy/helm/{name}/templates/pod.yaml", POD)
+
+
+def test_a_chart_is_rendered_with_each_file_of_settings(repository: Callable[..., None]) -> None:
+    write_chart(repository, "shop")
+    write_chart(repository, "parts", "type: library\n")  # makes nothing by itself
+
+    made = scan.rendered_charts()
+
+    pods = {name: yaml.safe_load(text) for name, text in made.items()}
+    assert {pod["metadata"]["namespace"] for pod in pods.values()} == {"shop"}
+    told = {name: pod["spec"]["containers"][0] for name, pod in pods.items()}
+    assert {name: (one["image"], one["securityContext"]) for name, one in told.items()} == {
+        "rendered/shop-local.yaml": ("ours", {"privileged": False}),
+        "rendered/shop-local-prod.yaml": ("ours", {"privileged": True}),
+    }
+    with tarfile.open(fileobj=io.BytesIO(scan.files())) as archive:
+        inside = archive.extractfile("rendered/shop-local-prod.yaml")
+        assert inside
+        assert inside.read().decode() == made["rendered/shop-local-prod.yaml"]
+
+
+def test_every_chart_of_the_project_is_rendered_and_nothing_is_written_into_it() -> None:
+    before = scan.output("git", "status", "--short", "--ignored", "deploy/helm")
+
+    made = scan.rendered_charts()
+
+    charts = {path.parent.name for path in ROOT.glob("deploy/helm/*/Chart.yaml")} - {"library"}
+    assert {name.removeprefix("rendered/").split(".")[0].split("-")[0] for name in made} == charts
+    assert "rendered/platform-local-prod.yaml" in made
+    assert all("kind: NetworkPolicy" in text for text in made.values())
+    assert scan.output("git", "status", "--short", "--ignored", "deploy/helm") == before
+
+
+@pytest.mark.usefixtures("docker")
+def test_trivy_fails_an_unsafe_chart(
+    repository: Callable[..., None], capsys: pytest.CaptureFixture[str]
+) -> None:
+    write_chart(repository, "shop")
+
+    assert scan.main(["config"]) == 1
+
+    told = capsys.readouterr().out
+    assert "| HIGH | KSV-0017 | rendered/shop-local-prod.yaml:" in told  # privileged
+    assert "| KSV-0017 | rendered/shop-local.yaml:" not in told
+
+
 def test_a_setting_without_a_line_names_its_file() -> None:
     one = {"ID": "DS-0002", "Title": "Root", "Severity": "HIGH", "CauseMetadata": {}}
     scanned, report = scan.read_settings(
