@@ -22,13 +22,15 @@ pytestmark = pytest.mark.usefixtures("docker")
 
 NAME = "platform-db"
 PLACE = "/p/the-token/n/mine/b/copies/o/"
-# Like the address that Oracle gives: it takes files, and does nothing else.
+# Like the address that Oracle gives: it takes files, and does nothing else. The files are
+# readable for all: on Linux nginx would keep them from whoever runs the tests.
 STORAGE = f"""
 server {{
   listen 80;
   location {PLACE} {{
     alias /copies/;
     dav_methods PUT; create_full_put_path on; client_max_body_size 1g;
+    dav_access all:r;
     limit_except PUT {{ deny all; }}
   }}
 }}
