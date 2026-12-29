@@ -289,6 +289,15 @@ def test_minutes_that_vary_set_a_threshold_above_the_least() -> None:
     held = with_roles.filter(pl.col("role") == sw.CALIBRATE)
 
     assert fitted.threshold == sw.threshold_above(fitted.score(held)) >= 9.0
+    # One new line scores 1 by itself, far below that: the rule is what makes it alert, and
+    # it adds this threshold, not the least one.
+    new_line = frame([window("shop-a", 200, [REQUEST] * 10 + [QUERY] * 10 + [STARTED])])
+    x = sw.feature_matrix(new_line, fitted.keys)
+    residual = fitted.scorer.score(x)[0]
+    assert residual < fitted.threshold / 2
+    assert fitted.score(new_line)[0] == residual + fitted.threshold
+    assert fitted.alerts(new_line).all()
+    assert fitted.alerts_on(x).all()
 
 
 def test_training_needs_training_and_held_out_minutes(with_roles: pl.DataFrame) -> None:
@@ -680,12 +689,17 @@ def test_an_unusual_held_out_minute_is_reported_but_never_sets_the_threshold(
         "lines": last["lines"] + 5,
         "errors": 5,
     }
+    rows[6] = window("shop-a", 3, [])  # and shop-a was silent in a normal minute
     baseline = write_export(tmp_path / "baseline", frame(rows), [])
 
     report = sw.train_shop_windows(
         baseline, tmp_path / "model", tmp_path / "metrics.json", sw.WindowSettings()
     )
 
+    manifest = json.loads((tmp_path / "model" / sw.MANIFEST).read_text(encoding="utf-8"))
+    for part in (report, manifest):
+        always = {name: entry["always_alerts"] for name, entry in part["services"].items()}
+        assert always == {"shop-a": ["never_seen"], "shop-b": ["silent", "never_seen"]}
     shop_b = report["services"]["shop-b"]
     assert shop_b["windows"]["unusual"] == 1
     (unusual,) = shop_b["unusual"]

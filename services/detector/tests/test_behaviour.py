@@ -164,13 +164,14 @@ def test_a_recorded_minute_gets_the_right_verdicts(path: Path) -> None:
 NORMAL = _cases("normal-quiet", "normal-busy", "false-alarm")
 
 
-@pytest.mark.parametrize("slower_ms", [0.24, 1.0])
+@pytest.mark.parametrize("slower_ms", [0.24, 1.0, 3.0])
 @pytest.mark.parametrize("path", NORMAL)
 def test_a_normal_minute_on_a_slightly_slower_machine_raises_nothing(
     path: Path, slower_ms: float
 ) -> None:
     """0.24 ms is what Kubernetes added to every request on this laptop: shop_windows 2
-    called 77 % of the storefront's minutes there anomalies (ADR 0094, 0095)."""
+    called 77 % of the storefront's minutes there anomalies (ADR 0094, 0095). A small server
+    may well add 3."""
     case = read(path)
     slower = [
         each
