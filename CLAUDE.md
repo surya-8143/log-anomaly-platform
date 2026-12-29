@@ -147,6 +147,8 @@ The machine at Oracle (Phase 11, ADR 0097, `docs/oracle.md`): `task infra:check`
 
 The way in from the internet (ADR 0098): Traefik, k3s's own, with our settings in `deploy/k8s/entrance.yaml`; it fetches its Let's Encrypt certificate itself. Only the dashboard has an Ingress, and only with `global.host` set (chart `platform`). Traefik's chart takes a misspelt or empty setting without a word, so check what it renders to (`deploy/tests/test_charts_on_kubernetes.py`), never only that Helm accepts it.
 
+Argo CD (ADR 0099) installs everything on the server: `deploy/argocd` is the chart of its entries, `deploy/k8s` is what belongs to the machine (namespaces, entrance, Argo CD itself). Each release copies `deploy/argocd` to the branch `deploy`, next to `images.json`, and Argo CD reads only that branch, so charts and images are one commit. A chart that makes a new kind of object needs it in `deploy/argocd/templates/projects.yaml`. Never add a finalizer to an entry or `prune: true` to `cluster`: the databases would go with it.
+
 ML (`logad`, run from the repo root). `task ml:repro` runs the whole pipeline (`ml/dvc.yaml`, settings in `ml/params.yaml`); the single steps below are for debugging. With `task up PROFILES=ml` running, evaluations are logged to MLflow at http://127.0.0.1:5000.
 
 | Command                    | What it does                                                                                    |

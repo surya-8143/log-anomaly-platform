@@ -1,6 +1,6 @@
 # 85. Every merge publishes signed images, and a branch says which are current
 
-- **Status:** Accepted. Follows [ADR 0081](0081-ci-runs-what-a-change-can-affect.md) and [ADR 0084](0084-security-scans.md).
+- **Status:** Accepted. Follows [ADR 0081](0081-ci-runs-what-a-change-can-affect.md) and [ADR 0084](0084-security-scans.md). [ADR 0099](0099-argo-cd.md): each release also puts `deploy/argocd` on the branch `deploy`, because Argo CD cannot take a chart from one branch of a repository and its settings from another.
 - **Date:** 2026-12-24
 
 ## Context

@@ -280,8 +280,11 @@ ARGO = next(one["spec"] for one in CLUSTER if one["metadata"]["name"] == "argocd
 
 
 @pytest.fixture(scope="module")
-def argo_cd(helm: Helm, tmp_path_factory: pytest.TempPathFactory) -> list[dict[str, Any]]:
-    """What k3s makes of it: its chart, in our version and with our settings."""
+def argo_cd(
+    docker: None, helm: Helm, tmp_path_factory: pytest.TempPathFactory
+) -> list[dict[str, Any]]:
+    """What k3s makes of it: its chart, in our version and with our settings. It is fetched, so
+    this is no quick test (hence `docker`)."""
     values = tmp_path_factory.mktemp("argocd") / "values.yaml"
     values.write_text(ARGO["valuesContent"], encoding="utf-8")
     return helm(
