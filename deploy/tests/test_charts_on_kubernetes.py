@@ -1,8 +1,11 @@
 """The charts (deploy/helm), as a real Kubernetes API reads them: k3s, without the part that
 runs pods. It is asked to say what it would do (a dry run), so nothing is made. It knows every
 field and its type, and what a namespace of ours lets a pod do: more than a list of schemas.
+
+It also has the chart of Traefik, the entrance from the internet, with k3s's settings for it.
 """
 
+import base64
 import re
 import shutil
 import subprocess
@@ -14,7 +17,7 @@ import pytest
 import yaml
 from testcontainers.core.container import DockerContainer
 
-from deploy_testing import ROOT, run
+from deploy_testing import ROOT, ok, run
 
 HELM = ROOT / "deploy/helm"
 RELEASES = ("collector", "observability", "platform", "shop")  # and their namespaces
@@ -25,8 +28,11 @@ MORE_SETTINGS = [
     if (name := path.stem.removeprefix("values-")) != "local"
 ]
 RENDERED = [*((release, None) for release in RELEASES), *MORE_SETTINGS]
+# Only the dashboard has a name on the internet; without one, its Ingress is not made (ADR 0098).
+NAMED = "--set=global.host=logs.example.org"
 
 Kubectl = Callable[[str, Any], tuple[int, str]]
+Helm = Callable[..., list[dict[str, Any]]]
 
 
 def kubernetes() -> str:
@@ -37,60 +43,81 @@ def kubernetes() -> str:
 
 
 @pytest.fixture(scope="module")
-def kubectl(docker: None) -> Iterator[Kubectl]:
-    """Runs a command with documents as its input: how it ended, and what it said."""
+def k3s(docker: None) -> Iterator[DockerContainer]:
     container = (
         DockerContainer(kubernetes())
         .with_command(
-            "server --disable-agent"
-            " --disable=traefik,metrics-server,servicelb,local-storage,coredns"
+            "server --disable-agent --disable=metrics-server,servicelb,local-storage,coredns"
         )
         .with_tmpfs_mount("/run")
         .with_tmpfs_mount("/var/run")
     )
-
-    def ask(command: str, documents: Any) -> tuple[int, str]:
-        sent = yaml.safe_dump_all(documents)
-        return run(container, f"kubectl {command} --filename - 2>&1 <<'END'\n{sent}\nEND")
-
     with container:
         until = time.monotonic() + 90
         while run(container, "kubectl get --raw /readyz")[0] != 0:
             assert time.monotonic() < until, "k3s does not answer"
             time.sleep(0.5)
-        namespaces = (ROOT / "deploy/k8s/namespaces.yaml").read_text(encoding="utf-8")
-        code, told = ask("apply", yaml.safe_load_all(namespaces))
-        assert code == 0, told
-        # Kubernetes gives each namespace an account, a moment later; pods need it.
-        for name in RELEASES:
-            while run(container, f"kubectl --namespace {name} get serviceaccount default")[0] != 0:
-                assert time.monotonic() < until, f"{name} has no account"
-                time.sleep(0.2)
-        yield ask
+        yield container
 
 
 @pytest.fixture(scope="module")
-def rendered(tmp_path_factory: pytest.TempPathFactory) -> Callable[..., list[dict[str, Any]]]:
+def kubectl(k3s: DockerContainer) -> Kubectl:
+    """Runs a command with documents as its input: how it ended, and what it said."""
+
+    def ask(command: str, documents: Any) -> tuple[int, str]:
+        sent = yaml.safe_dump_all(documents)
+        return run(k3s, f"kubectl {command} --filename - 2>&1 <<'END'\n{sent}\nEND")
+
+    namespaces = (ROOT / "deploy/k8s/namespaces.yaml").read_text(encoding="utf-8")
+    code, told = ask("apply", yaml.safe_load_all(namespaces))
+    assert code == 0, told
+    # Kubernetes gives each namespace an account, a moment later; pods need it.
+    for name in RELEASES:
+        wait_for(k3s, f"--namespace {name} get serviceaccount default")
+    return ask
+
+
+def wait_for(k3s: DockerContainer, what: str) -> str:
+    """What `kubectl` says, once there is something to say."""
+    until = time.monotonic() + 30
+    while (told := run(k3s, f"kubectl {what} 2>&1"))[0] != 0:
+        assert time.monotonic() < until, told[1]
+        time.sleep(0.2)
+    return told[1]
+
+
+@pytest.fixture(scope="module")
+def helm() -> Helm:
+    """Runs a command: the documents that it writes."""
     program = shutil.which("helm")
     assert program, "this test needs helm (https://helm.sh)"
-    charts = tmp_path_factory.mktemp("charts") / "helm"
-    shutil.copytree(HELM, charts, ignore=shutil.ignore_patterns("*.tgz"))
 
-    def helm(*args: str) -> str:
+    def documents(*args: str) -> list[dict[str, Any]]:
         done = subprocess.run(  # noqa: S603 (a fixed program; arguments made here)
             [program, *args], capture_output=True, encoding="utf-8", check=False
         )
         assert done.returncode == 0, done.stderr
-        return done.stdout
+        return [one for one in yaml.safe_load_all(done.stdout) if one]
 
+    return documents
+
+
+@pytest.fixture(scope="module")
+def rendered(helm: Helm, tmp_path_factory: pytest.TempPathFactory) -> Helm:
+    charts = tmp_path_factory.mktemp("charts") / "helm"
+    shutil.copytree(HELM, charts, ignore=shutil.ignore_patterns("*.tgz"))
     for release in RELEASES:
-        helm("dependency", "build", str(charts / release))
+        subprocess.run(  # noqa: S603 (a fixed program; arguments made here)
+            [str(shutil.which("helm")), "dependency", "build", str(charts / release)],
+            capture_output=True, check=True,
+        )  # fmt: skip
 
     def documents(release: str, more: str | None) -> list[dict[str, Any]]:
         files = [charts / release / f"values-{name}.yaml" for name in ("local", more) if name]
         values = [word for file in files if file.exists() for word in ("--values", str(file))]
-        told = helm("template", release, str(charts / release), "--namespace", release, *values)
-        return [one for one in yaml.safe_load_all(told) if one]
+        return helm(
+            "template", release, str(charts / release), "--namespace", release, *values, NAMED
+        )
 
     return documents
 
@@ -174,3 +201,69 @@ def test_it_would_notice_a_mistake(kubectl: Kubectl, rendered: Callable[..., Any
         code, told = kubectl(f"--namespace shop {command} {ONLY_ASK}", documents)
         assert code != 0
         assert why in told
+
+
+# ---------------------------------------------------------------- the entrance (ADR 0098)
+ENTRANCE = yaml.safe_load((ROOT / "deploy/k8s/entrance.yaml").read_text(encoding="utf-8"))
+CHARTS = "/var/lib/rancher/k3s/server/static/charts"
+
+
+@pytest.fixture(scope="module")
+def entrance(k3s: DockerContainer, helm: Helm, tmp_path_factory: pytest.TempPathFactory) -> Any:
+    """What k3s makes of Traefik with our settings: its own chart, its own settings, then ours,
+    found by the name that ours are for."""
+    where, name = ENTRANCE["metadata"]["namespace"], ENTRANCE["metadata"]["name"]
+    theirs = yaml.safe_load(wait_for(k3s, f"-n {where} get helmchart {name} -o yaml"))["spec"]
+    folder = tmp_path_factory.mktemp("entrance")
+    packed = ok(k3s, f"base64 {CHARTS}/{theirs['chart'].rsplit('/', 1)[1]}")
+    (folder / "chart.tgz").write_bytes(base64.b64decode(packed))
+    words = []
+    for number, spec in enumerate((theirs, ENTRANCE["spec"])):
+        file = folder / f"{number}.yaml"
+        file.write_text(spec["valuesContent"], encoding="utf-8")
+        words += ["--values", str(file)]
+    return helm("template", name, str(folder / "chart.tgz"), "--namespace", where, *words)
+
+
+def test_kubernetes_takes_the_entrance(kubectl: Kubectl, entrance: Any) -> None:
+    for documents in ([ENTRANCE], entrance):
+        code, told = kubectl(f"apply {ONLY_ASK}", documents)
+        assert code == 0, told
+
+
+def test_the_entrance_is_told_what_we_wanted(entrance: Any) -> None:
+    """Its chart takes a misspelt setting, or an empty one, without a word, and leaves it out."""
+    made = {one["kind"]: one["spec"] for one in entrance if "spec" in one}
+    pod = made["Deployment"]["template"]["spec"]
+    (container,) = pod["containers"]
+    told = dict(word.removeprefix("--").lower().partition("=")[::2] for word in container["args"])
+    http, https = "entrypoints.web.http.redirections.entrypoint", "entrypoints.websecure"
+    letsencrypt = "certificatesresolvers.letsencrypt.acme"
+
+    # Nobody stays on HTTP.
+    assert (told[f"{http}.to"], told[f"{http}.scheme"]) == (":443", "https")
+    assert told[f"{https}.http.tls"] == "true"
+    # It gets a certificate, by a proof on port 443, and keeps it on a disk that outlives the
+    # pod: Let's Encrypt gives five a week for a name. Two pods at once would both write it.
+    assert {name for name in told if name.startswith("certificatesresolvers")} == {
+        f"{letsencrypt}.tlschallenge",
+        f"{letsencrypt}.storage",
+    }
+    assert told[f"{letsencrypt}.tlschallenge"] == "true"
+    disks = {one["name"]: one["persistentVolumeClaim"]["claimName"]
+             for one in pod["volumes"] if "persistentVolumeClaim" in one}  # fmt: skip
+    kept = {one["mountPath"] for one in container["volumeMounts"] if one["name"] in disks}
+    assert told[f"{letsencrypt}.storage"].rpartition("/")[0] in kept
+    assert made["Deployment"]["strategy"]["type"] == "Recreate"
+    # A visitor's own address reaches it. Otherwise all of them seem to be one, with one limit
+    # for signing in (ADR 0058).
+    assert made["Service"]["externalTrafficPolicy"] == "Local"
+    assert {port["port"] for port in made["Service"]["ports"]} == {80, 443}
+    # It reads who is public from an Ingress and from nothing else, has no page of its own, and
+    # does not note who visits, or what they search for.
+    assert {name.split(".")[1] for name in told if name.startswith("providers.")} == {
+        "kubernetesingress"
+    }
+    assert told["api.dashboard"] == "false"
+    assert "accesslog" not in told
+    assert container["resources"]["limits"]["memory"] == "256Mi"

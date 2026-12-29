@@ -2,11 +2,15 @@ port: 8080
 env:
   # The whole name: nginx does not complete a short one, as programs do.
   API_URL: http://platform-api.platform.svc.cluster.local:8150
+  # The entrance is a pod (ADR 0098), and k3s gives pods these addresses. It is believed about
+  # who a visitor is; nobody else can call this one (network).
+  TRUSTED_PROXY: 10.42.0.0/16
 probes:
   live: /healthz
 resources:
   requests: { cpu: 10m, memory: 16Mi }
   limits: { memory: 64Mi }
 network:
+  from: [kube-system/traefik] # Traefik, the entrance
   to:
     platform-api: 8150

@@ -1,6 +1,6 @@
-# Where platform-api is: the only part of nginx's settings that is not the same everywhere
-# (ADR 0089). When the container starts, the image's own script puts the values in and writes
-# /tmp/api.conf, which nginx.conf includes.
+# Where platform-api is, and who stands in front of nginx: the only parts of its settings that
+# are not the same everywhere (ADR 0089). When the container starts, the image's own script puts
+# the values in and writes /tmp/api.conf, which nginx.conf includes.
 
 # The container's own DNS server, from /etc/resolv.conf: Docker's, or Kubernetes'. Asked at
 # each request, so the dashboard starts without platform-api, and finds it at its new address
@@ -11,3 +11,9 @@ resolver ${NGINX_LOCAL_RESOLVERS} valid=10s ipv6=off;
 map "" $api {
   default "${API_URL}";
 }
+
+# The entrance of a cluster (ADR 0098), by the addresses it may have. From there, the visitor
+# is the last address in X-Forwarded-For: the one the entrance saw. From anywhere else the
+# header is only what a visitor claims, and is not read. "unix:" is nobody.
+set_real_ip_from ${TRUSTED_PROXY};
+real_ip_header X-Forwarded-For;
