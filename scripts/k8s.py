@@ -281,20 +281,22 @@ def has_champion(mlflow: str, model: str) -> bool:
 
 
 def give_models() -> bool:
-    """To an MLflow without any, those in the repository. Whether it needed one: a model that
-    was trained later stays."""
     rolled_out("platform", "statefulset/mlflow")
-    given = False
     with forwarded("platform", "mlflow", 5000) as mlflow:
-        os.environ["MLFLOW_TRACKING_URI"] = mlflow
-        for kind in ("windows", "traces"):
-            if not has_champion(mlflow, f"shop_{kind}"):
-                say(f"giving MLflow the model shop_{kind}")
-                folder = str(MODELS / f"shop_{kind}")
-                output(
-                    sys.executable, "-m", "logad", f"register-shop-{kind}", "--model-dir", folder
-                )
-                given = True
+        return fill(mlflow)
+
+
+def fill(mlflow: str) -> bool:
+    """An MLflow without models, with those in the repository. Whether it needed one: a model
+    that was trained later stays."""
+    os.environ["MLFLOW_TRACKING_URI"] = mlflow
+    given = False
+    for kind in ("windows", "traces"):
+        if not has_champion(mlflow, f"shop_{kind}"):
+            say(f"giving MLflow the model shop_{kind}")
+            folder = str(MODELS / f"shop_{kind}")
+            output(sys.executable, "-m", "logad", f"register-shop-{kind}", "--model-dir", folder)
+            given = True
     return given
 
 
