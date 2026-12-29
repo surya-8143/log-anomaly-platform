@@ -21,6 +21,7 @@ spec:
     - {group: apps, kind: Deployment}
     - {group: apps, kind: StatefulSet}
     - {group: autoscaling, kind: HorizontalPodAutoscaler}
+    - {group: batch, kind: CronJob}
     - {group: batch, kind: Job}
     - {group: networking.k8s.io, kind: Ingress}
     - {group: networking.k8s.io, kind: NetworkPolicy}
