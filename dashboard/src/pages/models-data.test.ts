@@ -221,7 +221,7 @@ describe("the champion and the challenger", () => {
   });
 });
 
-describe("the detector's events", () => {
+describe("the models' events", () => {
   function event(kind: ModelEvent["kind"], fields: Partial<ModelEvent> = {}): ModelEvent {
     return {
       event_id: 1,
@@ -244,6 +244,11 @@ describe("the detector's events", () => {
     expect(eventWords(event("cached"))).toBe("Took v2 from its cache at start");
     expect(eventWords(event("swapped", { previous: 1 }))).toBe("Swapped v1 for v2");
     expect(eventWords(event("refused", { version: 3 }))).toBe("Refused v3");
+    expect(eventWords(event("passed"))).toBe("New: v2 beat the champion in its exam");
+    expect(eventWords(event("rejected"))).toBe("New: v2 did not pass its exam");
+    expect(eventWords(event("shadow"))).toBe("Put v2 on trial, alerting nobody");
+    expect(eventWords(event("promoted", { previous: 1 }))).toBe("Made v2 the champion");
+    expect(eventWords(event("dropped"))).toBe("Dropped v2");
   });
 });
 

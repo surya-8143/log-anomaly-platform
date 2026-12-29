@@ -156,7 +156,7 @@ describe("the Models page", () => {
     expect(
       within(alert.parentElement ?? alert).getByRole("button", { name: "Try again" }),
     ).toBeInTheDocument();
-    expect(await screen.findByText("The detector has recorded no event yet.")).toBeInTheDocument();
+    expect(await screen.findByText("Nothing is recorded yet.")).toBeInTheDocument();
     expect(screen.getAllByRole("alert")).toHaveLength(1); // drift and events answered
   });
 
@@ -293,7 +293,7 @@ describe("the Models page", () => {
     ]);
   });
 
-  it("lists what the detector did with its models, and why, the next page on its button", async () => {
+  it("lists what happened to the models, and why, the next page on its button", async () => {
     const asked = models({
       events: (cursor) =>
         cursor === null
@@ -301,18 +301,20 @@ describe("the Models page", () => {
               items: [
                 event(1, { kind: "refused", version: 3, detail: "its checksum differs" }),
                 event(2, { kind: "swapped", previous: 1, version: 2 }),
+                event(3, { kind: "promoted", previous: 1, version: 2, detail: "as good" }),
               ],
               next: "c1",
             }
-          : { items: [event(3)], next: null },
+          : { items: [event(4)], next: null },
     });
     const { user } = await renderAt("/models");
     const table = await screen.findByRole("table", {
-      name: "The detector's model events, the newest first",
+      name: "The models' events, the newest first",
     });
     expect(rows(table).map((cells) => cells.slice(1))).toEqual([
       ["shop_windows", "Refused v3", "its checksum differs"],
       ["shop_windows", "Swapped v1 for v2", ""],
+      ["shop_windows", "Made v2 the champion", "as good"],
     ]);
     await user.click(screen.getByRole("button", { name: "The next 20 events" }));
     expect(await within(table).findByText("Loaded v1 at start")).toBeInTheDocument();

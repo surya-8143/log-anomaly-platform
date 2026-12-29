@@ -33,7 +33,7 @@ The challenger is never trained on a minute of the last two parts. In the weekly
 
 **3. The challenger passes if it is as good in both numbers, better in one of them, and fast enough.** The plan asked for a better F1. But a champion that catches every fault without a false minute could then never be replaced, even by a model with half the false alarms.
 
-**4. Every challenger is registered in MLflow** with its marks, the champion's, and the decision in words. Only one that passed gets the alias `challenger`. The alias `champion` is not moved here: 24 hours beside the champion come first (the next part of 12.3).
+**4. Every challenger is registered in MLflow** with its marks, the champion's, and the decision in words. Only one that passed gets the alias `challenger`. The alias `champion` is not moved here: 24 hours beside the champion come first ([ADR 0106](0106-shadow-mode-and-promotion.md)).
 
 **5. Too little data is an answer, not an error:** at least 18 hours of normal training minutes, 4 hours of ordinary traffic and 6 faults of chaos. The command then says what is missing, and trains nothing.
 

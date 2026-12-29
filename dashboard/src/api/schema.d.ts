@@ -964,7 +964,7 @@ export interface components {
             /**
              * At
              * Format: date-time
-             * @description By the detector's clock
+             * @description By the clock of who did it: the detector, or logad
              */
             at: string;
             /** Model */
@@ -973,7 +973,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "loaded" | "cached" | "swapped" | "refused";
+            kind: "loaded" | "cached" | "swapped" | "refused" | "passed" | "rejected" | "shadow" | "promoted" | "dropped";
             /** Version */
             version: number | null;
             /**
@@ -983,12 +983,12 @@ export interface components {
             sha256: string | null;
             /**
              * Previous
-             * @description swapped: the version it replaced
+             * @description swapped, promoted: the version it replaced
              */
             previous: number | null;
             /**
              * Detail
-             * @description cached, refused: why
+             * @description cached, refused, passed, rejected, promoted, dropped: why; shadow: beside which version
              */
             detail: string | null;
         };
@@ -2136,7 +2136,7 @@ export interface operations {
         parameters: {
             query?: {
                 model?: string | null;
-                kind?: ("loaded" | "cached" | "swapped" | "refused") | null;
+                kind?: ("loaded" | "cached" | "swapped" | "refused" | "passed" | "rejected" | "shadow" | "promoted" | "dropped") | null;
                 /** @description The `next` of the page before; none: the first page */
                 cursor?: string | null;
                 /** @description Rows per page */

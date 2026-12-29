@@ -9,7 +9,9 @@ with a manifest the detector reads, and registers it here:
   only its tags are refreshed;
 - the alias ``champion`` points at the version the detector runs. What a person registers
   (``task ml:register-shop``) becomes it at once. What the retraining makes (ADR 0105) has
-  to win against it first, and gets the alias ``challenger``, or none.
+  to win against it first, and gets the alias ``challenger``, or none;
+- a challenger then judges beside the champion in the detector, and becomes the champion or
+  not (:func:`settle`, ADR 0106).
 """
 
 from __future__ import annotations
@@ -72,6 +74,48 @@ def register_folder(
     if alias is not None:
         client.set_registered_model_alias(name, alias, str(version))
     return version
+
+
+def aliases(name: str, *, uri: str) -> dict[str, int]:
+    """The versions that a model's aliases point at; none if the model is not registered."""
+    from mlflow import MlflowClient
+    from mlflow.exceptions import MlflowException
+
+    client = MlflowClient(tracking_uri=uri, registry_uri=uri)
+    try:
+        found = client.get_registered_model(name).aliases
+    except MlflowException as error:
+        if error.error_code != "RESOURCE_DOES_NOT_EXIST":
+            raise
+        return {}
+    return {alias: int(version) for alias, version in found.items()}
+
+
+def version_tags(name: str, version: int, *, uri: str) -> dict[str, str]:
+    from mlflow import MlflowClient
+
+    client = MlflowClient(tracking_uri=uri, registry_uri=uri)
+    return dict(client.get_model_version(name, str(version)).tags)
+
+
+def tag_version(name: str, version: int, tags: Mapping[str, str], *, uri: str) -> None:
+    from mlflow import MlflowClient
+
+    client = MlflowClient(tracking_uri=uri, registry_uri=uri)
+    for key, value in tags.items():
+        client.set_model_version_tag(name, str(version), key, value)
+
+
+def settle(name: str, version: int, tags: Mapping[str, str], *, promoted: bool, uri: str) -> None:
+    """Ends the trial of the challenger `version`: with `promoted` it is the champion from now
+    on. The alias ``challenger`` goes last: cut short before that, it can be done again."""
+    from mlflow import MlflowClient
+
+    tag_version(name, version, tags, uri=uri)
+    client = MlflowClient(tracking_uri=uri, registry_uri=uri)
+    if promoted:
+        client.set_registered_model_alias(name, CHAMPION, str(version))
+    client.delete_registered_model_alias(name, CHALLENGER)
 
 
 def download(name: str, alias: str, dest: Path, *, uri: str) -> tuple[int, dict[str, str], Path]:

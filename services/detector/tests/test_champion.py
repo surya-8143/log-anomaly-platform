@@ -14,6 +14,7 @@ import pytest
 from prometheus_client import REGISTRY
 
 from detector.champion import (
+    CHALLENGER,
     CHAMPION,
     NOTE,
     TRACES,
@@ -297,8 +298,25 @@ def test_a_version_logad_did_not_tag_is_not_used(mlflow: FakeMlflow, trained: Tr
 
 
 def test_an_alias_that_points_nowhere_is_an_error(mlflow: FakeMlflow) -> None:
+    with pytest.raises(RegistryError, match="HTTP 400"):
+        mlflow.registry().version(WINDOWS, CHALLENGER)
+
+
+def test_an_alias_can_be_looked_for(mlflow: FakeMlflow, trained: Trained) -> None:
+    registry = mlflow.registry()
+    assert registry.find(WINDOWS, CHALLENGER) is None  # an answer, not an error
+    assert registry.find(WINDOWS, CHAMPION) == registry.version(WINDOWS, CHAMPION)
+
+    mlflow.register(WINDOWS, trained.windows, alias=CHALLENGER)
+    found = {alias: registry.find(WINDOWS, alias) for alias in (CHAMPION, CHALLENGER)}
+    assert {alias: version and version.number for alias, version in found.items()} == {
+        CHAMPION: 1, CHALLENGER: 2,
+    }  # fmt: skip
+
+    mlflow.aliases.clear()
+    assert registry.find(WINDOWS, CHAMPION) is None
     with pytest.raises(RegistryError, match="HTTP 404"):
-        mlflow.registry().version(WINDOWS, "challenger")
+        registry.find("no_such_model", CHAMPION)
 
 
 def extra_file(path: str) -> Callable[[dict[str, Any]], dict[str, Any]]:
@@ -347,6 +365,8 @@ def test_versions_registered_by_logad_in_a_real_mlflow(
         running = loader.load()
         assert (running.trace_version, running.window_version) == (1, 1)
         assert thresholds(running) == thresholds(Models.load(trained.traces, trained.windows))
+        assert registry.find(WINDOWS, CHALLENGER) is None
+        assert registry.find(WINDOWS, CHAMPION) == registry.version(WINDOWS, CHAMPION)
 
         retuned_dir = retuned(trained.windows, tmp_path / "v2", factor=3.0)
         assert sw.register(retuned_dir, uri=mlflow_server) == 2

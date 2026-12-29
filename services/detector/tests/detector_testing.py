@@ -596,6 +596,8 @@ def retuned(windows: Path, dest: Path, factor: float = 2.0) -> Path:
 
 
 ALIAS_OF = "/api/2.0/mlflow/registered-models/alias"
+MODEL = "/api/2.0/mlflow/registered-models/get"
+VERSION = "/api/2.0/mlflow/model-versions/get"
 FILES_OF = "/api/2.0/mlflow/artifacts/list"
 FILE = "/api/2.0/mlflow-artifacts/artifacts/"
 
@@ -653,22 +655,25 @@ class FakeMlflow:
         self.asked.append(path)
         if self.down:
             raise httpx.ConnectError("connection refused", request=request)
+        if path == MODEL:
+            if params["name"] not in self.versions:
+                return httpx.Response(404, json={"error_code": "RESOURCE_DOES_NOT_EXIST"})
+            model: dict[str, Any] = {"name": params["name"]}
+            aliases = [
+                {"alias": alias, "version": str(number)}
+                for (name, alias), number in self.aliases.items()
+                if name == params["name"]
+            ]
+            if aliases:  # MLflow leaves out what is empty
+                model["aliases"] = aliases
+            return httpx.Response(200, json={"registered_model": model})
         if path == ALIAS_OF:
             number = self.aliases.get((params["name"], params["alias"]))
             if number is None:
-                return httpx.Response(404, json={"error_code": "RESOURCE_DOES_NOT_EXIST"})
-            version = self.versions[params["name"]][number - 1]
-            tags = [{"key": key, "value": value} for key, value in version.tags.items()]
-            found = {
-                "name": params["name"],
-                "version": str(number),
-                "source": version.source,
-                "run_id": version.run_id,
-                "status": "READY",
-                "tags": tags,
-                "aliases": [params["alias"]],
-            }
-            return httpx.Response(200, json={"model_version": found})
+                return httpx.Response(400, json={"error_code": "INVALID_PARAMETER_VALUE"})
+            return self._version(params["name"], number)
+        if path == VERSION:
+            return self._version(params["name"], int(params["version"]))
         if path == FILES_OF:
             version = self._run(params["run_id"])
             files = [
@@ -690,6 +695,19 @@ class FakeMlflow:
                 return httpx.Response(404)
             return httpx.Response(200, content=file.read_bytes())
         return httpx.Response(404)
+
+    def _version(self, name: str, number: int) -> httpx.Response:
+        version = self.versions[name][number - 1]
+        tags = [{"key": key, "value": value} for key, value in version.tags.items()]
+        found = {
+            "name": name,
+            "version": str(number),
+            "source": version.source,
+            "run_id": version.run_id,
+            "status": "READY",
+            "tags": tags,
+        }
+        return httpx.Response(200, json={"model_version": found})
 
     def _run(self, run_id: str) -> FakeVersion:
         [version] = [v for vs in self.versions.values() for v in vs if v.run_id == run_id]

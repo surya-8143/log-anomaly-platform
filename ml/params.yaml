@@ -52,6 +52,8 @@ retraining: # the weekly retraining and its gate (ADR 0105)
   most_faults: 24 # the last ones: a campaign's worth
   quiet_before_s: 600 # how much before each fault belongs to the exam
   verdict_budget_ms: 1.0 # how long a verdict may take: a service's minute, or a request
+  shadow_hours: 24 # of minutes a challenger judges beside the champion, then it is decided (ADR 0106)
+  shadow_verdict_ms: 10 # how long a verdict may take there: the detector judges once a minute, not in a loop
 
 shop_traces: # the shop's trace model (ADR 0034, docs/results/shop-traces.md)
   train_share: 0.75 # as shop_windows: both models hold out the same minutes

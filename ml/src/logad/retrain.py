@@ -11,9 +11,9 @@ runs (task 12.3, ADR 0105).
    that are only there for comparison are left out, so this needs no PyTorch.
 3. **Examine** challenger and champion on the same minutes, both from the files the detector
    loads, and **decide** (``logad.gate``). Each model is decided by itself.
-4. **Register** every challenger in MLflow, with its exam and the decision as tags. One that
-   passed gets the alias ``challenger``. The champion stays what it is: moving that alias
-   is not done here.
+4. **Register** every challenger in MLflow, with its exam and the decision as tags, and store
+   the decision as a model event. One that passed gets the alias ``challenger``. The champion
+   stays what it is: the challenger judges beside it first (``logad.promotion``).
 
 Too little data is not a failure but an answer (:class:`NotEnoughDataError`): a model that
 saw a few hours, or an exam with two faults, says nothing.
@@ -38,9 +38,17 @@ from logad.chaos_eval import DEFAULT_MARGIN_S
 from logad.files import sha256, write_json
 from logad.gate import Decision, Exam, Questions, Span, decide, examine
 from logad.latency import time_calls
+from logad.model_events import told
 from logad.runtime import PCARuntime
 from logad.shop import where
-from logad.shop_registry import CHALLENGER, CHAMPION, register_folder
+from logad.shop_registry import (
+    CHALLENGER,
+    CHAMPION,
+    aliases,
+    register_folder,
+    tag_version,
+    version_tags,
+)
 from logad.shop_traces import FetchedTraces, Lookup, TraceSettings
 from logad.shop_windows import FetchedWindows, WindowSettings
 from logad.training_data import Kept, TrainingSet, build_training, read_training
@@ -69,6 +77,11 @@ class RetrainSettings:
     most_faults: int = 24  # the last ones; a campaign's worth
     quiet_before_s: int = 600  # how much before each fault belongs to the exam
     verdict_budget_ms: float = 1.0  # a service's minute, or a request
+    # The trial beside the champion (ADR 0106): hours of minutes, and how long a verdict may
+    # take there. The detector judges once a minute, on a machine that did other things since,
+    # so a verdict takes some ten times as long as in the exam.
+    shadow_hours: float = 24.0
+    shadow_verdict_ms: float = 10.0
 
     def __post_init__(self) -> None:
         if not 0.0 < self.test_share < 1.0:
@@ -77,8 +90,8 @@ class RetrainSettings:
             raise ValueError("least_faults must be from 1 to most_faults")
         if min(self.least_training_hours, self.least_ordinary_hours, self.quiet_before_s) < 0:
             raise ValueError("the least hours and quiet_before_s must not be negative")
-        if self.verdict_budget_ms <= 0:
-            raise ValueError("verdict_budget_ms must be more than 0")
+        if min(self.verdict_budget_ms, self.shadow_hours, self.shadow_verdict_ms) <= 0:
+            raise ValueError("verdict_budget_ms and the trial's settings must be more than 0")
 
     @classmethod
     def from_mapping(cls, settings: Mapping[str, Any] | None) -> RetrainSettings:
@@ -102,18 +115,17 @@ class Split:
     questions: Questions
 
 
-def asked_faults(kept: Kept, starts: pl.Series, most: int) -> list[Span]:
-    """The last `most` faults that ran to their end while the detector was watching."""
-    length = timedelta(seconds=kept.period.window_s)
-    every = f"{kept.period.window_s}s"
+def whole_faults(faults: pl.DataFrame, starts: pl.Series, length: timedelta) -> list[Span]:
+    """The faults that ran to their end while the detector was watching, the earliest first:
+    every minute of them is one of `starts`."""
     watched = set(starts)
-    asked = []
-    for fault in kept.faults.filter(pl.col("status") == "ended").sort("start", "id").to_dicts():
-        first = pl.Series([fault["start"]]).dt.truncate(every)[0]
+    whole = []
+    for fault in faults.filter(pl.col("status") == "ended").sort("start", "id").to_dicts():
+        first = pl.Series([fault["start"]]).dt.truncate(length)[0]
         minutes = int((fault["ended_at"] - first) / length) + 1
         if all(first + n * length in watched for n in range(minutes)):
-            asked.append(Span(fault["id"], fault["start"], fault["end"]))
-    return asked[-most:]
+            whole.append(Span(fault["id"], fault["start"], fault["end"]))
+    return whole
 
 
 def split(kept: Kept, training: TrainingSet, settings: RetrainSettings) -> Split:
@@ -124,7 +136,7 @@ def split(kept: Kept, training: TrainingSet, settings: RetrainSettings) -> Split
     spans = tuple(
         Span(fault["id"], fault["start"], fault["end"]) for fault in kept.faults.to_dicts()
     )
-    asked = asked_faults(kept, starts, settings.most_faults)
+    asked = whole_faults(kept.faults, starts, length)[-settings.most_faults :]
     if len(asked) < settings.least_faults:
         raise NotEnoughDataError(
             f"{len(asked)} faults of chaos to try the models on, and {settings.least_faults} are"
@@ -354,6 +366,30 @@ def register(outcome: Outcome, *, uri: str) -> Outcome:
     return replace(outcome, version=version)
 
 
+def record(outcome: Outcome, database_url: str, *, uri: str) -> Outcome:
+    """Registers a challenger, and stores what was decided as a model event. If it passed while
+    an earlier one was still judging beside the champion, it takes that one's place."""
+    earlier = aliases(outcome.model, uri=uri).get(CHALLENGER)
+    outcome = register(outcome, uri=uri)
+    version, decision = outcome.version, outcome.decision
+    if version is None:
+        raise RuntimeError(f"{outcome.model}: registered without a version")
+    tags = version_tags(outcome.model, version, uri=uri)
+    with told(database_url, outcome.model, "passed" if decision.passed else "rejected", version,
+              sha256=tags["sha256"], detail=decision.why):  # fmt: skip
+        pass
+    if decision.passed and earlier not in (None, version, outcome.champion_version):
+        _replaced(outcome.model, earlier, version, database_url, uri=uri)
+    return outcome
+
+
+def _replaced(model: str, earlier: int, by: int, database_url: str, *, uri: str) -> None:
+    why = f"version {by} took its place before its trial was over"
+    digest = version_tags(model, earlier, uri=uri).get("sha256")
+    with told(database_url, model, "dropped", earlier, sha256=digest, detail=why):
+        tag_version(model, earlier, {"shadow_decision": "dropped", "shadow_why": why}, uri=uri)
+
+
 def fetch_champions(work_dir: Path, *, uri: str) -> tuple[FetchedWindows, FetchedTraces]:
     """The versions that run now, from MLflow."""
     from mlflow.exceptions import MlflowException
@@ -403,7 +439,7 @@ def retrain(
         trace_settings or TraceSettings(),
     )
     if not dry_run:
-        outcomes = [register(outcome, uri=uri) for outcome in outcomes]
+        outcomes = [record(outcome, database_url, uri=uri) for outcome in outcomes]
     report = {
         "source": where(database_url),
         "since": kept.period.since.isoformat(),

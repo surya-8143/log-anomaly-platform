@@ -9,6 +9,8 @@
   at start, swap, refused version and fallback to the cache, in the order it happened.
 - **training_windows, training_traces:** what the next models learn from (training.py, ADR
   0104): each service's minute and each pattern of its traces, for ``TRAINING_DAYS``.
+- **shadow_minutes:** what a challenger said of each minute, beside the champion (shadow.py,
+  ADR 0106), for ``TRAINING_DAYS`` too.
 
 Rows are written once: a verdict made again after a restart (the same window, or the
 same anomaly ID) is skipped. Each service migrates only its own schema (its Alembic
@@ -56,6 +58,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from detector.detect import WindowScore
 from detector.drift import Scored, Written
 from detector.model_events import KINDS, ModelEvent
+from detector.shadow import ShadowMinute
 from detector.training import TrainingMinute, TrainingTraces, TrainingWindow
 from py_common.contracts import Anomaly
 
@@ -159,6 +162,20 @@ training_traces = Table(
     Column("keys", JSONB, nullable=False),  # the pattern: a trace's keys, sorted
     Column("traces", Integer, nullable=False),  # how many had it
     Column("errors", Integer, nullable=False),  # error lines in each
+)
+
+shadow_minutes = Table(
+    "shadow_minutes",
+    metadata,
+    Column("start_at", DateTime(timezone=True), primary_key=True),
+    Column("model", String(32), primary_key=True),
+    Column("version", Integer, primary_key=True, autoincrement=False),  # the challenger's
+    Column("champion_version", Integer, nullable=False),  # the one that ran
+    Column("end_at", DateTime(timezone=True), nullable=False),
+    Column("judged", Integer, nullable=False),  # services (shop_windows) or requests
+    Column("alerts", Integer, nullable=False),  # how many of them would have alerted
+    Column("champion_alerts", Integer, nullable=False),
+    Column("verdict_ms", Float, nullable=False),  # how long one of its verdicts took
 )
 
 # The number of the Postgres advisory lock that only the running detector holds.
@@ -341,16 +358,24 @@ class Store:
                 for row in connection.execute(query).mappings()
             ]
 
+    def save_shadow(self, minutes: Sequence[ShadowMinute]) -> None:
+        """Stores what the challengers said; a minute already there is skipped."""
+        rows = [asdict(minute) for minute in minutes]
+        with self.engine.begin() as connection:
+            for chunk in _chunks(rows):
+                connection.execute(insert(shadow_minutes).values(chunk).on_conflict_do_nothing())
+
     def drop_training(self, before: datetime) -> int:
-        """Deletes what the training needs of the minutes before `before`. Returns how many
-        minutes that were."""
+        """Deletes what the training needs of the minutes before `before`, and what the
+        challengers said of them. Returns how many minutes that were."""
         with self.engine.begin() as connection:
             old = training_windows.c.start_at < before
             minutes = connection.scalar(
                 select(func.count(training_windows.c.start_at.distinct())).where(old)
             )
             connection.execute(delete(training_windows).where(old))
-            connection.execute(delete(training_traces).where(training_traces.c.start_at < before))
+            for table in (training_traces, shadow_minutes):
+                connection.execute(delete(table).where(table.c.start_at < before))
         return minutes or 0
 
     def save_model_events(self, events: Sequence[ModelEvent]) -> None:

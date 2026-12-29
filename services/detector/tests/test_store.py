@@ -7,13 +7,15 @@ from __future__ import annotations
 import math
 import threading
 from collections.abc import Iterator
+from dataclasses import replace
 from typing import Any
 
 import pytest
 
 from detector.detect import Finding
 from detector.drift import Scored, Written
-from detector.model_events import ModelEvent
+from detector.model_events import KINDS, ModelEvent
+from detector.shadow import ShadowMinute
 from detector.store import Store
 from detector.training import TrainingMinute, TrainingTraces, TrainingWindow
 from detector.verdicts import anomaly_of, to_json
@@ -246,6 +248,36 @@ def test_only_minutes_before_the_limit_are_deleted(store: Store, database: Datab
     assert store.drop_training(T0 + 3 * MINUTE) == 0
 
 
+def shadow_minute(n: int, **changes: Any) -> ShadowMinute:
+    start = T0 + n * MINUTE
+    one = ShadowMinute(start, "shop_windows", 5, 4, start + MINUTE, 3, 1, 0, 0.25)
+    return replace(one, **changes)
+
+
+def test_what_a_challenger_said_is_stored_once(store: Store, database: Database) -> None:
+    store.save_shadow([shadow_minute(1), shadow_minute(1, model="shop_traces", judged=40)])
+
+    store.save_shadow([shadow_minute(1, alerts=9), shadow_minute(1, version=6), shadow_minute(2)])
+    store.save_shadow([])
+
+    rows = database.rows("SELECT * FROM detector.shadow_minutes ORDER BY model, version, start_at")
+    assert [ShadowMinute(**row) for row in rows] == [
+        shadow_minute(1, model="shop_traces", judged=40),
+        shadow_minute(1),
+        shadow_minute(2),
+        shadow_minute(1, version=6),
+    ]
+
+
+def test_what_a_challenger_said_goes_with_the_minute(store: Store, database: Database) -> None:
+    store.save_shadow([shadow_minute(n) for n in range(5)])
+
+    store.drop_training(T0 + 3 * MINUTE)
+
+    starts = "SELECT array_agg(start_at ORDER BY start_at) FROM detector.shadow_minutes"
+    assert database.scalar(starts) == [T0 + 3 * MINUTE, T0 + 4 * MINUTE]
+
+
 def test_nothing_to_save_is_fine(store: Store, database: Database) -> None:
     assert store.save([], [], SEEN) == 0
     assert database.scalar("SELECT count(*) FROM detector.window_scores") == 0
@@ -303,6 +335,13 @@ def test_a_second_detector_waits_for_the_first_to_stop(database: Database) -> No
     finally:
         first.close()
         second.close()
+
+
+def test_every_kind_of_model_event_is_stored(store: Store, database: Database) -> None:
+    store.save_model_events([ModelEvent(T0, "shop_windows", kind, 1) for kind in KINDS])
+
+    kinds = "SELECT array_agg(kind ORDER BY event_id) FROM detector.model_events"
+    assert database.scalar(kinds) == list(KINDS)
 
 
 def test_model_events_are_stored_in_the_order_they_happened(

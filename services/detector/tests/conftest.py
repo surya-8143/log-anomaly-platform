@@ -45,7 +45,7 @@ def database(database_once: Database) -> Iterator[Database]:
     database_once.reset()
     database_once.execute(
         "TRUNCATE detector.window_scores, detector.anomalies, detector.model_events,"
-        " detector.training_windows, detector.training_traces"
+        " detector.training_windows, detector.training_traces, detector.shadow_minutes"
     )
 
 

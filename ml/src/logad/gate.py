@@ -22,6 +22,10 @@ counts once, however many of its minutes alerted: a model is not better for repe
 **The challenger passes** when it is as good as the champion in both parts, better in one of
 them, and within the time a verdict may take. A better F1 alone could not be asked for: a
 champion that catches every fault, and nothing else, could never be replaced.
+
+**After its trial** (:func:`confirm`, ADR 0106) the challenger has judged the same live minutes
+as the champion for a day. It proved to be better in the exam already, so now it only must not
+be worse: a day may well have no fault, and no minute that tells the two apart.
 """
 
 from __future__ import annotations
@@ -127,29 +131,60 @@ def examine(questions: Questions, alerted: Collection[datetime], verdict_ms: flo
     )
 
 
-def decide(champion: Exam, challenger: Exam, budget_ms: float) -> Decision:
-    """Whether the challenger may go on, and why (or why not). Its verdicts may take
-    `budget_ms`; the champion's are not held against it, as it runs already."""
-    f1 = f"F1 {challenger.f1:.3f}, the champion's {champion.f1:.3f}"
-    false = (
+def _found(champion: Exam, challenger: Exam) -> str:
+    return f"F1 {challenger.f1:.3f}, the champion's {champion.f1:.3f}"
+
+
+def _caught(champion: Exam, challenger: Exam) -> str:
+    if not champion.faults:
+        return "no fault in that time"
+    return (
+        f"{len(challenger.caught)} of {champion.faults} faults caught,"
+        f" the champion's {len(champion.caught)}"
+    )
+
+
+def _false(champion: Exam, challenger: Exam) -> str:
+    return (
         f"{challenger.false_alarms_per_hour:.2f} false alarms an hour,"
         f" the champion's {champion.false_alarms_per_hour:.2f}"
     )
+
+
+def _against(champion: Exam, challenger: Exam, budget_ms: float, found: str) -> list[str]:
+    """What speaks against the challenger. Its verdicts may take `budget_ms`; the champion's
+    are not held against it, as it runs already."""
     against = []
     if challenger.f1 < champion.f1:
-        against.append(f"finds the faults less well ({f1})")
+        against.append(f"finds the faults less well ({found})")
     if challenger.false_alarms_per_hour > champion.false_alarms_per_hour:
-        against.append(f"more false alarms ({false})")
+        against.append(f"more false alarms ({_false(champion, challenger)})")
     if challenger.verdict_ms > budget_ms:
         against.append(
             f"too slow (a verdict takes {challenger.verdict_ms:.2f} ms, and may take"
             f" {budget_ms:g} ms)"
         )
+    return against
+
+
+def decide(champion: Exam, challenger: Exam, budget_ms: float) -> Decision:
+    """After the exam: whether the challenger may go on, and why (or why not)."""
+    found, false = _found(champion, challenger), _false(champion, challenger)
+    against = _against(champion, challenger, budget_ms, found)
     if against:
         return Decision(False, "; ".join(against))
     if (challenger.f1, challenger.false_alarms_per_hour) == (
         champion.f1,
         champion.false_alarms_per_hour,
     ):
-        return Decision(False, f"no better than the champion ({f1}; {false})")
-    return Decision(True, f"better than the champion ({f1}; {false})")
+        return Decision(False, f"no better than the champion ({found}; {false})")
+    return Decision(True, f"better than the champion ({found}; {false})")
+
+
+def confirm(champion: Exam, challenger: Exam, budget_ms: float) -> Decision:
+    """After its trial: whether the challenger becomes the champion, and why (or why not)."""
+    caught = _caught(champion, challenger)
+    against = _against(champion, challenger, budget_ms, caught)
+    if against:
+        return Decision(False, "; ".join(against))
+    return Decision(True, f"as good as the champion ({caught}; {_false(champion, challenger)})")

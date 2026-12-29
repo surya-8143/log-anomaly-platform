@@ -11,8 +11,10 @@
   0046): the version it last loaded, took from its cache or swapped in. It is null for
   a model the detector never ran: the HDFS models are the benchmark's, not the shop's.
   503 if MLflow cannot be asked.
-- **GET /api/model-events:** the detector's events (loaded, cached, swapped, refused), the
-  newest first, in keyset pages, by model and kind.
+- **GET /api/model-events:** what happened to the models, the newest first, in keyset pages,
+  by model and kind: what the detector ran (loaded, cached, swapped, refused), and the way of
+  a new version (ADR 0106): its exam (passed, rejected), its trial beside the champion
+  (shadow) and what came of it (promoted, dropped).
 """
 
 from http import HTTPStatus
@@ -34,7 +36,10 @@ logger = get_logger()
 
 router = APIRouter(prefix=PREFIX, tags=["models"], dependencies=[Depends(signed_in)])
 
-EventKind = Literal["loaded", "cached", "swapped", "refused"]
+EventKind = Literal[
+    "loaded", "cached", "swapped", "refused",
+    "passed", "rejected", "shadow", "promoted", "dropped",
+]  # fmt: skip
 Took = Literal["loaded", "cached", "swapped"]
 TOOK: tuple[Took, ...] = ("loaded", "cached", "swapped")  # a version that then judged
 CHAMPION = "champion"
@@ -75,13 +80,16 @@ class ModelList(BaseModel):
 
 class ModelEvent(BaseModel):
     event_id: int
-    at: Utc = Field(description="By the detector's clock")
+    at: Utc = Field(description="By the clock of who did it: the detector, or logad")
     model: str
     kind: EventKind
     version: int | None
     sha256: str | None = Field(description="The version's manifest")
-    previous: int | None = Field(description="swapped: the version it replaced")
-    detail: str | None = Field(description="cached, refused: why")
+    previous: int | None = Field(description="swapped, promoted: the version it replaced")
+    detail: str | None = Field(
+        description="cached, refused, passed, rejected, promoted, dropped: why; shadow: beside"
+        " which version"
+    )
 
 
 class ModelEventPage(BaseModel):

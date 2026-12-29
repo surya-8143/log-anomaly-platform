@@ -13,12 +13,14 @@ reaches where the core's ended, so a wrong verdict shows as a difference, not a 
 
 from __future__ import annotations
 
+import json
+import shutil
 import threading
 import time
 import uuid
 from collections import Counter
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -29,6 +31,7 @@ from prometheus_client import REGISTRY
 
 from contracts_testing import errors, undeclared_fields
 from detector import metrics
+from detector.champion import TRACES, WINDOWS
 from detector.config import Settings
 from detector.detect import Detector, Finding, WindowScore
 from detector.drift import LINES_OVER, SCORES_OVER, Drift, divergence
@@ -56,6 +59,9 @@ from detector_testing import (
 from ingestor_testing import Database, Kafka, Sent, wait_until
 from logad import shop_traces as st
 from logad import shop_windows as sw
+from logad.promotion import promote
+from logad.retrain import RetrainSettings
+from logad.shop_registry import CHALLENGER, aliases, register_folder
 from py_common import progress
 from py_common.contracts import Anomaly, DetectorProgress, IngestProgress
 
@@ -499,4 +505,131 @@ def test_a_new_champion_is_swapped_in_while_it_runs(
         ("shop_traces", "loaded", 1, None),
         ("shop_windows", "loaded", 1, None),
         ("shop_windows", "swapped", 2, 1),
+    ]
+
+
+def one_pattern_only(traces: Path, dest: Path) -> Path:
+    """A trace model that knows a single pattern: it alerts about nearly every request."""
+    shutil.copytree(traces, dest)
+    path = dest / TRACE_MANIFEST
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+    manifest["patterns"] = manifest["patterns"][:1]
+    manifest["keys"] = sorted(set(manifest["patterns"][0]["keys"]))
+    path.write_text(json.dumps(manifest), encoding="utf-8")
+    return dest
+
+
+def by_minute(verdicts: Verdicts, kind: str) -> Counter[datetime]:
+    """How many alerts of one kind each minute has."""
+    return Counter(
+        a.start if kind == "window" else window_start(a.end, MINUTE)
+        for a in verdicts.found
+        if a.kind == kind
+    )
+
+
+def test_a_challenger_alerts_nobody_until_it_is_promoted_and_then_runs(
+    surroundings: Surroundings, mlflow_server: str, tmp_path: Path
+) -> None:
+    """The whole way of a new version (ADR 0106), with everything real: two challengers judge
+    beside their champions while the detector runs. The window model's is calmer and takes
+    over without a restart. The trace model's would alert all the time and is dropped; nobody
+    ever hears of it."""
+    trained = surroundings.trained
+    calm = retuned(trained.windows, tmp_path / "calm", factor=3.0)
+    nervous = one_pattern_only(trained.traces, tmp_path / "nervous")
+    st.register(trained.traces, uri=mlflow_server)
+    sw.register(trained.windows, uri=mlflow_server)
+    for name, module, folder in ((TRACES, st, nervous), (WINDOWS, sw, calm)):
+        version = register_folder(
+            folder, name=name, description="", tags=module.version_tags(folder),
+            version_description="", uri=mlflow_server, alias=CHALLENGER,
+        )  # fmt: skip
+        assert version == 2
+    settings = surroundings.settings(
+        models_from="registry",
+        registry_url=mlflow_server,
+        model_cache_dir=tmp_path / "models",
+        model_check_s=1.0,
+    )
+    lines = lines_of(shop_rows(T0, 16, seed=8, broken=[3, 12], slow=[5]))
+    cut = T0 + 9 * MINUTE  # the minutes from 1 to 7 are judged before anything is decided
+    before, after = [x for x in lines if x.time < cut], [x for x in lines if x.time >= cut]
+    old = core(trained, lines)
+    new = core(replace(trained, windows=calm), lines)
+    other = core(replace(trained, traces=nervous), lines)
+    assert old.watermark is not None
+    end = old.watermark.timestamp()
+    metrics.WATERMARK.set(0)
+    for name in (TRACES, WINDOWS):
+        metrics.MODEL_VERSION.labels(model=name).set(0)
+
+    def version_of(name: str, metric: str = "detector_model_version") -> float | None:
+        return REGISTRY.get_sample_value(metric, {"model": name})
+
+    def watched() -> list[dict[str, Any]]:
+        return surroundings.database.rows("SELECT * FROM detector.shadow_minutes ORDER BY start_at")
+
+    def wait(done: Callable[[], bool]) -> None:
+        wait_until(lambda: not detector.running or done())
+        assert detector.error is None
+
+    with RunningDetector(settings) as detector:
+        wait(lambda: version_of(TRACES, "detector_challenger_version") == 2)
+        wait(lambda: version_of(WINDOWS, "detector_challenger_version") == 2)
+        surroundings.send(before)
+        judged = [T0 + n * MINUTE for n in range(1, 8)]
+        wait(lambda: len(watched()) == 2 * len(judged))
+        on_trial = watched()
+
+        windows, traces = promote(
+            surroundings.database.url, uri=mlflow_server, settings=RetrainSettings(shadow_hours=0.1)
+        )
+
+        assert (windows.state, traces.state) == ("promoted", "dropped"), (windows, traces)
+        wait(lambda: version_of(WINDOWS) == 2)
+        wait(lambda: version_of(TRACES, "detector_challenger_version") is None)
+        surroundings.stream(after)
+        wait(lambda: REGISTRY.get_sample_value("detector_watermark_timestamp_seconds") == end)
+        wait(lambda: surroundings.unsent() == 0)
+    assert detector.error is None
+
+    # Each minute of the trial: what both would have said of it, as the core says it.
+    for name, kind, challenger in ((WINDOWS, "window", new), (TRACES, "trace", other)):
+        rows = [row for row in on_trial if row["model"] == name]
+        assert [row["start_at"] for row in rows] == judged
+        assert {(row["version"], row["champion_version"]) for row in rows} == {(2, 1)}
+        for column, verdicts in (("champion_alerts", old), ("alerts", challenger)):
+            alerts = by_minute(verdicts, kind)
+            assert [row[column] for row in rows] == [alerts[start] for start in judged], column
+    assert all(row["alerts"] > 0 for row in on_trial if row["model"] == TRACES)
+    assert len(watched()) == len(on_trial)  # nothing is on trial any more
+
+    # Everyone else heard of the champions' anomalies only: the old one's, then the new one's.
+    first_new = min(r["start_at"] for r in surroundings.scores() if r["model_version"] == 2)
+    assert first_new == T0 + 8 * MINUTE  # the first minute that ended after the swap
+    expected = {(a.kind, 1, a.start) for a in old.found if a.kind == "trace" or a.start < first_new}
+    expected |= {("window", 2, a.start) for a in new.found if a.kind == "window"
+                 and a.start >= first_new}  # fmt: skip
+    assert {version for _, version, _ in expected} == {1, 2}
+    stored = surroundings.stored()
+    assert {(r["kind"], r["model_version"], r["start_at"]) for r in stored} == expected
+    assert sorted(s.value["anomaly_id"] for s in surroundings.sent()) == sorted(
+        row["anomaly_id"] for row in stored
+    )
+
+    assert aliases(WINDOWS, uri=mlflow_server) == {"champion": 2}
+    assert aliases(TRACES, uri=mlflow_server) == {"champion": 1}
+    # Each model's way. The detector may swap the one before logad has dropped the other.
+    way = [event[:4] for event in surroundings.model_events()]
+    assert [event for event in way if event[0] == WINDOWS] == [
+        (WINDOWS, "loaded", 1, None),
+        (WINDOWS, "shadow", 2, None),
+        (WINDOWS, "promoted", 2, 1),
+        (WINDOWS, "swapped", 2, 1),
+    ]
+    assert [event for event in way if event[0] == TRACES] == [
+        (TRACES, "loaded", 1, None),
+        (TRACES, "shadow", 2, None),
+        (TRACES, "dropped", 2, None),
     ]

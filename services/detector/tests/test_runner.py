@@ -27,7 +27,17 @@ from detector.drift import SCORES_OVER, Drift, DriftWatch, divergence
 from detector.lines import Line, from_event
 from detector.model_events import ModelEvent
 from detector.models import Models, Normal
-from detector.runner import Every, PublishError, forget, loop, publish, reload
+from detector.runner import (
+    Every,
+    PublishError,
+    follow_challengers,
+    forget,
+    judge_beside,
+    loop,
+    publish,
+    reload,
+)
+from detector.shadow import Shadow, ShadowMinute
 from detector.store import CHUNK
 from detector.training import TrainingMinute
 from detector.verdicts import anomaly_of
@@ -174,6 +184,7 @@ class Run:
         self.detector = Detector(
             models(threshold=threshold), sources=["0", "1"], keep_training=True
         )
+        self.beside: list[tuple[datetime, list[str]]] = []  # a minute, and what was done by then
 
     def __call__(self) -> None:
         settings = Settings(anomalies_topic="anomalies", batch_wait_ms=1)
@@ -188,7 +199,11 @@ class Run:
             self.stop,
             chores,
             clock=lambda: SEEN,
+            beside=self._judge_beside,
         )
+
+    def _judge_beside(self, minutes: Sequence[TrainingMinute]) -> None:
+        self.beside += [(minute.start, list(self.timeline)) for minute in minutes]
 
 
 def lines(partition: int, *added: Line) -> list[Message]:
@@ -280,6 +295,19 @@ def test_a_minute_is_stored_for_the_training_once_its_traces_are_judged_too() ->
     # Each stored before its batch was marked as read.
     steps = [step for step in run.timeline if step in ("store", "commit")]
     assert steps == ["store", "commit"] * 2
+
+
+def test_the_challengers_get_a_final_minute_once_everything_else_is_done() -> None:
+    """After its anomalies are sent and its lines marked as read, and only then."""
+    run = Run([*a_minute(), *markers(T0 + 2 * MINUTE + 20 * S)], a_minute())
+
+    run()
+
+    [(minute, done)] = run.beside  # the second batch made no minute final
+    assert minute == T0 + MINUTE
+    assert done == [
+        "store", "outbox", *["produce"] * 3, "flush", "marked", "marker", "flush", "commit",
+    ]  # fmt: skip
 
 
 def test_what_is_too_old_for_the_training_is_deleted() -> None:
@@ -684,3 +712,56 @@ def test_a_window_model_of_another_length_stops_the_detector() -> None:
 
     assert detector.models is running
     assert told.saved == []  # it never ran; the restart stores what it loads
+
+
+# ---------------------------------------------------------------- the challengers
+
+
+class OnTrial:
+    """Stands in for Shadow: a challenger that says the same of every minute."""
+
+    def __init__(self) -> None:
+        self.checked: list[Models] = []
+        self.events: list[ModelEvent] = []
+
+    def check(self, running: Models) -> None:
+        self.checked.append(running)
+        self.events.append(SHADOW)
+
+    def judge(self, running: Models, minutes: Sequence[TrainingMinute]) -> list[ShadowMinute]:
+        self.events.append(REFUSED)
+        return [
+            ShadowMinute(m.start, "shop_windows", 8, running.window_version or 0,
+                         m.start + MINUTE, 3, 1, 0, 0.1)
+            for m in minutes
+        ]  # fmt: skip
+
+    def take_events(self) -> list[ModelEvent]:
+        events, self.events = self.events, []
+        return events
+
+
+SHADOW = ModelEvent(T0, "shop_windows", "shadow", 8, "c" * 64, detail="beside version 2")
+
+
+class ToldMore(Told):
+    def __init__(self) -> None:
+        super().__init__()
+        self.shadow: list[ShadowMinute] = []
+
+    def save_shadow(self, minutes: Sequence[ShadowMinute]) -> None:
+        self.shadow.extend(minutes)
+
+
+def test_what_happens_to_the_challengers_is_stored() -> None:
+    detector, shadow, told = Detector(models()), OnTrial(), ToldMore()
+
+    follow_challengers(cast(Shadow, shadow), detector, told)
+
+    assert shadow.checked == [detector.models]
+    assert told.saved == [SHADOW]
+
+    judge_beside(cast(Shadow, shadow), detector, told, [TrainingMinute(T0, (), ())])
+
+    assert [(m.start_at, m.version, m.champion_version) for m in told.shadow] == [(T0, 8, 2)]
+    assert told.saved == [SHADOW, REFUSED]  # one that failed while judging

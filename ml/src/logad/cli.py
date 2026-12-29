@@ -285,6 +285,19 @@ def _build_parser() -> argparse.ArgumentParser:
         help="platform-db (default: PLATFORM_DATABASE_URL, else the local stack's)",
     )
 
+    promote = commands.add_parser(
+        "promote",
+        help="decide about each challenger that judged beside the champion for a day: it becomes"
+        " the champion, or is dropped (ADR 0106)",
+    )
+    promote.add_argument("--dry-run", action="store_true", help="only say what would be done")
+    promote.add_argument("--params", type=Path, help="settings file (retraining)")
+    promote.add_argument(
+        "--database-url",
+        default=os.environ.get("PLATFORM_DATABASE_URL"),
+        help="platform-db (default: PLATFORM_DATABASE_URL, else the local stack's)",
+    )
+
     chaos_eval = commands.add_parser(
         "chaos-eval",
         help="how well a chaos campaign's faults were caught: recall, precision, false alarms,"
@@ -631,6 +644,42 @@ def _retrain(args: argparse.Namespace) -> int:
     return 0
 
 
+def _promote(args: argparse.Namespace) -> int:
+    """Decide about the challengers after their time beside the champions (ADR 0106)."""
+    from logad.params import load_params
+    from logad.promotion import promote
+    from logad.retrain import RetrainSettings
+    from logad.shop import DEFAULT_DATABASE_URL, ExportError, UnreachableError
+    from logad.tracking import server_is_up, tracking_uri
+
+    uri = tracking_uri()
+    if uri is None or not server_is_up(uri):
+        print("MLflow is not reachable: start it with `task up PROFILES=ml` (MLFLOW_TRACKING_URI)")
+        return 1
+    try:
+        answers = promote(
+            args.database_url or DEFAULT_DATABASE_URL,
+            uri=uri,
+            settings=RetrainSettings.from_mapping(load_params(args.params).get("retraining")),
+            dry_run=args.dry_run,
+        )
+    except ModuleNotFoundError as error:
+        if error.name != "psycopg":
+            raise
+        print("logad promote needs psycopg: uv sync --all-packages --all-extras")
+        return 1
+    except (ExportError, UnreachableError) as error:
+        print(f"nothing decided: {error}")
+        return 1
+    would = "would be " if args.dry_run else ""
+    for answer in answers:
+        version = "" if answer.version is None else f" version {answer.version}"
+        state = f"{would if answer.state in ('promoted', 'dropped') else ''}{answer.state}"
+        said = f"{state}: {answer.why}" if answer.state != "none" else answer.why
+        print(f"{answer.model}{version}: {said}")
+    return 0
+
+
 def _chaos_eval(args: argparse.Namespace) -> int:
     """Evaluate a chaos campaign against the incidents it caused (task 5.6, ADR 0043)."""
     from logad.chaos_eval import EvaluationError, evaluate_campaign
@@ -967,6 +1016,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _training_data(args)
     elif args.command == "retrain":
         return _retrain(args)
+    elif args.command == "promote":
+        return _promote(args)
     elif args.command == "chaos-eval":
         return _chaos_eval(args)
     elif args.command == "record-behaviour":
