@@ -59,9 +59,12 @@ READS: dict[str, tuple[str, ...]] = {
     "loadtest": ("services/detector/tests/fixtures/",),  # a recorded minute
     # The charts have copies of the shoppers' scripts, and of Prometheus' and Grafana's files.
     "deploy/tests/test_helm.py": ("loadtest/src/", "observability/"),
+    # It asks the same version of Kubernetes as the cluster's.
+    "deploy/tests/test_charts_on_kubernetes.py": ("scripts/k8s.py",),
     # Which numbers the services publish, for the alerts and dashboards that ask for them.
     "deploy/tests/test_observability.py": ("observability/", "services/"),
     "ml": ("services/detector/tests/fixtures/",),  # `logad record-behaviour` writes them
+    "scripts/tests/test_scan.py": ("deploy/helm/",),  # the scan of the charts renders them
     # It installs the charts, gives MLflow the models, and has the Kubernetes of that test.
     "scripts/tests/test_k8s.py": (
         "deploy/helm/",

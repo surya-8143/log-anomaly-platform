@@ -212,6 +212,18 @@ def same_settings(container: dict[str, Any], compose: dict[str, Any], umbrella: 
             assert names.index(before) < names.index(name)
 
 
+@pytest.mark.parametrize("chart", [*RELEASES, "library"])
+def test_helm_has_nothing_to_say_against_a_chart(charts: Path, chart: str) -> None:
+    """`helm lint` also tells of values that are missing, which a template leaves empty."""
+    local = charts / chart / "values-local.yaml"
+    values = ["--values", str(local)] if local.exists() else []
+
+    done = helm("lint", "--strict", str(charts / chart), *values)
+
+    assert done.returncode == 0, done.stdout
+    assert "1 chart(s) linted, 0 chart(s) failed" in done.stdout
+
+
 @pytest.mark.parametrize("name", SERVICES)
 def test_a_service_runs_as_in_compose(name: str, made: Callable[..., Any]) -> None:
     pod = made("Workload", name)["template"]["spec"]

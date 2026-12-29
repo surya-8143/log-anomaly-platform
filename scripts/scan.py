@@ -1,7 +1,8 @@
 """The security scans (ADR 0084): the same on a laptop and in CI (security.yml).
 
     python scripts/scan.py images    known vulnerabilities in the images Compose builds
-    python scripts/scan.py config    unsafe settings in Dockerfiles, Kubernetes, Terraform
+    python scripts/scan.py config    unsafe settings in Dockerfiles, Kubernetes, Terraform;
+                                     for the Helm charts it needs helm
     python scripts/scan.py secrets   passwords and keys in the repository, and in its history
     python scripts/scan.py code      what CodeQL found in a pull request; only in its CI run
 
@@ -34,6 +35,7 @@ import shutil
 import subprocess
 import sys
 import tarfile
+import tempfile
 import time
 from collections.abc import Callable, Iterable, Sequence
 from concurrent.futures import ThreadPoolExecutor
@@ -287,15 +289,44 @@ def config() -> tuple[str, bool]:
     return config_page(scanned, report), bool(report.fails or report.problem)
 
 
+def rendered_charts() -> dict[str, str]:
+    """What Helm makes of the charts, by the name of a file. Trivy cannot make it: each chart
+    is packed with the library first, which git does not have. Once as on a laptop, and once
+    more with each other file of settings."""
+    with tempfile.TemporaryDirectory() as folder:
+        charts = Path(folder) / "helm"  # a copy: Helm packs the library into it
+        if not (ROOT / "deploy/helm").is_dir():
+            return {}
+        shutil.copytree(ROOT / "deploy/helm", charts, ignore=shutil.ignore_patterns("*.tgz"))
+        made = {}
+        for chart in sorted(path.parent for path in charts.glob("*/Chart.yaml")):
+            if re.search(r"^type: library$", (chart / "Chart.yaml").read_text("utf-8"), re.M):
+                continue
+            output("helm", "dependency", "build", str(chart))
+            local = [file for file in [chart / "values-local.yaml"] if file.exists()]
+            others = sorted(set(chart.glob("values-*.yaml")) - set(local))
+            for files in [local, *([*local, other] for other in others)]:
+                values = [word for file in files for word in ("--values", str(file))]
+                name = "-".join([chart.name, *(file.stem.split("-")[1] for file in files)])
+                made[f"rendered/{name}.yaml"] = output(
+                    "helm", "template", chart.name, str(chart), "--namespace", chart.name, *values
+                )
+        return made
+
+
 def files() -> bytes:
     """A tar archive of the repository's files as they are now, those not added yet too, and
-    none that git ignores."""
+    none that git ignores; and of the charts as Helm renders them."""
     listed = output("git", "ls-files", "-z", "--cached", "--others", "--exclude-standard")
     archive = io.BytesIO()
     with tarfile.open(fileobj=archive, mode="w") as tar:
         for path in filter(None, listed.split("\0")):
             if (ROOT / path).is_file():  # not one that is deleted and not committed yet
                 tar.add(ROOT / path, arcname=path)
+        for path, text in rendered_charts().items():
+            about = tarfile.TarInfo(path)
+            about.size = len(text.encode())
+            tar.addfile(about, io.BytesIO(text.encode()))
     return archive.getvalue()
 
 

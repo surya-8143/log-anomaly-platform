@@ -1,6 +1,6 @@
 # 84. Security scans that fail the pull request, by scanners that can reach nothing
 
-- **Status:** Accepted. Adds the job `security` to [ADR 0081](0081-ci-runs-what-a-change-can-affect.md)'s run. Since [ADR 0086](0086-one-required-check.md), CodeQL's findings fail a pull request too.
+- **Status:** Accepted. Adds the job `security` to [ADR 0081](0081-ci-runs-what-a-change-can-affect.md)'s run. Since [ADR 0086](0086-one-required-check.md), CodeQL's findings fail a pull request too. Since [ADR 0096](0096-what-checks-the-charts.md), Trivy also reads the Helm charts.
 - **Date:** 2026-12-24
 
 ## Context
