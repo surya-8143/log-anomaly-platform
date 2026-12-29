@@ -36,7 +36,7 @@ from pathlib import Path
 from typing import Any
 
 from logad.files import write_json, write_text
-from logad.shop import UnreachableError, conninfo, where
+from logad.shop import connect, has_table, where
 
 log = logging.getLogger(__name__)
 
@@ -554,20 +554,9 @@ def read_campaign(
 ) -> Observed:
     """One campaign's faults, incidents, signals and scored minutes; by default the latest
     campaign that has ended. Needs the `platform` extra (psycopg)."""
-    import psycopg  # only the commands that read platform-db need it
-
-    try:
-        connected = psycopg.connect(conninfo(database_url), connect_timeout=10)
-    except psycopg.OperationalError as error:
-        raise UnreachableError(
-            f"platform-db at {where(database_url)} is not answering; start it with"
-            f" `task up PROFILES=pipeline` ({str(error).strip()})"
-        ) from error
-    with connected as connection:
-        connection.execute("SET TIME ZONE 'UTC'")
+    with connect(database_url) as connection:
         for table, writer in NEEDED.items():
-            found = connection.execute("SELECT to_regclass(%s) IS NOT NULL", (table,)).fetchone()
-            if not (found and found[0]):
+            if not has_table(connection, table):
                 raise EvaluationError(f"platform-db has no {table}: it is written by {writer}")
         row = (
             connection.execute(LATEST_SQL)

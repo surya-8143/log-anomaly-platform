@@ -27,8 +27,9 @@ from detector.drift import SCORES_OVER, Drift, DriftWatch, divergence
 from detector.lines import Line, from_event
 from detector.model_events import ModelEvent
 from detector.models import Models, Normal
-from detector.runner import Every, PublishError, loop, publish, reload
+from detector.runner import Every, PublishError, forget, loop, publish, reload
 from detector.store import CHUNK
+from detector.training import TrainingMinute
 from detector.verdicts import anomaly_of
 from detector_testing import (
     MINUTE,
@@ -60,11 +61,17 @@ class MemoryStore:
         self.scores: dict[tuple[datetime, str], WindowScore] = {}
         self.anomalies: dict[str, Anomaly] = {}
         self.sent: set[str] = set()
+        self.training: list[TrainingMinute] = []
         self._timeline = timeline
 
     def save(
-        self, scores: Sequence[WindowScore], found: Sequence[Anomaly], scored_at: datetime
+        self,
+        scores: Sequence[WindowScore],
+        found: Sequence[Anomaly],
+        scored_at: datetime,
+        training: Sequence[TrainingMinute] = (),
     ) -> int:
+        self.training += training
         for score in scores:
             self.scores.setdefault((score.start, score.service), score)
         new = [anomaly for anomaly in found if anomaly.anomaly_id not in self.anomalies]
@@ -164,7 +171,9 @@ class Run:
         self.store = MemoryStore(self.timeline)
         self.consumer = FakeConsumer(list(batches), self.stop, self.timeline)
         self.producer = FakeProducer(self.timeline, error, unconfirmed)
-        self.detector = Detector(models(threshold=threshold), sources=["0", "1"])
+        self.detector = Detector(
+            models(threshold=threshold), sources=["0", "1"], keep_training=True
+        )
 
     def __call__(self) -> None:
         settings = Settings(anomalies_topic="anomalies", batch_wait_ms=1)
@@ -257,6 +266,35 @@ def test_scores_without_an_anomaly_are_stored_and_nothing_is_sent() -> None:
     assert len(run.store.scores) == 3
 
 
+def test_a_minute_is_stored_for_the_training_once_its_traces_are_judged_too() -> None:
+    """5 s after its scores: by a batch that may bring no verdict of its own."""
+    run = Run(
+        a_minute(),  # until 2:15: the scores
+        markers(T0 + 2 * MINUTE + 20 * S),
+    )
+
+    run()
+
+    assert [m.start for m in run.store.training] == [T0 + MINUTE]
+    assert [w.service for w in run.store.training[0].windows] == sorted(SERVICES)
+    # Each stored before its batch was marked as read.
+    steps = [step for step in run.timeline if step in ("store", "commit")]
+    assert steps == ["store", "commit"] * 2
+
+
+def test_what_is_too_old_for_the_training_is_deleted() -> None:
+    asked: list[datetime] = []
+
+    class Minutes:
+        def drop_training(self, before: datetime) -> int:
+            asked.append(before)
+            return 3
+
+    forget(Minutes(), 28, clock=lambda: SEEN)
+
+    assert asked == [SEEN - timedelta(days=28)]
+
+
 def test_a_batch_without_verdicts_is_still_marked_as_read() -> None:
     run = Run(lines(0, line(at=T0 + 10 * S)))
 
@@ -311,7 +349,7 @@ def test_a_progress_marker_follows_its_anomalies_once_judged_time_enters_a_new_m
     anomalies = ["store", "outbox", *["produce"] * 3, "flush", "marked"]
     assert run.timeline == [
         *anomalies, "marker", "flush", "commit", "chores",
-        "marker", "flush", "commit", "chores",
+        "store", "marker", "flush", "commit", "chores",  # the minute of 1, for the training
         "commit", "chores",
         *anomalies, "marker", "flush", "commit", "chores",
         "chores",

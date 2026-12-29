@@ -567,6 +567,7 @@ services:
       # while MLflow is down loads the versions loaded last from there.
       REGISTRY_URL: http://mlflow:5000
       MODEL_CACHE_DIR: /var/lib/detector/models
+      TRAINING_DAYS: ${TRAINING_DAYS:-28} # what a retraining learns from (ADR 0104)
       LOG_LEVEL: ${PIPELINE_LOG_LEVEL:-info}
     volumes:
       - detector-models:/var/lib/detector/models

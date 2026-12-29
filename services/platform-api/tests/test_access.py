@@ -18,6 +18,8 @@ OTHERS = [
     "detector.window_scores",
     "detector.anomalies",
     "detector.model_events",
+    "detector.training_windows",
+    "detector.training_traces",
     "incidents.incidents",
     "incidents.incident_anomalies",
     "incidents.incident_events",

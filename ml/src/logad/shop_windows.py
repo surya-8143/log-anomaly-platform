@@ -19,7 +19,8 @@ the detector (task 5.4) rebuilds them from the manifest:
 - A held-out minute with an error line is not assumed normal. It is left out of
   the threshold and reported (`unusual`).
 - A minute next to a gap (the laptop asleep, the stack stopped) was cut short, so
-  it is left out everywhere (`skipped`), and so is any minute labelled with a fault.
+  it is left out everywhere (`skipped`), and so is any minute labelled with a fault, or as
+  not normal (`labelled`).
 
 **Two models per service**, trained on the same minutes:
 
@@ -141,16 +142,31 @@ def feature_names(keys: Sequence[str]) -> list[str]:
 
 
 def feature_matrix(windows: pl.DataFrame, keys: Sequence[str]) -> Floats:
-    """One row per window, the columns of ``feature_names(keys)``, as float64."""
-    known = list(keys)
-    seen = pl.col("keys").list.eval(pl.element().is_in(known)).list.sum().fill_null(0)
-    frame = windows.select(
-        *(pl.col("keys").list.count_matches(pl.lit(key)).alias(f"{KEY}{key}") for key in known),
-        (pl.col("keys").list.len() - seen).alias(UNSEEN),
-        *(pl.col(name) for name in FIELDS),
+    """One row per window, the columns of ``feature_names(keys)``, as float64.
+
+    `windows` has a window's keys as ``logad export`` writes them (one per line), or, with
+    a `key_lines` column, each once with its number of lines (``logad training-data``)."""
+    column = {key: i for i, key in enumerate(keys)}
+    counted = "key_lines" in windows.columns
+    lines = pl.col("key_lines") if counted else pl.lit(1, dtype=pl.UInt32)
+    written = (
+        windows.select(pl.col("keys"), lines.alias("key_lines"))
+        .with_row_index("row")
+        .explode(["keys", "key_lines"] if counted else ["keys"])
+        .group_by("row", "keys")
+        .agg(pl.col("key_lines").sum())
+    )
+    counts = np.zeros((windows.height, len(column) + 1))
+    rows = written.get_column("row").to_numpy()
+    at = np.array([column.get(key, len(column)) for key in written.get_column("keys")], np.intp)
+    np.add.at(counts, (rows, at), written.get_column("key_lines").to_numpy())
+    rest = windows.select(
+        *(pl.col(name).cast(pl.Float64) for name in FIELDS),
         *(pl.col(name).fill_null(0.0) for name in DURATIONS),
     )
-    return np.asarray(frame.to_numpy(), dtype=np.float64).reshape(frame.height, frame.width)
+    # Column by column in memory, as polars has it: the sums of a fit, and so the last digits
+    # of a model, depend on the order.
+    return np.asfortranarray(np.hstack([counts, rest.to_numpy()]))
 
 
 # ---------------------------------------------------------------- which minutes do what
@@ -177,6 +193,12 @@ def next_to_gap(windows: pl.DataFrame) -> pl.Series:
     return windows.join(edges, on="start", how="left", maintain_order="left").get_column("edge")
 
 
+def labelled(rows: pl.DataFrame) -> pl.Expr:
+    """Which rows overlap a fault or, in what ``logad training-data`` wrote (ADR 0104), are
+    of a minute that is not normal."""
+    return ~pl.col("normal") if "normal" in rows.columns else pl.col("fault_id").is_not_null()
+
+
 def roles(windows: pl.DataFrame, train_share: float) -> tuple[pl.DataFrame, datetime]:
     """Adds `role` (train, calibrate, unusual or skipped) to the baseline's windows, and
     returns the first held-out minute."""
@@ -186,7 +208,7 @@ def roles(windows: pl.DataFrame, train_share: float) -> tuple[pl.DataFrame, date
     cut: datetime = starts[min(max(int(starts.len() * train_share), 1), starts.len() - 1)]
     edge = next_to_gap(windows)
     role = (
-        pl.when(pl.lit(edge) | pl.col("fault_id").is_not_null())
+        pl.when(pl.lit(edge) | labelled(windows))
         .then(pl.lit(SKIPPED))
         .when(pl.col("start") < cut)
         .then(pl.lit(TRAIN))

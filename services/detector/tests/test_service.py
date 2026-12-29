@@ -19,7 +19,7 @@ import uuid
 from collections import Counter
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -31,15 +31,17 @@ from contracts_testing import errors, undeclared_fields
 from detector import metrics
 from detector.config import Settings
 from detector.detect import Detector, Finding, WindowScore
-from detector.drift import SCORES_OVER, Drift, divergence
+from detector.drift import LINES_OVER, SCORES_OVER, Drift, divergence
 from detector.lines import Line
 from detector.models import TRACE_MANIFEST, WINDOW_MANIFEST, Models, sha256
 from detector.runner import TopicError, serve
 from detector.store import Store
+from detector.training import TrainingData, TrainingMinute
 from detector.verdicts import anomaly_of
-from detector.windows import window_start
+from detector.windows import ServiceWindow, window_start
 from detector_testing import (
     MINUTE,
+    ORDERS,
     SEEN,
     T0,
     RunningDetector,
@@ -86,6 +88,7 @@ class Surroundings:
             "host": "127.0.0.1",
             "metrics_port": 0,  # any free port: the stack's detector may be using 8130
             "batch_wait_ms": 100,
+            "training_days": 3_650,  # the tests' lines are of 2026
         }
         return Settings(**{**values, **changes})
 
@@ -114,10 +117,10 @@ class Surroundings:
             self.send(burst)
             time.sleep(0.02)
 
-    def run_until(self, done: Callable[[], bool]) -> None:
+    def run_until(self, done: Callable[[], bool], **changes: Any) -> None:
         """Runs the detector until `done`, every line is marked as read and every anomaly
         as sent, then stops it."""
-        with RunningDetector(self.settings()) as detector:
+        with RunningDetector(self.settings(**changes)) as detector:
             wait_until(
                 lambda: (
                     not detector.running or (done() and self.unread() == 0 and self.unsent() == 0)
@@ -190,15 +193,16 @@ class Verdicts:
     scores: list[WindowScore]
     found: list[Anomaly]
     watermark: datetime | None  # where the core's clock ended
+    training: list[TrainingMinute]
 
 
 def core(trained: Trained, lines: Sequence[Line]) -> Verdicts:
     """What the core makes of the lines, read in time order from one source."""
-    detector = Detector(Models.load(trained.traces, trained.windows))
+    detector = Detector(Models.load(trained.traces, trained.windows), keep_training=True)
     found = [finding for one in lines for finding in detector.add(one)]
     scores = [f for f in found if isinstance(f, WindowScore)]
     anomalies = [a for f in found if (a := anomaly_of(f, SEEN)) is not None]
-    return Verdicts(scores, anomalies, detector.watermark)
+    return Verdicts(scores, anomalies, detector.watermark, detector.take_training())
 
 
 def without_detected_at(anomaly: Anomaly | dict[str, Any]) -> dict[str, Any]:
@@ -232,6 +236,20 @@ def test_it_finds_what_the_core_finds_in_the_same_lines(surroundings: Surroundin
         )
     assert all(row["published_at"] is not None for row in stored.values())
     assert surroundings.markers()  # a backlog read in a few batches: a marker or two
+    # What the core keeps for the training (ADR 0104), stored whole.
+    kept = surroundings.database.rows(
+        "SELECT start_at, service, keys, lines FROM detector.training_windows"
+    )
+    assert expected.training
+    assert {(r["start_at"], r["service"]): (r["keys"], r["lines"]) for r in kept} == {
+        (w.start, w.service): (w.keys, w.lines) for m in expected.training for w in m.windows
+    }
+    patterns = surroundings.database.rows(
+        "SELECT start_at, keys, traces, errors FROM detector.training_traces"
+    )
+    assert {(r["start_at"], tuple(r["keys"])): (r["traces"], r["errors"]) for r in patterns} == {
+        (t.start, t.pattern): (t.traces, t.errors) for m in expected.training for t in m.traces
+    }
     # What it ran (ADR 0046): both models from their folders, so no version.
     trained = surroundings.trained
     assert surroundings.model_events() == [
@@ -344,10 +362,9 @@ def test_a_restart_reads_on_from_where_it_stopped(surroundings: Surroundings) ->
     assert sorted(s.value["anomaly_id"] for s in surroundings.sent()) == sorted(stored)
 
 
-def test_the_drift_of_the_scores_is_known_at_once_after_a_restart(
-    surroundings: Surroundings,
-) -> None:
-    """From the scores that this model stored before it (ADR 0103)."""
+def test_the_drift_is_known_at_once_after_a_restart(surroundings: Surroundings) -> None:
+    """From the scores that this model stored before it (ADR 0103), and the minutes kept
+    for the training (ADR 0104)."""
     model = Models.load(surroundings.trained.traces, surroundings.trained.windows).windows
     scores = [
         window_score(service=name, start=T0 - i * MINUTE, score=0.0, threshold=one.threshold,
@@ -355,9 +372,14 @@ def test_the_drift_of_the_scores_is_known_at_once_after_a_restart(
         for name, one in model.services.items()
         for i in range(1, SCORES_OVER // MINUTE + 1)
     ]  # fmt: skip
+    wrote = ServiceWindow(keys=Counter({"a line training never saw": 2}), lines=2)
+    data = TrainingData(MINUTE)
+    for i in range(1, LINES_OVER // MINUTE + 1):
+        for name in model.services:
+            data.window(name, T0 - i * MINUTE, wrote)
     store = Store(surroundings.database.url)
     try:
-        store.save(scores, [], SEEN)
+        store.save(scores, [], SEEN, data.take(T0))
     finally:
         store.close()
     metrics.drift(dict.fromkeys(model.services, Drift()))
@@ -369,7 +391,23 @@ def test_the_drift_of_the_scores_is_known_at_once_after_a_restart(
         lowest = [1, *[0] * (len(one.normal.score_minutes) - 1)]
         drift = REGISTRY.get_sample_value("detector_drift_scores", {"service": name})
         assert drift == pytest.approx(divergence(one.normal.score_minutes, lowest))
-        assert REGISTRY.get_sample_value("detector_drift_lines", {"service": name}) is None
+        # Not one line in common with the training.
+        assert REGISTRY.get_sample_value("detector_drift_lines", {"service": name}) == 1.0
+
+
+def test_minutes_too_old_for_the_training_are_deleted(surroundings: Surroundings) -> None:
+    data = TrainingData(MINUTE)
+    today = window_start(datetime.now(UTC), MINUTE)
+    for start in (today - timedelta(days=2), today):
+        data.window(ORDERS, start, ServiceWindow())
+    store = Store(surroundings.database.url)
+    try:
+        store.save([], [], SEEN, data.take(today + MINUTE))
+    finally:
+        store.close()
+
+    kept = "SELECT array_agg(start_at) FROM detector.training_windows"
+    surroundings.run_until(lambda: surroundings.database.scalar(kept) == [today], training_days=1)
 
 
 def test_anomalies_a_crash_left_unsent_are_sent_at_the_next_start(

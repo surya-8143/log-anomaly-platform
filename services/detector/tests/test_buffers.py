@@ -17,6 +17,7 @@ from hypothesis import strategies as st
 
 from detector.detect import ONE_SOURCE, Detector, Finding, Held, TraceAnomaly, WindowScore
 from detector.lines import Line
+from detector.training import TrainingMinute
 from detector_testing import MINUTE, ORDERS, PAYMENTS, SERVICES, SF, T0, line, models
 
 S = timedelta(seconds=1)
@@ -63,11 +64,14 @@ def steady(start: datetime, end: datetime) -> Iterator[Line]:
 
 
 def test_hours_of_traffic_leave_as_much_held_as_the_first_hour() -> None:
-    detector = Detector(models())  # it knows no pattern: every checkout is an anomaly
+    # It knows no pattern: every checkout is an anomaly.
+    detector = Detector(models(), keep_training=True)
     found: list[Finding] = []
     held: list[Held] = []
+    kept: list[TrainingMinute] = []
     for hour in range(3):
         found += feed(detector, steady(T0 + hour * HOUR, T0 + (hour + 1) * HOUR))
+        kept += detector.take_training()
         held.append(detector.held())
 
     assert held[0] == held[1] == held[2]  # not growing
@@ -79,6 +83,8 @@ def test_hours_of_traffic_leave_as_much_held_as_the_first_hour() -> None:
     assert now.trace_lines == 3 * now.traces
     assert now.remembered <= defaults.remember_traces // EVERY + 1
     assert now.waiting == 0
+    assert now.training <= 2  # the minutes that are not final yet
+    assert [m.start for m in kept] == [T0 + n * MINUTE for n in range(1, 3 * 60 - 1)]
     # One queue entry each: no stale ones pile up (no ID comes back, none is skipped).
     assert now.queued == now.traces + now.remembered
     # Nothing was lost on the way: each line is in a scored window or still held.

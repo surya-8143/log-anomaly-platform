@@ -7,13 +7,15 @@ from __future__ import annotations
 import math
 import threading
 from collections.abc import Iterator
+from typing import Any
 
 import pytest
 
 from detector.detect import Finding
-from detector.drift import Scored
+from detector.drift import Scored, Written
 from detector.model_events import ModelEvent
 from detector.store import Store
+from detector.training import TrainingMinute, TrainingTraces, TrainingWindow
 from detector.verdicts import anomaly_of, to_json
 from detector_testing import (
     DB_ERROR,
@@ -141,6 +143,107 @@ def test_the_last_scores_are_every_services_in_the_last_minutes(store: Store) ->
         for service in (ORDERS, PAYMENTS)
     ]
     assert len(store.last_scores(100)) == 8
+
+
+# ---------------------------------------------------------------- for the training (ADR 0104)
+
+CREATED = f"{ORDERS} | info | order created"
+
+
+def training_minute(n: int = 1, created: int = 3) -> TrainingMinute:
+    """One minute of two services, one of them silent, and of two patterns."""
+    start = T0 + n * MINUTE
+    span: dict[str, Any] = {"start": start, "end": start + MINUTE}
+    counts: dict[str, Any] = {"errors": 0, "warnings": 0, "requests": 0, "server_errors": 0}
+    times: dict[str, Any] = {
+        "duration_p50_ms": 1.5,
+        "duration_p95_ms": 2.5,
+        "duration_max_ms": 7.25,
+    }
+    no_times: dict[str, Any] = dict.fromkeys(times)
+    return TrainingMinute(
+        start,
+        (
+            TrainingWindow(service=ORDERS, keys={CREATED: created, DB_ERROR: 1}, lines=created + 1,
+                           **span, **{**counts, "errors": 1}, **times),
+            TrainingWindow(service=PAYMENTS, keys={}, lines=0, **span, **counts,
+                           **no_times),
+        ),
+        (
+            TrainingTraces(start, (CREATED,), traces=created, errors=0),
+            TrainingTraces(start, (DB_ERROR, CREATED), traces=1, errors=1),
+        ),
+    )  # fmt: skip
+
+
+def test_a_minute_is_stored_for_the_training(store: Store, database: Database) -> None:
+    store.save([], [], SEEN, [training_minute()])
+
+    span = {"start_at": T0 + MINUTE, "end_at": T0 + 2 * MINUTE}
+    assert database.rows("SELECT * FROM detector.training_windows ORDER BY service") == [
+        {**span, "service": ORDERS, "keys": {CREATED: 3, DB_ERROR: 1}, "lines": 4, "errors": 1,
+         "warnings": 0, "requests": 0, "server_errors": 0,
+         "duration_p50_ms": 1.5, "duration_p95_ms": 2.5, "duration_max_ms": 7.25},
+        {**span, "service": PAYMENTS, "keys": {}, "lines": 0, "errors": 0,
+         "warnings": 0, "requests": 0, "server_errors": 0,
+         "duration_p50_ms": None, "duration_p95_ms": None, "duration_max_ms": None},
+    ]  # fmt: skip
+    assert database.rows(
+        "SELECT start_at, keys, traces, errors FROM detector.training_traces ORDER BY traces DESC"
+    ) == [
+        {"start_at": T0 + MINUTE, "keys": [CREATED], "traces": 3, "errors": 0},
+        {"start_at": T0 + MINUTE, "keys": [DB_ERROR, CREATED], "traces": 1, "errors": 1},
+    ]
+
+
+def test_a_minute_kept_again_is_stored_once(store: Store, database: Database) -> None:
+    store.save([], [], SEEN, [training_minute()])
+
+    store.save([], [], SEEN, [training_minute(created=9)])
+
+    assert database.scalar("SELECT sum(lines) FROM detector.training_windows") == 4
+    assert database.scalar("SELECT sum(traces) FROM detector.training_traces") == 4
+
+
+def test_a_pattern_may_be_longer_than_an_index_takes(store: Store, database: Database) -> None:
+    long = TrainingTraces(T0, tuple(f"{CREATED} {n:04}" for n in range(500)), traces=1, errors=0)
+
+    store.save([], [], SEEN, [TrainingMinute(T0, (), (long,))])
+
+    assert database.scalar("SELECT jsonb_array_length(keys) FROM detector.training_traces") == 500
+
+
+def test_the_last_lines_are_every_services_in_the_last_minutes(store: Store) -> None:
+    """The latest first, as DriftWatch reads them back after a start."""
+    store.save([], [], SEEN, [training_minute(n, created=n) for n in (3, 1, 2, 9)])
+
+    assert store.last_lines(3) == [
+        one
+        for n in (9, 3, 2)
+        for one in (
+            Written(ORDERS, T0 + n * MINUTE, {CREATED: n, DB_ERROR: 1}),
+            Written(PAYMENTS, T0 + n * MINUTE, {}),
+        )
+    ]
+    assert len(store.last_lines(100)) == 8
+
+
+def test_only_minutes_before_the_limit_are_deleted(store: Store, database: Database) -> None:
+    store.save([window_score()], [], SEEN, [training_minute(n) for n in range(5)])
+
+    assert store.drop_training(T0 + 3 * MINUTE) == 3
+
+    assert database.rows(
+        "SELECT 'windows' AS what, start_at, count(*) FROM detector.training_windows GROUP BY 2"
+        " UNION ALL SELECT 'traces', start_at, count(*) FROM detector.training_traces GROUP BY 2"
+        " ORDER BY 1, 2"
+    ) == [
+        {"what": what, "start_at": T0 + n * MINUTE, "count": 2}
+        for what in ("traces", "windows")
+        for n in (3, 4)
+    ]
+    assert database.scalar("SELECT count(*) FROM detector.window_scores") == 1  # kept for good
+    assert store.drop_training(T0 + 3 * MINUTE) == 0
 
 
 def test_nothing_to_save_is_fine(store: Store, database: Database) -> None:

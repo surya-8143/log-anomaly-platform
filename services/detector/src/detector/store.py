@@ -7,6 +7,8 @@
   ``contracts/anomalies.schema.json``), one row per anomaly ID.
 - **model_events:** what happened to the models (model_events.py, ADR 0046): each load
   at start, swap, refused version and fallback to the cache, in the order it happened.
+- **training_windows, training_traces:** what the next models learn from (training.py, ADR
+  0104): each service's minute and each pattern of its traces, for ``TRAINING_DAYS``.
 
 Rows are written once: a verdict made again after a restart (the same window, or the
 same anomaly ID) is skipped. Each service migrates only its own schema (its Alembic
@@ -24,6 +26,7 @@ from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager, suppress
 from dataclasses import asdict
 from datetime import UTC, datetime
+from hashlib import sha256
 from typing import Any
 
 from sqlalchemy import (
@@ -41,6 +44,7 @@ from sqlalchemy import (
     Table,
     Text,
     create_engine,
+    delete,
     func,
     select,
     text,
@@ -50,8 +54,9 @@ from sqlalchemy.dialects.postgresql import ARRAY, JSONB, insert
 from sqlalchemy.exc import SQLAlchemyError
 
 from detector.detect import WindowScore
-from detector.drift import Scored
+from detector.drift import Scored, Written
 from detector.model_events import KINDS, ModelEvent
+from detector.training import TrainingMinute, TrainingTraces, TrainingWindow
 from py_common.contracts import Anomaly
 
 SCHEMA = "detector"
@@ -127,6 +132,35 @@ model_events = Table(
     Index(None, "at"),
 )
 
+training_windows = Table(
+    "training_windows",
+    metadata,
+    # One service's minute, as in window_scores, but of every service that wrote a line.
+    Column("start_at", DateTime(timezone=True), primary_key=True),
+    Column("service", String(64), primary_key=True),
+    Column("end_at", DateTime(timezone=True), nullable=False),
+    Column("keys", JSONB, nullable=False),  # {key: how many lines}
+    Column("lines", Integer, nullable=False),
+    Column("errors", Integer, nullable=False),
+    Column("warnings", Integer, nullable=False),
+    Column("requests", Integer, nullable=False),
+    Column("server_errors", Integer, nullable=False),
+    Column("duration_p50_ms", Float),  # null: no request with a duration
+    Column("duration_p95_ms", Float),
+    Column("duration_max_ms", Float),
+)
+
+training_traces = Table(
+    "training_traces",
+    metadata,
+    # The minute their last line was written in.
+    Column("start_at", DateTime(timezone=True), primary_key=True),
+    Column("pattern_id", String(32), primary_key=True),  # a hash: `keys` may be long
+    Column("keys", JSONB, nullable=False),  # the pattern: a trace's keys, sorted
+    Column("traces", Integer, nullable=False),  # how many had it
+    Column("errors", Integer, nullable=False),  # error lines in each
+)
+
 # The number of the Postgres advisory lock that only the running detector holds.
 DETECTOR_LOCK = 0x444554  # "DET"
 
@@ -189,6 +223,26 @@ def anomaly_from_row(row: Mapping[str, Any]) -> Anomaly:
     )
 
 
+def training_window_row(window: TrainingWindow) -> dict[str, Any]:
+    row = asdict(window)
+    return {"start_at": row.pop("start"), "end_at": row.pop("end"), **row}
+
+
+def pattern_id(pattern: Sequence[str]) -> str:
+    """32 hex characters, the same for the same keys."""
+    return sha256("\n".join(pattern).encode()).hexdigest()[:32]
+
+
+def training_traces_row(kept: TrainingTraces) -> dict[str, Any]:
+    return {
+        "start_at": kept.start,
+        "pattern_id": pattern_id(kept.pattern),
+        "keys": list(kept.pattern),
+        "traces": kept.traces,
+        "errors": kept.errors,
+    }
+
+
 CHUNK = 1_000  # rows per INSERT: Postgres takes at most 65,535 values in one statement
 
 
@@ -221,14 +275,24 @@ class Store:
                     connection.commit()
 
     def save(
-        self, scores: Sequence[WindowScore], found: Sequence[Anomaly], scored_at: datetime
+        self,
+        scores: Sequence[WindowScore],
+        found: Sequence[Anomaly],
+        scored_at: datetime,
+        training: Sequence[TrainingMinute] = (),
     ) -> int:
-        """Stores scored windows and anomalies in one transaction; rows already there are
-        skipped. Returns how many anomalies were new."""
+        """Stores scored windows, anomalies and what the training needs of whole minutes, in
+        one transaction; rows already there are skipped. Returns how many anomalies were
+        new."""
         new = 0
         with self.engine.begin() as connection:
-            for chunk in _chunks([score_row(score, scored_at) for score in scores]):
-                connection.execute(insert(window_scores).values(chunk).on_conflict_do_nothing())
+            for table, rows in (
+                (window_scores, [score_row(score, scored_at) for score in scores]),
+                (training_windows, [training_window_row(w) for m in training for w in m.windows]),
+                (training_traces, [training_traces_row(t) for m in training for t in m.traces]),
+            ):
+                for chunk in _chunks(rows):
+                    connection.execute(insert(table).values(chunk).on_conflict_do_nothing())
             for chunk in _chunks([anomaly_row(anomaly) for anomaly in found]):
                 statement = (
                     insert(anomalies)
@@ -256,6 +320,38 @@ class Store:
         )
         with self.engine.connect() as connection:
             return [Scored(**row) for row in connection.execute(query).mappings()]
+
+    def last_lines(self, minutes: int) -> list[Written]:
+        """Every service's lines in the last `minutes` kept for the training, the latest
+        first."""
+        latest = select(training_windows.c.start_at).distinct().order_by(
+            training_windows.c.start_at.desc()).limit(minutes).subquery()  # fmt: skip
+        query = (
+            select(
+                training_windows.c.service,
+                training_windows.c.start_at.label("start"),
+                training_windows.c["keys"],
+            )
+            .where(training_windows.c.start_at.in_(select(latest.c.start_at)))
+            .order_by(training_windows.c.start_at.desc(), training_windows.c.service)
+        )
+        with self.engine.connect() as connection:
+            return [
+                Written(row["service"], row["start"], row["keys"])
+                for row in connection.execute(query).mappings()
+            ]
+
+    def drop_training(self, before: datetime) -> int:
+        """Deletes what the training needs of the minutes before `before`. Returns how many
+        minutes that were."""
+        with self.engine.begin() as connection:
+            old = training_windows.c.start_at < before
+            minutes = connection.scalar(
+                select(func.count(training_windows.c.start_at.distinct())).where(old)
+            )
+            connection.execute(delete(training_windows).where(old))
+            connection.execute(delete(training_traces).where(training_traces.c.start_at < before))
+        return minutes or 0
 
     def save_model_events(self, events: Sequence[ModelEvent]) -> None:
         """Stores what happened to the models, in one transaction, in the given order."""

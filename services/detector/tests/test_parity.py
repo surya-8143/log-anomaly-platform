@@ -7,6 +7,8 @@ to the same verdicts: logad is the reference here.
 - **Made-up traffic** with faults, through models logad trained (`trained` fixture).
 - **The real dev set** (2026-12-16, real faults) through the real models, when the DVC
   outputs are on this machine (they are not in git, so CI skips it).
+- **What it keeps for the training** (ADR 0104): the same minutes and patterns, and, once
+  read back from Postgres (``logad training-data``), the same models.
 - **The export's SQL**, on lines stored in Postgres by log-ingestor's own code, against
   the detector's reading of the same attributes.
 """
@@ -16,6 +18,7 @@ from __future__ import annotations
 import json
 from collections import Counter
 from collections.abc import Sequence
+from dataclasses import asdict
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -27,14 +30,17 @@ import pytest
 from detector.detect import Detector, Finding, Stats, TraceAnomaly, WindowScore
 from detector.lines import Line, line_from
 from detector.models import Models
+from detector.store import Store as DetectorStore
+from detector.training import TrainingMinute
 from detector_testing import MINUTE, PAYMENTS, T0, Trained, export, lines_of, shop_rows
-from ingestor_testing import database_container
+from ingestor_testing import Database, database_container
 from log_ingestor.events import LogEvent
 from log_ingestor.store import Store
 from logad import shop_traces as st
 from logad import shop_windows as sw
 from logad.runtime import PCARuntime
-from logad.shop import read_platform_db, with_keys
+from logad.shop import Dataset, read_platform_db, with_keys
+from logad.training_data import build_training, read_training
 
 ROOT = Path(__file__).resolve().parents[3]
 DEV_SET = ROOT / "ml" / "data" / "processed" / "shop" / "chaos-checks"
@@ -43,7 +49,7 @@ MODELS = ROOT / "ml" / "data" / "models"
 
 def run(models: Models, lines: Sequence[Line]) -> tuple[list[Finding], Detector]:
     """Every line, then one an hour later, so that everything before it is final."""
-    detector = Detector(models)
+    detector = Detector(models, keep_training=True)
     found = [finding for added in lines for finding in detector.add(added)]
     end = max(added.time for added in lines) + timedelta(hours=1)
     found += detector.add(Line(event_id="f" * 32, time=end, service=PAYMENTS, severity="info",
@@ -109,6 +115,29 @@ def check_traces(
     return flagged.height
 
 
+def check_training(
+    minutes: Sequence[TrainingMinute], dataset: Dataset | pl.DataFrame, traces: pl.DataFrame,
+    scoring_from: datetime,
+) -> None:  # fmt: skip
+    """What the detector keeps for the training (ADR 0104) is what logad says of the same
+    lines: each service's minute, to the last bit, and how many traces had each pattern."""
+    windows = dataset if isinstance(dataset, pl.DataFrame) else dataset.windows
+    kept = {(w.service, w.start): w for minute in minutes for w in minute.windows}
+    judged = windows.filter(pl.col("start") >= scoring_from)
+    assert set(kept) == set(judged.select("service", "start").iter_rows())
+    for row in judged.iter_rows(named=True):
+        mine = asdict(kept[row["service"], row["start"]])
+        assert mine == {**{name: row[name] for name in mine}, "keys": Counter(row["keys"])}
+
+    patterns = {(t.start, t.pattern): (t.traces, t.errors) for m in minutes for t in m.traces}
+    expected = (
+        st.with_patterns(traces.filter(pl.col("start") >= scoring_from))
+        .group_by(pl.col("end").dt.truncate("60s"), "pattern")
+        .agg(pl.len(), pl.col("errors").unique().implode())
+    )
+    assert patterns == {(at, tuple(p)): (n, e[0]) for at, p, n, e in expected.iter_rows()}
+
+
 # ---------------------------------------------------------------- made-up traffic
 
 
@@ -130,6 +159,7 @@ def test_the_detector_gives_logads_verdicts_on_made_up_faults(trained: Trained) 
     assert window_alerts > 0
     assert trace_alerts > 0
     assert detector.stats.windows_silent >= 2  # minutes 18 and 19
+    check_training(detector.take_training(), dataset, dataset.traces, scoring_from)
 
 
 def test_the_order_lines_arrive_in_does_not_change_logads_verdicts(trained: Trained) -> None:
@@ -145,6 +175,9 @@ def test_the_order_lines_arrive_in_does_not_change_logads_verdicts(trained: Trai
 
     assert Counter(out_of_order) == Counter(in_order)
     assert detector.stats.late_lines == 0
+    dataset = export(rows, T0, 15)
+    assert detector.scoring_from is not None
+    check_training(detector.take_training(), dataset, dataset.traces, detector.scoring_from)
 
 
 # ---------------------------------------------------------------- the real dev set
@@ -172,6 +205,41 @@ def test_the_detector_gives_logads_verdicts_on_the_real_dev_set() -> None:
     traces = pl.read_parquet(DEV_SET / "traces.parquet")
     assert check_windows(found, windows, windows_dir, detector.scoring_from) > 0
     assert check_traces(found, traces, traces_dir, detector.scoring_from, detector.stats) > 0
+    check_training(detector.take_training(), windows, traces, detector.scoring_from)
+
+
+# ---------------------------------------------------------------- the next models
+
+
+def test_models_trained_on_what_was_kept_are_those_trained_on_the_lines(
+    trained: Trained, database: Database
+) -> None:
+    rows = shop_rows(T0, 90, seed=9, broken=[40], nothing=[60, 61], slow=[70], new_route=[20, 80])
+    found, detector = run(Models.load(trained.traces, trained.windows), lines_of(rows))
+    store = DetectorStore(database.url)
+    try:
+        store.save([], [], T0, detector.take_training())
+    finally:
+        store.close()
+
+    kept = build_training(read_training(database.url, margin_s=120))
+
+    assert found
+    assert detector.scoring_from is not None
+    dataset = export(rows, T0, 90)
+    judged = pl.col("start") >= detector.scoring_from
+    settings = sw.WindowSettings()
+    from_lines, _ = sw.roles(dataset.windows.filter(judged), settings.train_share)
+    from_kept, _ = sw.roles(kept.windows, settings.train_share)
+    for service in from_lines.get_column("service").unique():
+        expected = sw.train_service(from_lines, service, "pca", settings)
+        model = sw.train_service(from_kept, service, "pca", settings)
+        assert (model.keys, model.threshold) == (expected.keys, expected.threshold)
+        assert model.always == expected.always
+        np.testing.assert_array_equal(model.score(from_kept), expected.score(from_lines))
+        assert sw.normal_of(model, from_kept) == sw.normal_of(expected, from_lines)
+    traces = st.with_patterns(dataset.traces.filter(judged))
+    assert st.Lookup.fit(st.with_patterns(kept.traces)) == st.Lookup.fit(traces)
 
 
 # ---------------------------------------------------------------- the export's SQL

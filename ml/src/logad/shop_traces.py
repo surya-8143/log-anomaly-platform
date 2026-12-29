@@ -119,8 +119,9 @@ def roles(
     """Adds `role` to the baseline's traces, with the window model's split, and returns
     the first held-out minute.
 
-    - **skipped:** labelled with a fault, or starting or ending in a minute next to a gap
-      or at either end of the period (such a trace may have been cut short);
+    - **skipped:** labelled with a fault (or as not normal), or starting or ending in a
+      minute next to a gap or at either end of the period (such a trace may have been cut
+      short);
     - **unusual:** it has an error line;
     - **train**, or **calibrate** (held-out normal), by the minute it starts in.
     """
@@ -137,7 +138,7 @@ def roles(
         "end"
     ).dt.truncate(every).is_in(edges.implode())
     role = (
-        pl.when(near_edge | pl.col("fault_id").is_not_null())
+        pl.when(near_edge | shop_windows.labelled(traces))
         .then(pl.lit(SKIPPED))
         .when(pl.col("errors") > 0)
         .then(pl.lit(UNUSUAL))
@@ -158,10 +159,12 @@ def per_trace(frame: pl.DataFrame, score: Callable[[list[list[str]]], Any]) -> A
 
 def counted(frame: pl.DataFrame) -> pl.DataFrame:
     """Each distinct pattern and how many traces had it: most common first, then by keys
-    (so a re-run sees them in the same order)."""
+    (so a re-run sees them in the same order). A row is a trace or, with a `traces` column
+    (``logad training-data``), as many as that."""
+    n = pl.col("traces").cast(pl.Int64).sum() if "traces" in frame.columns else pl.len()
     return (
         frame.group_by("pattern")
-        .agg(n=pl.len())
+        .agg(n=n)
         .with_columns(text=pl.col("pattern").list.join("\n"))
         .sort(["n", "text"], descending=[True, False])
         .drop("text")

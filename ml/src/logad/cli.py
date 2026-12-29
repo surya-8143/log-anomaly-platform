@@ -235,6 +235,30 @@ def _build_parser() -> argparse.ArgumentParser:
         help="platform-db (default: PLATFORM_DATABASE_URL, else the local stack's)",
     )
 
+    training = commands.add_parser(
+        "training-data",
+        help="the minutes the detector kept, for a retraining, and which are normal (Parquet)",
+    )
+    training.add_argument("--since", type=_moment, help="ISO time, UTC unless it says otherwise")
+    training.add_argument("--until", type=_moment, help="ISO time, excluded")
+    training.add_argument(
+        "--margin",
+        type=int,
+        default=120,
+        help="seconds after a fault ends that still count as the fault (recovery)",
+    )
+    training.add_argument(
+        "--incidents-are-normal",
+        action="store_true",
+        help="the shop was changed on purpose, and the incidents since --since are the change",
+    )
+    training.add_argument("--out-dir", type=Path, default=Path("data/processed/shop/training"))
+    training.add_argument(
+        "--database-url",
+        default=os.environ.get("PLATFORM_DATABASE_URL"),
+        help="platform-db (default: PLATFORM_DATABASE_URL, else the local stack's)",
+    )
+
     chaos_eval = commands.add_parser(
         "chaos-eval",
         help="how well a chaos campaign's faults were caught: recall, precision, false alarms,"
@@ -497,6 +521,36 @@ def _export_shop(args: argparse.Namespace) -> int:
         return 1
     print(json.dumps(summary, indent=2))
     print(f"wrote {out_dir}")
+    return 0
+
+
+def _training_data(args: argparse.Namespace) -> int:
+    """Write what a retraining learns from (task 12.2, ADR 0104)."""
+    from logad.shop import DEFAULT_DATABASE_URL, ExportError, UnreachableError
+    from logad.training_data import export_training
+
+    if args.incidents_are_normal and args.since is None:
+        print("--incidents-are-normal needs --since: the time the shop was changed")
+        return 1
+    try:
+        summary = export_training(
+            args.database_url or DEFAULT_DATABASE_URL,
+            args.out_dir,
+            margin_s=args.margin,
+            since=args.since,
+            until=args.until,
+            incidents_are_normal=args.incidents_are_normal,
+        )
+    except ModuleNotFoundError as error:
+        if error.name != "psycopg":
+            raise
+        print("logad training-data needs psycopg: uv sync --all-packages --all-extras")
+        return 1
+    except (ExportError, UnreachableError) as error:
+        print(f"nothing exported: {error}")
+        return 1
+    print(json.dumps(summary, indent=2))
+    print(f"wrote {args.out_dir}")
     return 0
 
 
@@ -832,6 +886,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
     elif args.command == "export":
         return _export_shop(args)
+    elif args.command == "training-data":
+        return _training_data(args)
     elif args.command == "chaos-eval":
         return _chaos_eval(args)
     elif args.command == "record-behaviour":

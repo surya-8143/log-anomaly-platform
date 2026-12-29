@@ -60,6 +60,7 @@ import numpy as np
 
 from detector.lines import Line
 from detector.models import Models
+from detector.training import TrainingData, TrainingMinute
 from detector.windows import ServiceWindow, window_start
 
 UNSEEN_SHOWN = 3  # how many of a window's unseen keys a WindowScore names
@@ -152,6 +153,7 @@ class Held:
     remembered: int  # IDs of judged or skipped traces, kept for `remember_traces`
     waiting: int  # lines kept until every source is heard from
     queued: int  # entries in the queues of when traces are due and forgotten
+    training: int = 0  # minutes kept for the training, not taken yet
 
 
 #: A queue (heap) of (time, trace ID): when an open trace is due, or an ID may be
@@ -203,15 +205,19 @@ class Detector:
     """Feed it lines with :meth:`add`; it returns what became final with each one.
 
     `sources` names where lines come from (Kafka partitions); the default is a single
-    one, for lines in one stream, such as a recorded export."""
+    one, for lines in one stream, such as a recorded export. With `keep_training` it also
+    keeps what training needs of every minute (ADR 0104), until :meth:`take_training`."""
 
     def __init__(
         self,
         models: Models,
         settings: DetectorSettings | None = None,
         sources: Iterable[str] = (ONE_SOURCE,),
+        *,
+        keep_training: bool = False,
     ) -> None:
         self._models = models
+        self._training = TrainingData(models.windows.window) if keep_training else None
         self.settings = settings or DetectorSettings()
         self.stats = Stats()
         # Each source's time: the later of its latest line and its latest progress
@@ -424,6 +430,10 @@ class Detector:
             return
         models = self._models
         end = start + self.window
+        if self._training is not None:
+            for service in models.windows.services.keys() | window.services.keys():
+                wrote = window.services.get(service, ServiceWindow())
+                self._training.window(service, start, wrote)
         for service, model in models.windows.services.items():
             lines = window.services.get(service, ServiceWindow())
             score = float(model.scores(np.atleast_2d(lines.row(model.keys)))[0])
@@ -447,8 +457,11 @@ class Detector:
     def _judge(self, trace_id: str, trace: _OpenTrace) -> TraceAnomaly | None:
         lines = sorted(trace.lines, key=lambda line: (line.time, line.service, line.event_id))
         keys = tuple(line.key for line in lines)
+        errors = sum(line.is_error for line in lines)
         verdict = self._models.traces.check(keys)
         self.stats.traces_checked += 1
+        if self._training is not None:
+            self._training.trace(trace.last, verdict.pattern, errors)
         if not verdict.alert:
             return None
         self.stats.traces_alerting += 1
@@ -459,9 +472,15 @@ class Detector:
             services=tuple(dict.fromkeys(line.service for line in lines)),
             keys=keys,
             new_keys=verdict.new_keys,
-            errors=sum(line.is_error for line in lines),
+            errors=errors,
             model_version=self._models.trace_version,
         )
+
+    # ---------------------------------------------------------------- for the training
+
+    def take_training(self) -> list[TrainingMinute]:
+        """The minutes that have become final since the last call, for the training."""
+        return [] if self._training is None else self._training.take(self.judged_until)
 
     # ---------------------------------------------------------------- for tests and replays
 
@@ -479,6 +498,7 @@ class Detector:
             remembered=len(self._judged) + len(self._skipped),
             waiting=len(self._waiting),
             queued=len(self._due) + len(self._judged_queue) + len(self._skipped_queue),
+            training=0 if self._training is None else len(self._training),
         )
 
 
