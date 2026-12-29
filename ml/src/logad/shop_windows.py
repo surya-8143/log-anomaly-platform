@@ -24,9 +24,10 @@ the detector (task 5.4) rebuilds them from the manifest:
 **Two models per service**, trained on the same minutes:
 
 - **PCA residual** (``weighting="standard"``) is deployed, as one ONNX file per service,
-  with two additions (ADR 0095): a request time is measured with a spread of at least
-  ``least_duration_spread_ms``, so a fraction of a millisecond cannot alert by itself, and a minute
-  without a line always alerts, if the service wrote in every normal minute.
+  with two additions (ADR 0095). A request time is measured with a spread of at least
+  ``least_duration_spread_ms``, so a fraction of a millisecond cannot alert by itself. And
+  a minute always alerts if it has no line, or one the service never wrote in training,
+  unless a normal minute was like that (`ALWAYS`).
 - **Isolation Forest** is trained for comparison only. Its random splits use only
   features that vary in normal data, so a burst of new error lines is invisible to it.
 
@@ -57,7 +58,7 @@ import polars as pl
 from logad.files import sha256, write_json, write_text
 from logad.models.base import AnomalyScorer
 from logad.models.iforest import IsolationForestScorer
-from logad.models.pca import PCAResidual
+from logad.models.pca import PCAResidual, Surcharge
 from logad.shop_registry import download, register_folder
 
 log = logging.getLogger(__name__)
@@ -72,6 +73,12 @@ UNSEEN = "unseen"
 FIELDS = ("lines", "errors", "warnings", "requests", "server_errors")
 DURATIONS = ("duration_p50_ms", "duration_p95_ms", "duration_max_ms")
 LINES = FIELDS[0]
+#: What always alerts, if no normal minute of the service had it: the feature that shows
+#: it, when, and in words.
+ALWAYS: dict[str, tuple[str, Literal["zero", "positive"], str]] = {
+    "silent": (LINES, "zero", "a minute without a line"),
+    "never_seen": (UNSEEN, "positive", "a line never written in training"),
+}
 MANIFEST = "windows.json"
 REPORT = "report.json"
 ALERT_RULE = "score >= threshold"
@@ -196,6 +203,7 @@ PROBES: dict[str, str] = {
     "new_errors": "5 more lines of an error never seen",
     "silent": "silent: no lines at all",
     "double": "twice as many of every line",
+    "one_new_line": "one more line, of a kind never seen",
 }
 
 
@@ -207,6 +215,8 @@ def probed(x: Floats, features: Sequence[str], probe: str) -> Floats:
         out[:, [column[name] for name in DURATIONS]] += 1.0 if probe == "barely_slower" else 500.0
     elif probe == "new_errors":
         out[:, [column[name] for name in (UNSEEN, "errors", "lines")]] += 5.0
+    elif probe == "one_new_line":
+        out[:, [column[name] for name in (UNSEEN, LINES)]] += 1.0
     elif probe == "silent":
         out[:] = 0.0
     elif probe == "double":
@@ -239,18 +249,24 @@ def make_scorer(
 class ServiceModel:
     """One model of one service, with the keys it counts and its alert threshold.
 
-    ``silence`` is what a minute without a line scores on top of the scorer's score."""
+    ``surcharges`` are added to the scorer's score (`ALWAYS`)."""
 
     service: str
     model: ModelName
     keys: list[str]
     scorer: AnomalyScorer
     threshold: float
-    silence: float = 0.0
+    surcharges: tuple[Surcharge, ...] = ()
 
     @property
     def features(self) -> list[str]:
         return feature_names(self.keys)
+
+    @property
+    def always(self) -> list[str]:
+        """Which of `ALWAYS` hold for this service."""
+        mine = {(s.feature, s.when) for s in self.surcharges}
+        return [name for name, (feature, when, _) in ALWAYS.items() if (feature, when) in mine]
 
     def score(self, windows: pl.DataFrame) -> Floats:
         return self.score_rows(feature_matrix(windows, self.keys))
@@ -258,7 +274,9 @@ class ServiceModel:
     def score_rows(self, x: Floats) -> Floats:
         """The scores of rows already turned into features."""
         scores = np.asarray(self.scorer.score(x), np.float64)
-        return scores + np.where(x[:, self.features.index(LINES)] == 0.0, self.silence, 0.0)
+        for surcharge in self.surcharges:
+            scores = scores + surcharge.on(x, self.features)
+        return scores
 
     def alerts(self, windows: pl.DataFrame) -> npt.NDArray[np.bool_]:
         return self.score(windows) >= self.threshold
@@ -273,22 +291,25 @@ def train_service(
 ) -> ServiceModel:
     """Fit on the service's `train` windows; threshold from its `calibrate` windows.
 
-    The deployed model also learns whether silence is normal. If the service wrote in every
-    one of those minutes, a minute without a line scores its threshold more, so it always
-    alerts. The residual alone misses it: quiet minutes lie on the way to none (ADR 0095)."""
+    The deployed model also learns which of `ALWAYS` no normal minute had: such a minute
+    scores the threshold more, so it always alerts. The residual alone misses both. Quiet
+    minutes lie on the way to none, and one new line is one spread of a column that never
+    varied, however unusual the line is (ADR 0095)."""
     own = windows.filter(pl.col("service") == service)
     train = own.filter(pl.col("role") == TRAIN)
     held = own.filter(pl.col("role") == CALIBRATE)
     if train.is_empty() or held.is_empty():
         raise ValueError(f"{service}: needs training and held-out normal minutes")
     keys = sorted(set(train.get_column("keys").explode().drop_nulls().to_list()))
-    scorer = make_scorer(model, settings, feature_names(keys)).fit(feature_matrix(train, keys))
+    features, x_train = feature_names(keys), feature_matrix(train, keys)
+    scorer = make_scorer(model, settings, features).fit(x_train)
     fitted = ServiceModel(service, model, keys, scorer, threshold=0.0)
     fitted.threshold = threshold_above(fitted.score(held))
     if model == DEPLOYED:
         fitted.threshold = max(fitted.threshold, LEAST_THRESHOLD)
-    if model == DEPLOYED and all((part.get_column(LINES) > 0).all() for part in (train, held)):
-        fitted.silence = fitted.threshold
+        normal = np.vstack([x_train, feature_matrix(held, keys)])
+        rules = [Surcharge(name, when, fitted.threshold) for name, when, _ in ALWAYS.values()]
+        fitted.surcharges = tuple(r for r in rules if not r.on(normal, features).any())
     return fitted
 
 
@@ -391,7 +412,7 @@ def train_windows(
             "features": len(models["pca"][service].features),
             "pca_components": int(getattr(pca, "n_components_", 0)),
             "thresholds": {name: models[name][service].threshold for name in MODELS},
-            "silence_alerts": models[DEPLOYED][service].silence > 0.0,
+            "always_alerts": models[DEPLOYED][service].always,
             "unusual": _scores_of(models, own.filter(pl.col("role") == UNUSUAL)),
             "probes": {
                 probe: {
@@ -471,8 +492,7 @@ def export_deployed(
             "threshold": model.threshold,
             "window_s": report["window_s"],
         }
-        graph = pca_graph(model.scorer, model.features, metadata, when_zero=(LINES, model.silence))
-        save_onnx(graph, path)
+        save_onnx(pca_graph(model.scorer, model.features, metadata, model.surcharges), path)
         own = check.filter(pl.col("service") == service)
         expected = model.score(own)
         got = PCARuntime(path, threads=0).score_counts(feature_matrix(own, model.keys))
@@ -495,7 +515,7 @@ def export_deployed(
             "file": path.name,
             "sha256": sha256(path),
             "threshold": model.threshold,
-            "silence": model.silence,
+            "always_alerts": model.always,
             "features": model.features,
         }
     manifest = {
@@ -509,10 +529,10 @@ def export_deployed(
             " key; lines, errors, warnings, requests, server_errors: its counts;"
             " duration_*_ms: its requests' durations, 0 if it has none"
         ),
-        "silence": (
-            "what a minute without a line scores on top: the threshold, so that it always"
-            " alerts, or 0 for a service that was silent in a normal minute"
-        ),
+        "always_alerts": {
+            name: f"{words}: scores the threshold more, if no normal minute had one"
+            for name, (_, _, words) in ALWAYS.items()
+        },
         "least_duration_spread_ms": report["settings"]["least_duration_spread_ms"],
         "services": entries,
         "baseline": {**report["baseline"], "windows_sha256": baseline_sha256},
@@ -608,12 +628,12 @@ def _minute(iso: str) -> str:
     return iso[11:16]
 
 
-def _silence(services: Mapping[str, Any]) -> str:
-    """The services in which a silent minute always alerts, in words."""
-    wrote = [name for name, s in services.items() if s["silence_alerts"]]
-    if not wrote:
-        return "no service, since each had a normal minute without one"
-    return f"{', '.join(wrote)}, which wrote in every normal minute"
+def _services_that_always(name: str, services: Mapping[str, Any]) -> str:
+    """The services in which this one of `ALWAYS` holds, in words."""
+    holds = [service for service, s in services.items() if name in s["always_alerts"]]
+    if not holds:
+        return "no service: each had a normal minute like that"
+    return f"{', '.join(holds)}: no normal minute had one"
 
 
 def results_markdown(report: Mapping[str, Any]) -> str:
@@ -644,7 +664,10 @@ def results_markdown(report: Mapping[str, Any]) -> str:
         f"- **Request times** count as varying by at least"
         f" {report['settings']['least_duration_spread_ms']:g} ms, so a fraction of a"
         " millisecond cannot alert by itself.",
-        f"- **Silence:** a minute without a line always alerts in {_silence(services)}.",
+        *(
+            f"- **Always alerts:** {words}, in {_services_that_always(name, services)}."
+            for name, (_, _, words) in ALWAYS.items()
+        ),
         "",
         "| Service | Training minutes | Held-out normal | Unusual | Skipped | Keys | PCA components"
         " | Threshold, PCA | Threshold, Isolation Forest |",

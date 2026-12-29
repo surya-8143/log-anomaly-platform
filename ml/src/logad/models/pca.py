@@ -12,7 +12,8 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import Self
+from dataclasses import dataclass
+from typing import Literal, Self
 
 import numpy as np
 import numpy.typing as npt
@@ -46,6 +47,23 @@ def q_statistic(residual_eigenvalues: npt.ArrayLike, c_alpha: float) -> float:
         return float(phi1 * inner ** (1.0 / h0))
     g, h = phi2 / phi1, phi1**2 / phi2
     return float(g * stats.chi2.ppf(stats.norm.cdf(c_alpha), h))
+
+
+@dataclass(frozen=True)
+class Surcharge:
+    """What a row scores on top of its residual when one of its features is 0 (``zero``),
+    or above 0 (``positive``). It states a rule the residual cannot learn from normal
+    data, such as "a minute without a line is never normal" (ADR 0095)."""
+
+    feature: str
+    when: Literal["zero", "positive"]
+    amount: float
+
+    def on(self, x: Matrix, features: Sequence[str]) -> Matrix:
+        """The surcharge of each row of ``x``, whose columns are ``features``."""
+        value = x[:, features.index(self.feature)]
+        applies = value == 0.0 if self.when == "zero" else value > 0.0
+        return np.where(applies, self.amount, 0.0)
 
 
 class PCAResidual(AnomalyScorer):

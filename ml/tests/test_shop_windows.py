@@ -234,8 +234,10 @@ def test_each_probe_changes_what_it_says() -> None:
     assert changed("new_errors") == [4, 6, 10, 6, 0, 4, 0, 20, 40, 60]
     assert changed("silent") == [0] * 10
     assert changed("double") == [8, 2, 10, 2, 0, 8, 0, 20, 40, 60]
+    assert changed("one_new_line") == [4, 2, 6, 1, 0, 4, 0, 20, 40, 60]
     assert list(x[0]) == [4, 1, 5, 1, 0, 4, 0, 20, 40, 60]  # a copy is changed
-    assert set(sw.PROBES) == {"barely_slower", "slower", "new_errors", "silent", "double"}
+    named = {"barely_slower", "slower", "new_errors", "silent", "double", "one_new_line"}
+    assert set(sw.PROBES) == named
     with pytest.raises(ValueError, match="unknown probe"):
         sw.probed(x, features, "louder")
 
@@ -399,35 +401,58 @@ def test_a_fraction_of_a_millisecond_does_not_alert(least: float, alerting: floa
     assert slower_by(50.0) == 1.0  # a delay worth knowing about still alerts
 
 
-@pytest.mark.parametrize("silent_in", [None, 3, 150])
-def test_silence_alerts_unless_the_service_was_silent_in_a_normal_minute(
-    silent_in: int | None,
-) -> None:
-    """3 is a minute that trains, 150 one that is held out."""
+def with_minute(minute: int, keys: Sequence[str]) -> list[dict[str, Any]]:
+    """The normal minutes, with one of shop-a's replaced by `keys`."""
     rows = normal(range(160))
-    if silent_in is not None:
-        at = next(
-            i
-            for i, r in enumerate(rows)
-            if r["service"] == "shop-a" and r["start"] == T0 + silent_in * MINUTE
-        )
-        rows[at] = window("shop-a", silent_in, [])
-    with_roles, _ = sw.roles(frame(rows), 0.75)
-    settings = sw.WindowSettings()
-    a, b = (sw.train_service(with_roles, s, "pca", settings) for s in SERVICES)
-    silent = frame([window("shop-a", 200, [])])
-    one_line = frame([window("shop-a", 200, [QUERY])])
+    start = T0 + minute * MINUTE
+    at = next(i for i, r in enumerate(rows) if (r["service"], r["start"]) == ("shop-a", start))
+    rows[at] = window("shop-a", minute, keys)
+    return rows
 
-    assert b.silence == b.threshold  # its own minutes decide, not the other service's
-    if silent_in is None:
-        residual = a.scorer.score(sw.feature_matrix(silent, a.keys))
-        assert a.silence == a.threshold > 0
-        assert a.score(silent) == residual + a.threshold
-        assert a.alerts(silent).all()
-    else:
-        assert a.silence == 0.0
-        assert not a.alerts(with_roles.filter(pl.col("service") == "shop-a")).all()
-    assert a.score(one_line) == a.scorer.score(sw.feature_matrix(one_line, a.keys))
+
+USUAL = [REQUEST, QUERY] * 10  # shop-a's typical minute
+STARTED = "service started"
+
+
+@pytest.mark.parametrize(
+    ("minute", "keys", "always"),
+    [
+        (3, USUAL, ["silent", "never_seen"]),  # nothing unusual anywhere
+        (3, [], ["never_seen"]),  # silent in a minute that trains
+        (150, [], ["never_seen"]),  # and in one that is held out
+        (150, [*USUAL, STARTED], ["silent"]),  # a new line in a held-out normal minute
+        (3, [*USUAL, STARTED], ["silent", "never_seen"]),  # in training: a key like others
+    ],
+)
+def test_silence_and_a_line_never_seen_alert_unless_a_normal_minute_had_them(
+    minute: int, keys: list[str], always: list[str]
+) -> None:
+    with_roles, _ = sw.roles(frame(with_minute(minute, keys)), 0.75)
+    a, b = (sw.train_service(with_roles, s, "pca", sw.WindowSettings()) for s in SERVICES)
+
+    assert a.always == always
+    assert b.always == ["silent", "never_seen"]  # each service's own minutes decide
+
+
+def test_a_rule_adds_the_threshold_to_the_minutes_it_names_and_to_no_other(
+    with_roles: pl.DataFrame,
+) -> None:
+    model = sw.train_service(with_roles, "shop-a", "pca", sw.WindowSettings())
+    minutes = frame(
+        [
+            window("shop-a", 200, []),
+            window("shop-a", 201, [*USUAL, STARTED]),  # one line is enough
+            window("shop-a", 202, [*USUAL, BOOM, BOOM]),
+            window("shop-a", 203, USUAL),
+            window("shop-a", 204, [QUERY]),  # nearly silent
+        ]
+    )
+    residual = model.scorer.score(sw.feature_matrix(minutes, model.keys))
+
+    np.testing.assert_allclose(
+        model.score(minutes) - residual, model.threshold * np.array([1, 1, 1, 0, 0])
+    )
+    assert list(model.alerts(minutes))[:4] == [True, True, True, False]
 
 
 def test_the_silence_of_a_skipped_minute_does_not_make_silence_normal() -> None:
@@ -437,11 +462,11 @@ def test_the_silence_of_a_skipped_minute_does_not_make_silence_normal() -> None:
     rows[at] = window("shop-a", 60, [])
     with_roles, _ = sw.roles(frame(rows), 0.75)
 
-    assert sw.train_service(with_roles, "shop-a", "pca", sw.WindowSettings()).silence > 0
+    assert "silent" in sw.train_service(with_roles, "shop-a", "pca", sw.WindowSettings()).always
 
 
-def test_isolation_forest_is_compared_without_the_silence_rule(with_roles: pl.DataFrame) -> None:
-    assert sw.train_service(with_roles, "shop-a", "iforest", sw.WindowSettings()).silence == 0.0
+def test_isolation_forest_is_compared_without_the_rules(with_roles: pl.DataFrame) -> None:
+    assert sw.train_service(with_roles, "shop-a", "iforest", sw.WindowSettings()).always == []
 
 
 # ---------------------------------------------------------------- the dev set
@@ -551,8 +576,9 @@ def test_the_stage_writes_one_onnx_file_per_service_and_the_manifest(
         assert (out / entry["file"]).is_file()
         assert entry["sha256"] == sha256(out / entry["file"])
         assert entry["threshold"] == report["services"][service]["thresholds"]["pca"]
-        assert entry["silence"] == entry["threshold"]
+        assert entry["always_alerts"] == ["silent", "never_seen"]
         assert sw.keys_of(entry["features"]) == sorted([CACHE, QUERY, REQUEST])
+    assert set(manifest["always_alerts"]) == {"silent", "never_seen"}
     assert manifest["least_duration_spread_ms"] == 5.0
     assert manifest["baseline"]["windows_sha256"] == report["baseline"]["windows_sha256"]
 
@@ -564,21 +590,22 @@ def test_onnx_runtime_scores_every_minute_like_the_trained_model(trained: dict[s
         assert check["alerts_differing"] == 0
 
 
-def test_the_exported_model_alerts_on_silence_itself(
+def test_the_exported_model_has_the_rules_in_it(
     trained: dict[str, Any], with_roles: pl.DataFrame
 ) -> None:
-    """The rule is in the ONNX file: the detector only compares score and threshold."""
+    """The detector only compares score and threshold (ADR 0095)."""
     from logad.runtime import PCARuntime
 
     manifest = json.loads((trained["out"] / sw.MANIFEST).read_text(encoding="utf-8"))
     for service, entry in manifest["services"].items():
         model = sw.train_service(with_roles, service, "pca", sw.WindowSettings())
-        silent = np.zeros((1, len(entry["features"])))
+        rows = frame([window(service, 200, []), window(service, 201, [*USUAL, STARTED])])
+        x = sw.feature_matrix(rows, model.keys)
 
-        (score,) = PCARuntime(trained["out"] / entry["file"]).score_counts(silent)
+        scores = PCARuntime(trained["out"] / entry["file"]).score_counts(x)
 
-        assert score >= entry["threshold"]
-        assert score == pytest.approx(model.scorer.score(silent)[0] + entry["threshold"])
+        assert (scores >= entry["threshold"]).all()
+        np.testing.assert_allclose(scores, model.scorer.score(x) + entry["threshold"])
 
 
 def test_the_report_counts_minutes_and_the_dev_set(trained: dict[str, Any]) -> None:
@@ -595,7 +622,8 @@ def test_the_report_counts_minutes_and_the_dev_set(trained: dict[str, Any]) -> N
     assert shop_a["probes"]["new_errors"]["pca"] == 1.0
     assert shop_a["probes"]["slower"]["pca"] == 1.0
     assert shop_a["probes"]["silent"] == {"pca": 1.0, "iforest": 0.0}
-    assert shop_a["silence_alerts"] is True
+    assert shop_a["probes"]["one_new_line"] == {"pca": 1.0, "iforest": 0.0}
+    assert shop_a["always_alerts"] == ["silent", "never_seen"]
     assert report["dev"]["windows"] == 6
     assert report["dev"]["quiet_windows"] == 2
     assert pca["faults_caught"] == 1
@@ -619,23 +647,25 @@ def test_the_metrics_and_results_page_come_from_the_report(trained: dict[str, An
     assert "| shop-a | 5 more lines of an error never seen | 100% |" in page
     assert "and at least 1: one spread away from normal." in page
     assert "count as varying by at least 5 ms, so" in page
-    assert "always alerts in shop-a, shop-b, which wrote in every normal minute." in page
+    both = "in shop-a, shop-b: no normal minute had one."
+    assert f"- **Always alerts:** a minute without a line, {both}" in page
+    assert f"- **Always alerts:** a line never written in training, {both}" in page
     assert "| 1 | payments_crash | ended | shop-a |" in page
     assert "| 2 | slow_payments | stopped | **missed** |" in page
     assert "| PCA residual | 1 of 2 | 1 (shop-b 06:42) |" in page
     assert page == sw.results_markdown(trained["report"])
 
 
-def test_the_page_names_only_the_services_whose_silence_alerts(trained: dict[str, Any]) -> None:
+def test_the_page_names_only_the_services_whose_rules_hold(trained: dict[str, Any]) -> None:
     services = {s: dict(v) for s, v in trained["report"]["services"].items()}
-
-    services["shop-a"]["silence_alerts"] = False
+    services["shop-a"]["always_alerts"] = ["never_seen"]
     page = sw.results_markdown({**trained["report"], "services": services})
-    assert "always alerts in shop-b, which wrote" in page
+    assert "a minute without a line, in shop-b: no normal minute had one." in page
+    assert "never written in training, in shop-a, shop-b: no normal minute had one." in page
 
-    services["shop-b"]["silence_alerts"] = False
+    services["shop-b"]["always_alerts"] = []
     page = sw.results_markdown({**trained["report"], "services": services})
-    assert "always alerts in no service, since each had a normal minute without one." in page
+    assert "a line, in no service: each had a normal minute like that." in page
 
 
 def test_an_unusual_held_out_minute_is_reported_but_never_sets_the_threshold(
