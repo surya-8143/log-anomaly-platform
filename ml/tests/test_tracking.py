@@ -103,6 +103,13 @@ def test_git_commit_is_a_full_hash_or_unknown() -> None:
     assert commit is None or len(commit) == 40
 
 
+def test_an_image_says_itself_which_commit_it_is(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("GIT_COMMIT", "c" * 40)
+    assert git_commit() == "c" * 40
+    monkeypatch.setenv("GIT_COMMIT", "")  # an image that was built by hand
+    assert git_commit() != ""
+
+
 # ---------------------------------------------------------------- logging
 
 

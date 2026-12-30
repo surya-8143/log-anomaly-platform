@@ -51,14 +51,26 @@ def test_nothing_is_published_beyond_this_machine() -> None:
 
 
 def test_our_images_are_all_looked_at() -> None:
-    assert len(DOCKERFILES) == 10
+    assert len(DOCKERFILES) == 11
     found = {
         path.relative_to(ROOT).as_posix()
-        for folder in ("services", "dashboard", "deploy")
+        for folder in ("services", "dashboard", "deploy", "ml")
         for path in (ROOT / folder).rglob("Dockerfile*")
         if "node_modules" not in path.parts
     }
     assert found == set(DOCKERFILES)
+
+
+def test_a_retrained_model_can_say_which_code_trained_it() -> None:
+    """The image has no git to ask, so the release tells it the commit that it builds."""
+    release = yaml.safe_load((ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8"))
+    (build,) = [
+        step for step in release["jobs"]["build"]["steps"] if " build" in step.get("run", "")
+    ]
+    assert build["env"]["GIT_COMMIT"] == "${{ needs.commit.outputs.commit }}"
+    assert OURS["retraining"]["build"]["args"] == {"GIT_COMMIT": "${GIT_COMMIT:-}"}
+    text = (ROOT / "ml/Dockerfile").read_text(encoding="utf-8")
+    assert "\nARG GIT_COMMIT=\nENV GIT_COMMIT=$GIT_COMMIT\n" in text
 
 
 @pytest.mark.parametrize("path", DOCKERFILES)

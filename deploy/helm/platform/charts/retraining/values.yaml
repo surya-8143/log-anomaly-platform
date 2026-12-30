@@ -1,0 +1,30 @@
+env:
+  PLATFORM_DATABASE_URL: postgresql://platform:$(PLATFORM_DB_PASSWORD)@platform-db:5432/platform
+  MLFLOW_TRACKING_URI: http://mlflow:5000
+secrets:
+  PLATFORM_DB_PASSWORD: platform-db-password
+# In UTC. --wait: the rules of the network let a new pod through some seconds after it starts.
+jobs:
+  # New models from the last four weeks, if they beat those that run (ADR 0105). An hour after
+  # the backup. If the machine was off then: as soon as it is back, within half a day.
+  retrain:
+    schedule: "30 21 * * 6" # Sunday, 3 o'clock in India
+    args: [logad, retrain, --params, params.yaml, --work-dir, /tmp/retraining, --wait, "120"]
+    late: 43200
+    longest: 1800
+    tries: 3
+  # Whether a new model has been on trial for a day, and what comes of it (ADR 0106). Mostly
+  # there is nothing to decide, which takes some seconds.
+  promote:
+    schedule: "7 * * * *"
+    args: [logad, promote, --params, params.yaml, --wait, "120"]
+    late: 1800
+    longest: 900
+    tries: 1 # there is another one in an hour
+resources:
+  requests: { cpu: 100m, memory: 256Mi }
+  limits: { memory: 1536Mi } # four weeks of minutes take 0.8 GB
+network:
+  to:
+    platform-db: 5432
+    mlflow: 5000

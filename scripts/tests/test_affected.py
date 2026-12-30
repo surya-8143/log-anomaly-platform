@@ -146,7 +146,9 @@ def test_several_files_affect_what_each_does() -> None:
         ("deploy/tests/stack_testing.py", False, True),
         ("services/detector/tests/test_detect.py", False, False),
         ("dashboard/src/pages/models.test.tsx", False, False),
-        ("ml/src/logad/models.py", False, False),
+        ("ml/src/logad/retrain.py", True, False),  # in the retraining's image
+        ("ml/tests/test_gate.py", False, False),
+        ("ml/dvc.yaml", False, False),
     ],
 )
 def test_images_and_the_end_to_end_tests_follow_what_runs(
@@ -154,6 +156,21 @@ def test_images_and_the_end_to_end_tests_follow_what_runs(
 ) -> None:
     found = plan([path])
     assert (found.images, found.e2e) == (images, e2e)
+
+
+def test_the_images_follow_every_file_that_the_retrainings_is_made_of() -> None:
+    """Its folder holds much more: the research, which no image has."""
+    text = (ROOT / "ml/Dockerfile").read_text(encoding="utf-8")
+    copied = [
+        path
+        for line in re.findall(r"^COPY (?!--from)(.+) \S+$", text, flags=re.M)
+        for path in line.split()
+    ]
+    assert {"uv.lock", "ml/src", "ml/params.yaml"} <= set(copied)
+    copied.remove("ml/README.md")  # only has to be there, or uv does not build the package
+    for path in (*copied, "ml/Dockerfile"):
+        inside = path if (ROOT / path).is_file() else f"{path}/pyproject.toml"
+        assert plan([inside]).images, path
 
 
 def test_the_end_to_end_tests_follow_every_file_their_stack_reads() -> None:

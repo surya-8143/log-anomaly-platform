@@ -22,6 +22,6 @@ resources:
   limits: { memory: 1Gi }
 volume: { path: /mlartifacts, size: 2Gi }
 network:
-  from: [detector, platform-api]
+  from: [detector, platform-api, retraining]
   to:
     mlflow-db: 5432

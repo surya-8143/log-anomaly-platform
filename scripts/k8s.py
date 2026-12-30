@@ -311,12 +311,14 @@ PATIENCE = "--timeout=300s"
 
 
 def wait() -> None:
-    """Until all of it is ready."""
+    """Until all of it is ready. What runs at certain times is none of it (ADR 0107): such a run
+    may be at work just now, or have failed last night."""
     kinds = "deployments,statefulsets,daemonsets,jobs"
+    asked = ("get", kinds, "--selector=!timed", "--output=name")
     started = [
         (release, what)
         for release in RELEASES
-        for what in kubectl("--namespace", release, "get", kinds, "--output=name").split()
+        for what in kubectl("--namespace", release, *asked).split()
     ]
     try:
         for_each(lambda one: rolled_out(*one), started)

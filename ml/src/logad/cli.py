@@ -291,6 +291,12 @@ def _build_parser() -> argparse.ArgumentParser:
         " the champion, or is dropped (ADR 0106)",
     )
     promote.add_argument("--dry-run", action="store_true", help="only say what would be done")
+    for command in (retrain, promote):
+        command.add_argument(
+            "--wait", type=float, default=0.0, metavar="SECONDS",
+            help="how long platform-db and MLflow may take to answer: for a run that nobody"
+            " watches (ADR 0107)",
+        )  # fmt: skip
     promote.add_argument("--params", type=Path, help="settings file (retraining)")
     promote.add_argument(
         "--database-url",
@@ -600,19 +606,20 @@ def _retrain(args: argparse.Namespace) -> int:
     from logad.shop import DEFAULT_DATABASE_URL, ExportError, UnreachableError
     from logad.shop_traces import TraceSettings
     from logad.shop_windows import WindowSettings
-    from logad.tracking import server_is_up, tracking_uri
+    from logad.training_data import NothingKeptError
+    from logad.unattended import BusyError
 
     if args.incidents_are_normal and args.since is None:
         print("--incidents-are-normal needs --since: the time the shop was changed")
         return 1
-    uri = tracking_uri()
-    if uri is None or not server_is_up(uri):
-        print("MLflow is not reachable: start it with `task up PROFILES=ml` (MLFLOW_TRACKING_URI)")
+    database_url = args.database_url or DEFAULT_DATABASE_URL
+    uri = _mlflow(database_url, args.wait)
+    if uri is None:
         return 1
     params = load_params(args.params)
     try:
         report = retrain(
-            args.database_url or DEFAULT_DATABASE_URL,
+            database_url,
             args.work_dir,
             uri=uri,
             settings=RetrainSettings.from_mapping(params.get("retraining")),
@@ -627,10 +634,10 @@ def _retrain(args: argparse.Namespace) -> int:
             raise
         print(f"logad retrain needs {error.name}: uv sync --all-packages --all-extras")
         return 1
-    except NotEnoughDataError as error:  # an answer, not a failure
+    except (NothingKeptError, NotEnoughDataError) as error:  # an answer, not a failure
         print(f"not trained: {error}")
         return 0
-    except (ExportError, NoChampionError, UnreachableError) as error:
+    except (BusyError, ExportError, NoChampionError, UnreachableError) as error:
         print(f"not trained: {error}")
         return 1
     print(
@@ -644,21 +651,36 @@ def _retrain(args: argparse.Namespace) -> int:
     return 0
 
 
+def _mlflow(database_url: str, wait_s: float) -> str | None:
+    """Where MLflow is, once it answers, and platform-db too if there is time to wait. None,
+    and a word about it, if MLflow does not."""
+    from logad.tracking import server_is_up, tracking_uri
+    from logad.unattended import wait_until_up
+
+    uri = tracking_uri()
+    if uri is not None and wait_s > 0:
+        wait_until_up(uri, database_url, wait_s)
+    if uri is None or not server_is_up(uri):
+        print("MLflow is not reachable: start it with `task up PROFILES=ml` (MLFLOW_TRACKING_URI)")
+        return None
+    return uri
+
+
 def _promote(args: argparse.Namespace) -> int:
     """Decide about the challengers after their time beside the champions (ADR 0106)."""
     from logad.params import load_params
     from logad.promotion import promote
     from logad.retrain import RetrainSettings
     from logad.shop import DEFAULT_DATABASE_URL, ExportError, UnreachableError
-    from logad.tracking import server_is_up, tracking_uri
+    from logad.unattended import BusyError
 
-    uri = tracking_uri()
-    if uri is None or not server_is_up(uri):
-        print("MLflow is not reachable: start it with `task up PROFILES=ml` (MLFLOW_TRACKING_URI)")
+    database_url = args.database_url or DEFAULT_DATABASE_URL
+    uri = _mlflow(database_url, args.wait)
+    if uri is None:
         return 1
     try:
         answers = promote(
-            args.database_url or DEFAULT_DATABASE_URL,
+            database_url,
             uri=uri,
             settings=RetrainSettings.from_mapping(load_params(args.params).get("retraining")),
             dry_run=args.dry_run,
@@ -668,7 +690,7 @@ def _promote(args: argparse.Namespace) -> int:
             raise
         print("logad promote needs psycopg: uv sync --all-packages --all-extras")
         return 1
-    except (ExportError, UnreachableError) as error:
+    except (BusyError, ExportError, UnreachableError) as error:
         print(f"nothing decided: {error}")
         return 1
     would = "would be " if args.dry_run else ""

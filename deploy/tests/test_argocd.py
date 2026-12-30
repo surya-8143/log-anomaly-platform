@@ -24,7 +24,7 @@ HOST = "logs.example.org"
 COMMIT = "c" * 40
 OURS = {service: f"{release.REGISTRY}/{service}:{COMMIT}@sha256:{'d' * 64}" for service in (
     "chaos-controller", "correlator", "dashboard", "detector", "log-ingestor", "mlflow",
-    "platform-api", "shop-orders", "shop-payments", "shop-storefront",
+    "platform-api", "retraining", "shop-orders", "shop-payments", "shop-storefront",
 )}  # fmt: skip
 Documents = list[dict[str, Any]]
 

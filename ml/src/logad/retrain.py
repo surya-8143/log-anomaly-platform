@@ -24,6 +24,7 @@ from __future__ import annotations
 import json
 import shutil
 from collections.abc import Callable, Mapping
+from contextlib import nullcontext
 from dataclasses import asdict, dataclass, fields, replace
 from datetime import datetime, timedelta
 from functools import partial
@@ -52,6 +53,7 @@ from logad.shop_registry import (
 from logad.shop_traces import FetchedTraces, Lookup, TraceSettings
 from logad.shop_windows import FetchedWindows, WindowSettings
 from logad.training_data import Kept, TrainingSet, build_training, read_training
+from logad.unattended import alone
 
 WINDOWS, TRACES = shop_windows.REGISTERED_MODEL, shop_traces.REGISTERED_MODEL
 REPORT = "report.json"
@@ -425,21 +427,22 @@ def retrain(
     """All of it, from platform-db to MLflow; returns the report, which also goes to
     `work_dir`. With `dry_run` nothing is registered."""
     settings = settings or RetrainSettings()
-    kept = read_training(database_url, margin_s, since)
-    training = build_training(kept, incidents_are_normal=incidents_are_normal)
-    data = split(kept, training, settings)
-    for name in (WINDOWS, TRACES, "champion"):  # an earlier run's files are not this one's
-        shutil.rmtree(work_dir / name, ignore_errors=True)
-    outcomes = compete(
-        data,
-        fetch_champions(work_dir, uri=uri),
-        work_dir,
-        settings,
-        window_settings or WindowSettings(),
-        trace_settings or TraceSettings(),
-    )
-    if not dry_run:
-        outcomes = [record(outcome, database_url, uri=uri) for outcome in outcomes]
+    with nullcontext() if dry_run else alone(database_url):
+        kept = read_training(database_url, margin_s, since)
+        training = build_training(kept, incidents_are_normal=incidents_are_normal)
+        data = split(kept, training, settings)
+        for name in (WINDOWS, TRACES, "champion"):  # an earlier run's files are not this one's
+            shutil.rmtree(work_dir / name, ignore_errors=True)
+        outcomes = compete(
+            data,
+            fetch_champions(work_dir, uri=uri),
+            work_dir,
+            settings,
+            window_settings or WindowSettings(),
+            trace_settings or TraceSettings(),
+        )
+        if not dry_run:
+            outcomes = [record(outcome, database_url, uri=uri) for outcome in outcomes]
     report = {
         "source": where(database_url),
         "since": kept.period.since.isoformat(),

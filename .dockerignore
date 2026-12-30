@@ -18,6 +18,10 @@
 !libs/
 !services/
 
+# The retraining's image (ADR 0107): logad and its settings, never its data.
+!ml/src/
+!ml/params.yaml
+
 # The dashboard's image (ADR 0072): its code, and the message contracts' types it imports.
 !dashboard/
 !contracts/package.json

@@ -8,3 +8,4 @@ global:
     chaos-controller: log-anomaly-platform/chaos-controller:local
     platform-api: log-anomaly-platform/platform-api:local
     dashboard: log-anomaly-platform/dashboard:local
+    retraining: log-anomaly-platform/retraining:local

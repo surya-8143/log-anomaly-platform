@@ -568,60 +568,10 @@ does not know the password. */}}
   "secrets" (dict "PGPASSWORD" .Values.secrets.POSTGRES_PASSWORD) }}
 {{- $send := dict "resources" $small "image" $backups.image
   "env" (dict "DATABASE" .Chart.Name) "secrets" (dict "BACKUP_URL" "backup-url") -}}
-apiVersion: batch/v1
-kind: CronJob
-metadata:
-  name: {{ $name }}
-  namespace: {{ .Release.Namespace }}
-  labels:
-    {{- $labels | nindent 4 }}
-spec:
-  schedule: {{ $backups.schedule | quote }}
-  timeZone: Etc/UTC
-  concurrencyPolicy: Forbid
-  # If the machine was off at that time: as soon as it is back, within half a day.
-  startingDeadlineSeconds: 43200
-  successfulJobsHistoryLimit: 1
-  failedJobsHistoryLimit: 3
-  jobTemplate:
-    spec:
-      backoffLimit: 5 # each try waits twice as long as the last
-      activeDeadlineSeconds: 7200
-      template:
-        metadata:
-          labels:
-            {{- $labels | nindent 12 }}
-        spec:
-          {{- include "library.pod" (dict "chart" .) | nindent 10 }}
-            - name: copy
-              emptyDir: {sizeLimit: 5Gi}
-          restartPolicy: Never
-          initContainers:
-            - name: dump
-              # The rules of the network let a new pod through some seconds after it starts, and each
-              # try is a new pod.
-              command:
-                - sh
-                - -euc
-                - |
-                  for _ in $(seq 60); do pg_isready --quiet && break; sleep 1; done
-                  pg_dump --format=custom --no-password --file=/copy/dump
-                  {{- range .Values.backup.without }} --exclude-table-data={{ . | squote }}{{ end }}
-              {{- include "library.container" (dict "chart" . "settings" $dump) | nindent 14 }}
-                - {name: copy, mountPath: /copy}
-          containers:
-            - name: send
-              # The address is a secret, so it is not in the command, where others could see it.
-              command:
-                - sh
-                - -euc
-                - |
-                  file="$DATABASE/$(date -u +%Y-%m-%dT%H%MZ).dump"
-                  printf 'url = "%s%s"' "$BACKUP_URL" "$file" |
-                    curl --config - --upload-file /copy/dump --fail --silent --show-error --retry 5 --retry-connrefused --max-time 1800
-                  echo "sent $file, $(wc -c < /copy/dump) bytes"
-              {{- include "library.container" (dict "chart" . "settings" $send) | nindent 14 }}
-                - {name: copy, mountPath: /copy, readOnly: true}
+{{- /* If the machine was off at that time: as soon as it is back, within half a day. */}}
+{{- $when := dict "schedule" $backups.schedule "late" 43200 "longest" 7200 "tries" 5 }}
+{{- $pod := include "library.backupPod" (dict "chart" . "dump" $dump "send" $send) }}
+{{- include "library.timed" (dict "chart" . "name" $name "labels" $labels "when" $when "pod" $pod) }}
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -644,6 +594,117 @@ spec:
       ports:
         - {port: {{ .Values.port }}}
     {{- include "library.internet" . | nindent 4 }}
+{{- end }}
+
+
+{{- define "library.backupPod" -}}
+{{- include "library.pod" (dict "chart" .chart) }}
+  - name: copy
+    emptyDir: {sizeLimit: 5Gi}
+restartPolicy: Never
+initContainers:
+  - name: dump
+    # The rules of the network let a new pod through some seconds after it starts, and each
+    # try is a new pod.
+    command:
+      - sh
+      - -euc
+      - |
+        for _ in $(seq 60); do pg_isready --quiet && break; sleep 1; done
+        pg_dump --format=custom --no-password --file=/copy/dump
+        {{- range .chart.Values.backup.without }} --exclude-table-data={{ . | squote }}{{ end }}
+    {{- include "library.container" (dict "chart" .chart "settings" .dump) | nindent 4 }}
+      - {name: copy, mountPath: /copy}
+containers:
+  - name: send
+    # The address is a secret, so it is not in the command, where others could see it.
+    command:
+      - sh
+      - -euc
+      - |
+        file="$DATABASE/$(date -u +%Y-%m-%dT%H%MZ).dump"
+        printf 'url = "%s%s"' "$BACKUP_URL" "$file" |
+          curl --config - --upload-file /copy/dump --fail --silent --show-error --retry 5 --retry-connrefused --max-time 1800
+        echo "sent $file, $(wc -c < /copy/dump) bytes"
+    {{- include "library.container" (dict "chart" .chart "settings" .send) | nindent 4 }}
+      - {name: copy, mountPath: /copy, readOnly: true}
+{{- end }}
+
+
+{{/* What runs at certain times. `when`: schedule, as in cron and in UTC; late: how many seconds
+after that it may still begin; longest: how many it may take; tries: how often it is tried
+again. */}}
+{{- define "library.timed" -}}
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ .name }}
+  namespace: {{ .chart.Release.Namespace }}
+  labels:
+    {{- .labels | nindent 4 }}
+spec:
+  schedule: {{ .when.schedule | quote }}
+  timeZone: Etc/UTC
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: {{ .when.late | int }}
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    metadata:
+      # So that `task k8s:up` can tell such a run from what it has to wait for (scripts/k8s.py).
+      labels: {app.kubernetes.io/name: {{ .name }}, timed: "yes"}
+    spec:
+      backoffLimit: {{ .when.tries | int }} # each try waits twice as long as the last
+      activeDeadlineSeconds: {{ .when.longest | int }}
+      template:
+        metadata:
+          labels:
+            {{- .labels | nindent 12 }}
+        spec:
+          {{- .pod | nindent 10 }}
+{{- end }}
+
+
+{{/*
+What runs at certain times and then ends (ADR 0107), instead of a service: a CronJob for each of
+`jobs`, and one NetworkPolicy for them all. A chart's templates/jobs.yaml is one line,
+
+  {{ include "library.timetable" . }}
+
+and its values.yaml has
+
+  jobs       by name: schedule, late, longest and tries, as library.timed takes them, and args,
+             what it is started with
+  image, env, secrets, resources, network.to   as for a service, and the same for all of them
+*/}}
+{{- define "library.timetable" -}}
+{{- range $key := keys .Values | sortAlpha }}
+{{- if not (has $key (list "global" "image" "env" "secrets" "jobs" "resources" "network")) }}
+{{- fail (printf "%s: no such setting: %s" $.Chart.Name $key) }}
+{{- end }}
+{{- end }}
+{{- $labels := include "library.labels" (dict "chart" . "name" .Chart.Name) }}
+{{- range $name, $job := .Values.jobs }}
+{{- range $key := list "schedule" "args" "late" "longest" "tries" }}
+{{- if not (hasKey $job $key) }}
+{{- fail (printf "%s: the job %s needs %s" $.Chart.Name $name $key) }}
+{{- end }}
+{{- end }}
+{{- $pod := include "library.timetablePod" (dict "chart" $ "job" $job) }}
+{{ include "library.timed" (dict "chart" $ "name" (printf "%s-%s" $.Chart.Name $name) "labels" $labels "when" $job "pod" $pod) }}
+---
+{{- end }}
+{{ include "library.networkPolicy" . }}
+{{- end }}
+
+
+{{- define "library.timetablePod" -}}
+{{- include "library.pod" (dict "chart" .chart) }}
+restartPolicy: Never
+containers:
+  - name: {{ .chart.Chart.Name }}
+    args: {{ toJson .job.args }}
+    {{- include "library.container" (dict "chart" .chart "settings" .chart.Values) | nindent 4 }}
 {{- end }}
 
 

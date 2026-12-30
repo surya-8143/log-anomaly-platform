@@ -2675,20 +2675,26 @@ source = { editable = "ml" }
 dependencies = [
     { name = "joblib" },
     { name = "log-templates" },
-    { name = "matplotlib" },
     { name = "mlflow-skinny" },
     { name = "numpy" },
     { name = "onnxruntime" },
     { name = "pandera", extra = ["polars"] },
     { name = "polars" },
-    { name = "pyarrow" },
     { name = "pyyaml" },
     { name = "scikit-learn" },
     { name = "scipy" },
 ]
 
 [package.optional-dependencies]
+benchmark = [
+    { name = "matplotlib" },
+    { name = "pyarrow" },
+]
 platform = [
+    { name = "psycopg", extra = ["binary"] },
+]
+retraining = [
+    { name = "onnx" },
     { name = "psycopg", extra = ["binary"] },
 ]
 train = [
@@ -2702,23 +2708,25 @@ train = [
 requires-dist = [
     { name = "joblib", specifier = ">=1.6.0" },
     { name = "log-templates", editable = "libs/log-templates" },
-    { name = "matplotlib", specifier = ">=3.11.2" },
+    { name = "logad", extras = ["platform"], marker = "extra == 'retraining'" },
+    { name = "matplotlib", marker = "extra == 'benchmark'", specifier = ">=3.11.2" },
     { name = "mlflow-skinny", specifier = ">=3.18.1" },
     { name = "numpy", specifier = ">=2.5.5" },
+    { name = "onnx", marker = "extra == 'retraining'", specifier = ">=1.23.2" },
     { name = "onnx", marker = "extra == 'train'", specifier = ">=1.23.2" },
     { name = "onnxruntime", specifier = ">=1.32.0" },
     { name = "onnxscript", marker = "extra == 'train'", specifier = ">=0.7.0" },
     { name = "pandera", extras = ["polars"], specifier = ">=0.36.0" },
     { name = "polars", specifier = ">=2.2.0" },
     { name = "psycopg", extras = ["binary"], marker = "extra == 'platform'", specifier = ">=3.3.10" },
-    { name = "pyarrow", specifier = ">=26.0.1" },
+    { name = "pyarrow", marker = "extra == 'benchmark'", specifier = ">=26.0.1" },
     { name = "pyyaml", specifier = ">=6" },
     { name = "scikit-learn", specifier = ">=1.10.0" },
     { name = "scipy", specifier = ">=1.18.1" },
     { name = "torch", marker = "sys_platform == 'linux' and extra == 'train'", specifier = ">=2.15.0", index = "https://download.pytorch.org/whl/cpu" },
     { name = "torch", marker = "sys_platform != 'linux' and extra == 'train'", specifier = ">=2.15.0" },
 ]
-provides-extras = ["platform", "train"]
+provides-extras = ["benchmark", "platform", "retraining", "train"]
 
 [[package]]
 name = "mako"

@@ -1,0 +1,4 @@
+apiVersion: v2
+name: retraining
+description: Trains the shop's models again every week, and decides about the new ones after their trial (Python, ADR 0107).
+version: 0.1.0

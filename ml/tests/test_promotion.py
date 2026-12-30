@@ -306,8 +306,11 @@ def test_a_version_the_detector_refused_is_dropped_at_once(
         detector.save_model_events(
             [
                 ModelEvent(T0, WINDOWS, "shadow", 2, detail="beside version 1"),
-                ModelEvent(T0, WINDOWS, "refused", 2, detail="ModelError: no services"),
-                ModelEvent(T0, WINDOWS, "refused", 1, detail="another version"),
+                ModelEvent(T0, WINDOWS, "refused", 2, "2" * 64, detail="ModelError: no services"),
+                ModelEvent(T0, WINDOWS, "refused", 1, "1" * 64, detail="another version"),
+                # Of an MLflow that was lost: other files with the same number.
+                ModelEvent(T0, WINDOWS, "refused", 2, "9" * 64, detail="another model"),
+                ModelEvent(T0, TRACES, "refused", 2, "9" * 64, detail="another model"),
             ]
         )
     finally:
