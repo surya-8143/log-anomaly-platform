@@ -171,3 +171,4 @@ The questions people ask most:
 - [0100](0100-sealed-secrets.md) The server's passwords are in the repository, encrypted
 - [0101](0101-only-our-images.md) The server runs only images that our release signed
 - [0102](0102-nightly-backups.md) Every night the databases are copied to a storage that the server cannot read
+- [0110](0110-a-link-from-the-laptop.md) A link from the laptop

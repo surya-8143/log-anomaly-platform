@@ -73,6 +73,7 @@ READS: dict[str, tuple[str, ...]] = {
         "dashboard/nginx.conf",
         "dashboard/api.conf.template",
         "dashboard/Dockerfile",
+        "contracts/openapi.json",
     ),
     # It copies a database and puts it back with the owner's command, and has the same nginx.
     "deploy/tests/test_backups.py": ("scripts/server.py", "dashboard/Dockerfile"),
