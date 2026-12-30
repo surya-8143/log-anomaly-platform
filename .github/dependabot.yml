@@ -33,6 +33,9 @@ updates:
       # typescript-eslint 8 supports only TypeScript < 6.1 (see docs/adr/0002).
       - dependency-name: typescript
         versions: [">=6.1"]
+      # The types of Node 24, which we run (.nvmrc): newer ones know functions that it lacks.
+      - dependency-name: "@types/node"
+        update-types: [version-update:semver-major]
     commit-message:
       prefix: chore(deps)
 
