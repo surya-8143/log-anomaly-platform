@@ -1,6 +1,6 @@
 # 41. The incident correlator: one incident at a time, resolved by the detector's progress
 
-- **Status:** Accepted
+- **Status:** Accepted (since ADR 0109 it asks itself where to read on)
 - **Date:** 2026-12-21
 
 ## Context

@@ -1,6 +1,6 @@
 # 37. The detector service: one reader of every partition, the slowest partition's clock, and an outbox
 
-- **Status:** Accepted (the clock's end-of-partition rule is replaced by ADR 0039's progress markers)
+- **Status:** Accepted (the clock's end-of-partition rule is replaced by ADR 0039's progress markers; since ADR 0109 it asks itself where to read on)
 - **Date:** 2026-12-21
 
 ## Context
