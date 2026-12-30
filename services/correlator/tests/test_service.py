@@ -38,6 +38,7 @@ from correlator_testing import (
 from ingestor_testing import Database, Kafka, wait_until
 from py_common.contracts import Anomaly, IncidentEvent
 from py_common.logs import configure_logging
+from unready_testing import Unready
 
 GROUP = "correlator"
 
@@ -185,6 +186,15 @@ def test_a_restart_carries_on_with_the_open_incident_and_drops_repeats(
     assert (incident["incident_id"], incident["status"]) == (first.anomaly_id, "resolved")
     assert incident["windows"] == 2
     assert [kind for _, kind, _ in surroundings.events()] == ["opened", "escalated", "resolved"]
+
+
+def test_it_reads_although_redpanda_was_not_ready_at_first(surroundings: Surroundings) -> None:
+    """As on a new installation, where it once went on without ever reading, and healthy."""
+    surroundings.send(window(ORDERS, minute=1), T0 + 6 * MINUTE)
+    with Unready(surroundings.kafka.brokers, times=2) as redpanda:
+        surroundings.run_until_read(kafka_brokers=redpanda.brokers)
+    assert redpanda.asked > 2
+    assert [row["status"] for row in surroundings.incidents()] == ["resolved"]
 
 
 def test_it_stops_at_once_if_its_topic_is_missing(surroundings: Surroundings) -> None:

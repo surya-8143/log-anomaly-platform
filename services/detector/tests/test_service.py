@@ -64,6 +64,7 @@ from logad.retrain import RetrainSettings
 from logad.shop_registry import CHALLENGER, aliases, register_folder
 from py_common import progress
 from py_common.contracts import Anomaly, DetectorProgress, IngestProgress
+from unready_testing import Unready
 
 GROUP = "detector"
 PARTITIONS = 3  # logs.parsed's, as in Compose
@@ -134,7 +135,7 @@ class Surroundings:
             )
         assert detector.error is None
 
-    def run_until_clock(self, watermark: datetime | None) -> None:
+    def run_until_clock(self, watermark: datetime | None, **changes: Any) -> None:
         """Runs the detector until its clock is at `watermark`, then stops it."""
         assert watermark is not None
         metrics.WATERMARK.set(0)  # not a previous run's
@@ -142,7 +143,8 @@ class Surroundings:
             lambda: (
                 REGISTRY.get_sample_value("detector_watermark_timestamp_seconds")
                 == watermark.timestamp()
-            )
+            ),
+            **changes,
         )
 
     def unread(self) -> int:
@@ -366,6 +368,19 @@ def test_a_restart_reads_on_from_where_it_stopped(surroundings: Surroundings) ->
     stored = {row["anomaly_id"] for row in surroundings.stored()}
     assert stored == {a.anomaly_id for a in first.found + second.found}
     assert sorted(s.value["anomaly_id"] for s in surroundings.sent()) == sorted(stored)
+
+
+def test_it_reads_although_redpanda_was_not_ready_at_first(surroundings: Surroundings) -> None:
+    """As on a new installation, where it could go on without ever reading, and healthy."""
+    lines = lines_of(shop_rows(T0, 4, seed=4, broken=[2]))
+    expected = core(surroundings.trained, lines)
+    surroundings.send(lines)
+    with Unready(surroundings.kafka.brokers, times=2) as redpanda:
+        surroundings.run_until_clock(expected.watermark, kafka_brokers=redpanda.brokers)
+    assert redpanda.asked > 2
+    assert {row["anomaly_id"] for row in surroundings.stored()} == {
+        a.anomaly_id for a in expected.found
+    }
 
 
 def test_the_drift_is_known_at_once_after_a_restart(surroundings: Surroundings) -> None:

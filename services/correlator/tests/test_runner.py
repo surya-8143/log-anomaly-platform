@@ -10,14 +10,16 @@ from collections import deque
 from collections.abc import Collection
 from datetime import datetime
 from typing import Literal
+from unittest.mock import Mock
 
 import pytest
 from confluent_kafka import KafkaError, KafkaException, Message, TopicPartition
 from prometheus_client import REGISTRY
 
+from correlator import runner
 from correlator.config import Settings
 from correlator.correlate import Changes, Correlator, Incident
-from correlator.runner import Every, loop
+from correlator.runner import Every, loop, places
 from correlator_testing import MINUTE, NOW, ORDERS, PAYMENTS, T0, marker_json, trace, window
 from py_common import progress
 from py_common.contracts import Anomaly
@@ -236,3 +238,77 @@ def test_a_chore_runs_at_once_then_no_more_often_than_asked() -> None:
         chore()
 
     assert calls == [0.0, 5.0, 10.5]
+
+
+class FakePositions:
+    """Kafka's answers to where a group has read to, one after the other; the last one stays."""
+
+    def __init__(self, *answers: dict[int, int] | KafkaError) -> None:
+        self._answers = list(answers)
+        self.asked = 0
+
+    def committed(self, partitions: list[TopicPartition], timeout: float) -> list[TopicPartition]:
+        self.asked += 1
+        answer = self._answers.pop(0) if len(self._answers) > 1 else self._answers[0]
+        if isinstance(answer, KafkaError):
+            raise KafkaException(answer)
+        return [TopicPartition(p.topic, p.partition, answer[p.partition]) for p in partitions]
+
+    def get_watermark_offsets(self, partition: TopicPartition, timeout: float) -> tuple[int, int]:
+        return 100 + partition.partition, 200 + partition.partition
+
+
+NOT_READY = KafkaError(KafkaError.NOT_COORDINATOR)
+NOTHING_MARKED = -1001
+
+
+def read_on(kafka: FakePositions, start_from: Literal["latest", "earliest"]) -> list[int]:
+    found = places(kafka, "a.topic", [0, 1], start_from, threading.Event())
+    assert [(p.topic, p.partition) for p in found] == [("a.topic", 0), ("a.topic", 1)]
+    return [p.offset for p in found]
+
+
+@pytest.mark.parametrize(("start_from", "offset"), [("earliest", 101), ("latest", 201)])
+def test_it_reads_on_after_what_is_marked_or_from_where_a_new_group_starts(
+    start_from: Literal["latest", "earliest"], offset: int
+) -> None:
+    assert read_on(FakePositions({0: 0, 1: NOTHING_MARKED}), start_from) == [0, offset]
+
+
+def test_it_asks_again_while_kafka_is_not_ready_to_say_where(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(runner, "ASK_AGAIN_S", 0.0)
+    kafka = FakePositions(NOT_READY, NOT_READY, {0: 7, 1: 8})
+    assert read_on(kafka, "latest") == [7, 8]
+    assert kafka.asked == 3
+
+
+def test_it_stops_if_kafka_never_says_where_to_read_on(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The service starts again then, and says so; reading nothing would look like peace."""
+    monkeypatch.setattr(runner, "ASK_AGAIN_S", 0.0)
+    monkeypatch.setattr(runner, "READY_WITHIN_S", 0.05)
+    with pytest.raises(KafkaException, match="NOT_COORDINATOR"):
+        read_on(FakePositions(NOT_READY), "latest")
+
+
+def test_an_error_about_one_partition_is_no_position() -> None:
+    class OneRefused(FakePositions):
+        def committed(
+            self, partitions: list[TopicPartition], timeout: float
+        ) -> list[TopicPartition]:
+            found = super().committed(partitions, timeout)
+            if self.asked == 1:
+                refused = Mock(spec=TopicPartition, partition=1, offset=5, error=NOT_READY)
+                return [found[0], refused]
+            return found
+
+    kafka = OneRefused({0: 7, 1: 8})
+    assert read_on(kafka, "latest") == [7, 8]
+    assert kafka.asked == 2
+
+
+def test_told_to_stop_it_does_not_wait_for_kafka() -> None:
+    stop = threading.Event()
+    stop.set()
+    assert places(FakePositions(NOT_READY), "a.topic", [0], "latest", stop) == []
