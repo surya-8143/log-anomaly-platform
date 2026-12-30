@@ -34,7 +34,7 @@ sequenceDiagram
 4. **The detector** counts lines per service and minute, and gathers the lines of each request. It judges a minute 15 seconds after its end, and a request when it has finished ([ADR 0035](adr/0035-detector-core.md)).
 5. **The correlator** keeps at most one incident open. Every anomaly joins it, and it ends after 3 minutes in which nothing unusual was found ([ADR 0041](adr/0041-incident-correlator.md)).
 
-**Time is the lines' own,** never the clock on the wall. After a break of ten minutes the detector judges those ten minutes as if they were now, with the same result. So a slow machine makes detection late, but not wrong.
+**Time is the lines' own,** never the clock on the wall. After a break of ten minutes the detector judges those ten minutes as if they were now, with the same result. So a slow detector is late, but not wrong. A slow shop is another matter: when the machine under it is overloaded, its answers really take longer, and the detector says so.
 
 ## The services
 
