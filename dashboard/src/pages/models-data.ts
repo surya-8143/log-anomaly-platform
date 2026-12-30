@@ -231,7 +231,7 @@ export function retrainingState(run: Retraining): CameOfIt[] {
         return {
           level: result.passed ? "good" : null,
           label: result.passed
-            ? `${result.model}: ${version} beat ${champion} and is on trial`
+            ? `${result.model}: ${version} beat ${champion} and went on trial`
             : `${result.model}: ${version} did not beat ${champion}`,
           why: result.why,
         };

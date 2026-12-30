@@ -301,7 +301,7 @@ describe("retrainings", () => {
       { model: "shop_traces", version: 3, champion_version: 2, passed: false, why: "missed one" },
     ];
     expect(retrainingState(run({ results }))).toEqual([
-      { level: "good", label: "shop_windows: v6 beat v5 and is on trial", why: "caught more" },
+      { level: "good", label: "shop_windows: v6 beat v5 and went on trial", why: "caught more" },
       { level: null, label: "shop_traces: v3 did not beat v2", why: "missed one" },
     ]);
     const nameless = { ...results[1]!, version: null, champion_version: null };

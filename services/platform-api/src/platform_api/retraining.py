@@ -43,7 +43,7 @@ class ModelResult(BaseModel):
     model: str
     version: int | None = Field(description="The new version in MLflow")
     champion_version: int | None = Field(description="The one it had to beat")
-    passed: bool = Field(description="Passed its exam: it is on trial from now on")
+    passed: bool = Field(description="Passed its exam, and went on trial beside the champion")
     why: str
 
 

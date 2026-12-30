@@ -1041,7 +1041,7 @@ export interface components {
             champion_version: number | null;
             /**
              * Passed
-             * @description Passed its exam: it is on trial from now on
+             * @description Passed its exam, and went on trial beside the champion
              */
             passed: boolean;
             /** Why */

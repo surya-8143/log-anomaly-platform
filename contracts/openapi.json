@@ -3812,7 +3812,7 @@
           "passed": {
             "type": "boolean",
             "title": "Passed",
-            "description": "Passed its exam: it is on trial from now on"
+            "description": "Passed its exam, and went on trial beside the champion"
           },
           "why": {
             "type": "string",

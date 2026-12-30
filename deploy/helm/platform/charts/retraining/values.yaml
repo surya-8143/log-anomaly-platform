@@ -14,7 +14,7 @@ jobs:
     longest: 1800 # after which the API calls a run cut off (platform_api/retraining.py)
     tries: 3
   # The same, if an admin asked for it on the Models page (ADR 0108). Mostly nobody did, which it
-  # knows after two seconds. A run that failed has answered the request: whoever asked sees why.
+  # knows after some seconds. A run that failed has answered the request: whoever asked sees why.
   asked:
     schedule: "*/5 * * * *"
     args: [logad, retrain, --by=admin, --params=params.yaml, --work-dir=/tmp/work, --wait=120]

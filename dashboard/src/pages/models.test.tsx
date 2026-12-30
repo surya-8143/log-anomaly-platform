@@ -323,7 +323,7 @@ describe("the Models page", () => {
         "Dec 21, 2026, 09:30The admin, here, 1 min 15 s", // folded into it on a phone
         "The admin, here",
         "1 min 15 s",
-        "shop_windows: v2 beat v1 and is on trialfewer false alarms" +
+        "shop_windows: v2 beat v1 and went on trialfewer false alarms" +
           "shop_traces: v3 did not beat v2missed a fault" +
           "trained on 300.0 hours of normal traffic",
       ],

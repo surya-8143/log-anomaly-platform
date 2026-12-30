@@ -16,7 +16,7 @@ The button sits in the dashboard, so its request goes to our API. The API faces 
 
 **1. The API only writes the wish down.** The button "Retrain now" on the page "Models" adds a row to a table, `api.retraining_requests`. The API needs no new right for that. Only the admin has the button, and the API refuses anybody else. One wish can wait at a time.
 
-**2. A job in the cluster looks for a wish every five minutes.** It is the same command as on Sundays, with `--by admin`. If nobody asked, it ends after about two seconds. On a laptop there is no such job: the page says that `task ml:retrain` does it.
+**2. A job in the cluster looks for a wish every five minutes.** It is the same command as on Sundays, with `--by admin`. If nobody asked, it ends after a few seconds. On a laptop there is no such job: the page says that `task ml:retrain` does it.
 
 **3. Every run is a row of `detector.retrainings`:** who asked for it, when it ran, how it ended and why.
 
@@ -35,9 +35,20 @@ A dry run changes nothing and is not kept.
 
 **6. What a failure says is chosen.** Everybody who signs in can read the page, visitors of the demo too. Our own errors are shown in their words, as they are written for people. Of an error from anywhere else only its kind is shown, as its text could hold an address or a password.
 
-**7. A run that was cut off,** for example by a restart of the machine, cannot write how it ended. The next run marks it as failed. Until then the API calls it failed as soon as it is older than the 30 minutes that Kubernetes gives such a job.
+**7. A run that was cut off,** for example by a restart of the machine, cannot write how it ended. The next run marks it as failed. Until then the API calls it failed as soon as it is older than the 30 minutes that Kubernetes gives such a job. For that long it still looks as if it were at work, and the button is off.
 
 ## What was checked
+
+**In a cluster on the laptop,** with the button pressed in a browser:
+
+- **The job came by itself** after 91, 271 and 269 seconds. The page then showed what came of it, without a reload.
+- **Three answers in a row,** as the database filled: "the detector has kept no minutes", then "0 faults of chaos to try the models on, and 6 are needed", and with 28 recorded hours a real training. That took 21 seconds. One new model passed its exam (2.4 false alarms an hour instead of 5.3) and went on trial, the other was turned down.
+- **A look for nothing** took 8 seconds from the start of the job to its end, and 127 MB for that time.
+- **A run that was killed halfway** was not tried again. The next run marked it with "it was cut off", trained, and answered the next wish.
+- **With MLflow away** the job waited two minutes and gave up. The page said "MLflow is not reachable".
+- **A wrong word was found:** an older run still said that its version "is on trial" when a newer one had taken its place. It says "went on trial" now.
+
+**By tests:**
 
 - **Two clicks at the same moment** store one wish: the second waits until the first is stored, and then sees it.
 - **The API's rights:** a test tries the button's request as a visitor, as the demo account and as the admin. Another one makes sure that the API's role can still write to no table but its own.
@@ -49,7 +60,7 @@ A dry run changes nothing and is not kept.
 
 - **The admin waits up to five minutes,** then about a minute for the training. After that the page shows the exam. A new version still needs its day of silent watching ([ADR 0106](0106-shadow-mode-and-promotion.md)): the button cannot skip that.
 - **A retraining replaces the version on trial,** also one that has watched for 23 hours, if a new one passes the exam. That was so before, but a button makes it easier.
-- **A small program starts 288 times a day** and mostly finds nothing. It takes about two seconds and holds no memory in between.
+- **A small program starts 288 times a day** and mostly finds nothing. It takes some seconds and holds no memory in between.
 - **The history also tells of the weeks without faults:** "0 faults of chaos to try the models on, and 6 are needed". So far only a log said that the shop had been too quiet to learn from.
 - **The history is in the nightly backup,** and so are the wishes. Both come from the same copy, so they fit together after a loss.
 - **`logad` on a laptop needs the new detector,** which makes the table. It says so if the table is missing.
