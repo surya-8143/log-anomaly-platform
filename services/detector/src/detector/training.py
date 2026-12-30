@@ -23,11 +23,11 @@ all: a restart loses the open minute, and training leaves out the minutes next t
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
-from detector.windows import ServiceWindow, window_start
+from detector.windows import Row, ServiceWindow, feature_row, window_start
 
 
 @dataclass(frozen=True)
@@ -46,6 +46,12 @@ class TrainingWindow:
     duration_p50_ms: float | None
     duration_p95_ms: float | None
     duration_max_ms: float | None
+
+    def row(self, keys: Sequence[str]) -> Row:
+        """The features of a model trained on `keys`, the same as ``ServiceWindow.row``'s."""
+        counts = [self.lines, self.errors, self.warnings, self.requests, self.server_errors]
+        times = (self.duration_p50_ms, self.duration_p95_ms, self.duration_max_ms)
+        return feature_row(keys, self.keys, counts, [ms or 0.0 for ms in times])
 
 
 @dataclass(frozen=True)

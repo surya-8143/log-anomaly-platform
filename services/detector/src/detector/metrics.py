@@ -99,6 +99,21 @@ REGISTRY_ERRORS = Counter(
     "detector_registry_errors_total",
     "Registry calls that failed (unreachable, or a download cut short): asked again later",
 )
+CHALLENGER_VERSION = Gauge(
+    "detector_challenger_version",
+    "The registry version on trial beside each model's champion (none: no trial)",
+    ["model"],
+)
+SHADOW_MINUTES = Counter(
+    "detector_shadow_minutes_total",
+    "Minutes that a challenger judged beside its champion",
+    ["model"],
+)
+SHADOW_ALERTS = Counter(
+    "detector_shadow_alerting_minutes_total",
+    "Those of them that alerted (champion) or would have (challenger)",
+    ["model", "by"],
+)
 BATCH_SECONDS = Histogram(
     "detector_batch_seconds",
     "Time for one batch: judge, store, send the anomalies, mark as read",

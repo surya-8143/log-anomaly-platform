@@ -1,19 +1,27 @@
-"""What the detector ran, and from when (ADR 0046).
+"""What happened to the models: which the detector ran, and from when (ADR 0046), and how
+new ones fared (ADR 0106).
 
 MLflow's alias says which versions should run; only the detector knows which ones did.
 So every load at start, swap, refused version and fallback to the cache becomes one row
-in `detector.model_events` (store.py), written by the detector alone. The platform API
-reads them to say which version judged a past incident, also after the alias has moved.
+in `detector.model_events` (store.py). The platform API reads them to say which version
+judged a past incident, also after the alias has moved.
+
+The same table holds the way of a new version: what the retraining decided about it
+(``logad retrain``), from when it judged beside the champion (shadow.py), and what was
+decided after that (``logad promote``). logad writes its decisions there itself.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Literal
+from typing import Literal, get_args
 
-Kind = Literal["loaded", "cached", "swapped", "refused"]
-KINDS: tuple[Kind, ...] = ("loaded", "cached", "swapped", "refused")
+Kind = Literal[
+    "loaded", "cached", "swapped", "refused",
+    "passed", "rejected", "shadow", "promoted", "dropped",
+]  # fmt: skip
+KINDS: tuple[Kind, ...] = get_args(Kind)
 DETAIL_CHARS = 500  # a reason is a sentence; an exception's text can run much longer
 
 
@@ -28,6 +36,15 @@ class ModelEvent:
     - **swapped:** while running, the alias moved and this version now judges
       (`previous`: the version it replaced);
     - **refused:** a version failed its checks and is never tried again (`detail`: why).
+      A challenger is also refused when it fails while judging;
+    - **shadow:** a challenger judges the same minutes beside the champion from now on, and
+      alerts nobody (`detail`: beside which version).
+
+    And written by logad (ml/src/logad/promotion.py):
+
+    - **passed**, **rejected:** what the retraining's exam said of a new version;
+    - **promoted**, **dropped:** what was decided about a challenger after its time beside
+      the champion.
     """
 
     at: datetime  # the detector's clock

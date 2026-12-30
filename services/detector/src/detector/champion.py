@@ -15,6 +15,8 @@ alias ``champion`` at the version to run (``ml/src/logad/shop_registry.py``). He
   running stay.
 - **Telling:** each of these (loaded, cached, swapped, refused) is also an event
   (model_events.py, ADR 0046) that the runner takes and stores.
+
+The versions that are only on trial, the challengers, are shadow.py's.
 """
 
 from __future__ import annotations
@@ -48,6 +50,7 @@ logger = get_logger()
 WINDOWS = "shop_windows"
 TRACES = "shop_traces"
 CHAMPION = "champion"
+CHALLENGER = "challenger"
 MANIFESTS = {WINDOWS: WINDOW_MANIFEST, TRACES: TRACE_MANIFEST}
 NOTE = "loaded.json"  # in each model's cache folder: the version last loaded
 ARTIFACTS = "mlflow-artifacts:/"  # files the tracking server serves itself
@@ -82,9 +85,25 @@ class Registry:
         self._http = httpx.Client(base_url=url, timeout=timeout_s, transport=transport)
 
     def version(self, name: str, alias: str) -> Version:
-        """The version `alias` points at."""
+        """The version `alias` points at; an error if there is none."""
         alias_of = "/api/2.0/mlflow/registered-models/alias"
-        body = self._json(alias_of, {"name": name, "alias": alias})
+        return self._version(name, alias, self._json(alias_of, {"name": name, "alias": alias}))
+
+    def find(self, name: str, alias: str) -> Version | None:
+        """The version `alias` points at; None if the model has no such alias."""
+        body = self._json("/api/2.0/mlflow/registered-models/get", {"name": name})
+        try:
+            aliases = {one["alias"]: one["version"] for one in body["registered_model"].get(
+                "aliases", [])}  # fmt: skip
+        except (AttributeError, KeyError, TypeError) as exc:
+            raise RegistryError(f"{name}: an answer without {exc}") from exc
+        if alias not in aliases:
+            return None
+        one = {"name": name, "version": str(aliases[alias])}
+        return self._version(name, alias, self._json("/api/2.0/mlflow/model-versions/get", one))
+
+    @staticmethod
+    def _version(name: str, alias: str, body: dict[str, Any]) -> Version:
         try:
             found = body["model_version"]
             number = int(found["version"])
@@ -149,6 +168,55 @@ class Registry:
         return response
 
 
+class Copies:
+    """Versions' files on this machine: `home`/<model>/<number>."""
+
+    def __init__(self, registry: Registry, home: Path) -> None:
+        self._registry = registry
+        self._home = home
+
+    def fetch(self, version: Version) -> Path:
+        """The version's folder: downloaded unless a copy is already there. Files go to a
+        new folder first, which takes the version's name once its manifest matches the tag,
+        so a download cut short never looks complete."""
+        folder = self.folder(version)
+        home = folder.parent
+        if self.matches(version):
+            return folder
+        home.mkdir(parents=True, exist_ok=True)
+        part = Path(tempfile.mkdtemp(prefix=f".{version.number}-", dir=home))
+        try:
+            self._registry.download(version, part)
+            if not _is(part, version):
+                raise VersionError(
+                    f"{version.name} {version.number}: {MANIFESTS[version.name]} does not match"
+                    " the version's sha256 tag"
+                )
+            shutil.rmtree(folder, ignore_errors=True)
+            part.rename(folder)
+        finally:
+            shutil.rmtree(part, ignore_errors=True)
+        return folder
+
+    def folder(self, version: Version) -> Path:
+        return self._home / version.name / str(version.number)
+
+    def matches(self, version: Version) -> bool:
+        """Whether its copy is there, and is what its tag says."""
+        return _is(self.folder(version), version)
+
+    def keep_only(self, version: Version) -> None:
+        """Drops the other versions' copies."""
+        for child in (self._home / version.name).iterdir():
+            if child.is_dir() and child.name != str(version.number):
+                shutil.rmtree(child, ignore_errors=True)
+
+
+def _is(folder: Path, version: Version) -> bool:
+    manifest = folder / MANIFESTS[version.name]
+    return manifest.is_file() and sha256(manifest) == version.sha256
+
+
 class Champions:
     """Both models at the versions `alias` points at, fetched into `cache`."""
 
@@ -162,6 +230,7 @@ class Champions:
         self.registry = registry
         self.alias = alias
         self._cache = cache
+        self._copies = Copies(registry, cache)
         self._clock = clock
         self._refused: set[tuple[str, int]] = set()
         self._events: list[ModelEvent] = []
@@ -192,20 +261,20 @@ class Champions:
         version = None
         try:
             version = self.registry.version(name, self.alias)
-            model = load(self._fetch(version))
+            model = load(self._copies.fetch(version))
         except Exception as exc:  # whatever went wrong, the cache may still have a model
             last = self._remembered(name)
             if (
                 last is None
                 or (version is not None and version.number == last.number)
-                or not self._matches(self._folder(last), last)
+                or not self._copies.matches(last)
             ):
                 raise
             if version is not None and not isinstance(exc, RegistryError):
                 self._refuse(version, exc)
             logger.warning("model from the cache: the version loaded last", model=name,
                            version=last.number, err=str(exc))  # fmt: skip
-            model = load(self._folder(last))
+            model = load(self._copies.folder(last))
             self._event(last, "cached", detail=reason(exc))
             return last, model
         self._event(version, "loaded")
@@ -248,7 +317,7 @@ class Champions:
         self._event(version, "refused", detail=reason(exc))
 
     def _swap_in(self, models: Models, version: Version) -> Models:
-        folder = self._fetch(version)
+        folder = self._copies.fetch(version)
         if version.name == TRACES:
             previous = models.trace_version
             models = replace(models, traces=TraceModel.load(folder), trace_version=version.number)
@@ -275,45 +344,11 @@ class Champions:
             )
         )
 
-    def _fetch(self, version: Version) -> Path:
-        """The version's folder in the cache: downloaded unless a copy is already there.
-        Files go to a new folder first, which takes the version's name once its manifest
-        matches the tag, so a download cut short never looks complete."""
-        folder = self._folder(version)
-        home = folder.parent
-        if self._matches(folder, version):
-            return folder
-        home.mkdir(parents=True, exist_ok=True)
-        part = Path(tempfile.mkdtemp(prefix=f".{version.number}-", dir=home))
-        try:
-            self.registry.download(version, part)
-            if not self._matches(part, version):
-                raise VersionError(
-                    f"{version.name} {version.number}: {MANIFESTS[version.name]} does not match"
-                    " the version's sha256 tag"
-                )
-            shutil.rmtree(folder, ignore_errors=True)
-            part.rename(folder)
-        finally:
-            shutil.rmtree(part, ignore_errors=True)
-        return folder
-
-    def _folder(self, version: Version) -> Path:
-        return self._cache / version.name / str(version.number)
-
-    @staticmethod
-    def _matches(folder: Path, version: Version) -> bool:
-        manifest = folder / MANIFESTS[version.name]
-        return manifest.is_file() and sha256(manifest) == version.sha256
-
     def _remember(self, version: Version) -> None:
         """Notes the version as the one loaded, and drops the other versions' copies."""
-        home = self._cache / version.name
         note = {"version": version.number, "sha256": version.sha256}
-        (home / NOTE).write_text(json.dumps(note), encoding="utf-8")
-        for child in home.iterdir():
-            if child.is_dir() and child.name != str(version.number):
-                shutil.rmtree(child, ignore_errors=True)
+        (self._cache / version.name / NOTE).write_text(json.dumps(note), encoding="utf-8")
+        self._copies.keep_only(version)
 
     def _remembered(self, name: str) -> Version | None:
         try:

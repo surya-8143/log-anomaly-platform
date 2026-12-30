@@ -569,6 +569,14 @@ tasks:
         export PLATFORM_DATABASE_URL="postgresql://platform:${PLATFORM_DB_PASSWORD:-platform-local}@127.0.0.1:5434/platform"
         && uv run logad retrain --params params.yaml {{.CLI_ARGS}}
 
+  ml:promote:
+    desc: "Decide about the challengers that have judged beside the champion for 24 hours: each becomes the champion (the detector swaps to it by itself) or is dropped (`-- --dry-run`; needs platform-db and MLflow; ADR 0106)"
+    dir: ml
+    cmds:
+      - >-
+        export PLATFORM_DATABASE_URL="postgresql://platform:${PLATFORM_DB_PASSWORD:-platform-local}@127.0.0.1:5434/platform"
+        && uv run logad promote --params params.yaml {{.CLI_ARGS}}
+
   ml:train-shop:
     desc: "The shop's live models from the baseline export: windows (PCA per service, ONNX; Isolation Forest to compare) and traces (known patterns; LogBERT-lite to compare); writes docs/results/shop-*.md"
     dir: ml

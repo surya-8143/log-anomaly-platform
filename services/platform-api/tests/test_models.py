@@ -1,5 +1,6 @@
 """GET /api/models (MLflow's registered models, their champion and versions, and what the
-detector runs) and GET /api/model-events (what the detector ran, and from when)."""
+detector runs) and GET /api/model-events (what it ran, from when, and how new versions
+fared)."""
 
 from datetime import UTC, datetime
 from typing import Any
@@ -18,6 +19,7 @@ from api_testing import (
     registered_model,
 )
 from detector import store as detector
+from detector.model_events import KINDS
 
 WINDOWS_TAGS = {
     "model": "pca",
@@ -127,6 +129,36 @@ def test_model_events_come_newest_first_a_page_at_a_time(viewer: TestClient, row
         "previous": 1,
         "detail": None,
     }
+
+
+def test_every_kind_of_event_is_answered(viewer: TestClient, rows: Rows) -> None:
+    """One that the detector or logad stores and the API does not know would fail the page."""
+    rows.add(detector.model_events, *(_event(kind, 2, n) for n, kind in enumerate(KINDS)))
+
+    answer = viewer.get("/api/model-events")
+
+    assert answer.status_code == 200
+    assert [item["kind"] for item in answer.json()["items"]] == list(reversed(KINDS))
+    for kind in KINDS:
+        only = viewer.get("/api/model-events", params={"kind": kind}).json()
+        assert [item["kind"] for item in only["items"]] == [kind]
+
+
+def test_a_version_on_trial_or_promoted_does_not_run_yet(
+    viewer: TestClient, rows: Rows, registry: FakeMlflow
+) -> None:
+    """Only the detector's own word says what runs."""
+    rows.add(
+        detector.model_events,
+        _event("loaded", 1, 0),
+        _event("passed", 2, 5),
+        _event("shadow", 2, 6, detail="beside version 1"),
+        _event("promoted", 2, 10, previous=1),
+    )
+
+    windows = viewer.get("/api/models").json()["items"][1]
+
+    assert windows["running"] == {"version": 1, "since": iso(at(0)), "took": "loaded"}
 
 
 @pytest.mark.parametrize(

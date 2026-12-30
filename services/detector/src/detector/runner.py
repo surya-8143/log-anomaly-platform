@@ -22,6 +22,9 @@
   metrics, after each batch that closed a window.
 - **What the next models learn from** (training.py, ADR 0104) is stored with the verdicts,
   once a minute is final, and deleted after ``TRAINING_DAYS``.
+- **The challengers** (shadow.py, ADR 0106) judge each final minute after all that, and what
+  they say is only stored: a new version on trial can neither alert anybody nor hold up or
+  stop what the champion does.
 - **The models** are the versions the registry's alias points at (champion.py, ADR
   0038). Every so often it asks again, and swaps in a version the alias has moved to,
   between two batches. What it loaded, swapped in or refused is stored as model events
@@ -59,6 +62,7 @@ from detector.drift import LINES_OVER, SCORES_OVER, DriftWatch
 from detector.lines import Line, from_event
 from detector.model_events import ModelEvent
 from detector.models import Models, sha256
+from detector.shadow import Shadow, ShadowMinute
 from detector.store import CHUNK, Store
 from detector.training import TrainingMinute
 from detector.verdicts import anomaly_of, kafka_key, to_json
@@ -70,6 +74,7 @@ from py_common.logs import get_logger
 logger = get_logger()
 
 LAG_EVERY_S = 5.0  # how often the consumer lag metric is refreshed
+CHALLENGERS = "challengers"  # the folder of MODEL_CACHE_DIR with their copies
 RETENTION_EVERY_S = 3_600.0  # how often what is too old for the training is deleted
 FLUSH_TIMEOUT_S = 30.0  # how long the anomalies topic may take to confirm a chunk
 
@@ -179,10 +184,11 @@ def serve(settings: Settings, stop: threading.Event) -> None:
         alias=settings.model_alias if settings.models_from == "registry" else None,
         metrics_port=settings.metrics_port,
     )
-    champions = None
+    champions = shadow = None
     if settings.models_from == "registry":
         registry = Registry(settings.registry_url)
         champions = Champions(registry, settings.model_cache_dir, settings.model_alias)
+        shadow = Shadow(registry, settings.model_cache_dir / CHALLENGERS)
     server, _ = start_http_server(settings.metrics_port, addr=settings.host)
     store = Store(settings.database_url)
     try:
@@ -222,10 +228,16 @@ def serve(settings: Settings, stop: threading.Event) -> None:
                     Every(LAG_EVERY_S, partial(_update_lag, consumer)),
                     Every(RETENTION_EVERY_S, partial(forget, store, settings.training_days)),
                 ]
-                if champions is not None:
+                beside = None
+                if champions is not None and shadow is not None:
                     check = partial(reload, champions, detector, store)
                     chores.append(Every(settings.model_check_s, check))
-                loop(settings, detector, watch, store, consumer, producer, stop, chores)
+                    # After the champions' check: one that was promoted is no challenger then.
+                    follow = partial(follow_challengers, shadow, detector, store)
+                    chores.append(Every(settings.model_check_s, follow))
+                    beside = partial(judge_beside, shadow, detector, store)
+                loop(settings, detector, watch, store, consumer, producer, stop, chores,
+                     beside=beside)  # fmt: skip
             finally:
                 consumer.close()
                 producer.flush(FLUSH_TIMEOUT_S)
@@ -282,6 +294,26 @@ def reload(champions: Champions, detector: Detector, history: History) -> None:
     history.save_model_events(events)
 
 
+class Trials(History, Protocol):
+    """Where what the challengers said goes (store.py's shadow_minutes)."""
+
+    def save_shadow(self, minutes: Sequence[ShadowMinute]) -> None: ...
+
+
+def follow_challengers(shadow: Shadow, detector: Detector, history: History) -> None:
+    """Takes up or ends the trials as the registry's alias says (shadow.py)."""
+    shadow.check(detector.models)
+    history.save_model_events(shadow.take_events())
+
+
+def judge_beside(
+    shadow: Shadow, detector: Detector, store: Trials, minutes: Sequence[TrainingMinute]
+) -> None:
+    """Lets the challengers judge the minutes, and stores what they and the champions say."""
+    store.save_shadow(shadow.judge(detector.models, minutes))
+    store.save_model_events(shadow.take_events())  # one that failed is refused
+
+
 def loop(
     settings: Settings,
     detector: Detector,
@@ -292,9 +324,11 @@ def loop(
     stop: threading.Event,
     chores: Sequence[Callable[[], None]] = (),
     clock: Clock = wall_clock,
+    beside: Callable[[Sequence[TrainingMinute]], None] | None = None,
 ) -> None:
     """Batch after batch, until `stop` is set. After each poll, even one that brought
-    nothing, the metrics are brought up to date and the chores run."""
+    nothing, the metrics are brought up to date and the chores run. `beside` gets the
+    minutes that have become final, once all is done that they are for."""
     recorder = metrics.Recorder()
     marked: datetime | None = None  # the window of the last progress marker sent
     while not stop.is_set():
@@ -323,6 +357,8 @@ def loop(
             if any(message.error() is None for message in messages):
                 consumer.commit(asynchronous=False)
             metrics.BATCH_SECONDS.observe(time.perf_counter() - started)
+            if training and beside is not None:
+                beside(training)
         recorder.update(detector)
         for chore in chores:
             chore()

@@ -11,7 +11,7 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from logad.gate import Exam, Questions, Span, decide, examine
+from logad.gate import Exam, Questions, Span, confirm, decide, examine
 
 T0 = datetime(2026, 12, 29, 10, 0, tzinfo=UTC)
 MINUTE = timedelta(minutes=1)
@@ -201,3 +201,52 @@ def test_the_marks_are_shares_and_f1_is_their_harmonic_mean(alerted: set[datetim
         assert marked.f1 == pytest.approx(mean)
     else:
         assert marked.f1 == 0.0
+
+
+# ---------------------------------------------------------------- after its trial
+
+
+@pytest.mark.parametrize(
+    ("alerted", "why"),
+    [
+        (at(11, 0, 40, 41), "the same marks"),
+        (at(11, 21, 0, 40, 41), "a fault more"),
+        (at(11, 0, 40), "a false alarm less"),
+    ],
+)
+def test_a_challenger_that_is_not_worse_takes_over(alerted: set[datetime], why: str) -> None:
+    decision = confirm(CHAMPION, exam(alerted), 1.0)
+    assert decision.passed, why
+    assert decision.why.startswith("as good as the champion (")
+
+
+def test_a_challenger_that_is_worse_is_dropped() -> None:
+    fewer = confirm(CHAMPION, exam(at(0, 40, 41)), 1.0)
+    assert (fewer.passed, fewer.why) == (
+        False, "finds the faults less well (0 of 2 faults caught, the champion's 1)"
+    )  # fmt: skip
+    more = confirm(CHAMPION, exam(at(11, 21, 0, 40, 41, 42)), 1.0)
+    assert not more.passed
+    assert more.why == "more false alarms (3.10 false alarms an hour, the champion's 2.07)"
+    slow = confirm(CHAMPION, exam(at(11, 21), verdict_ms=1.01), 1.0)
+    assert (slow.passed, slow.why[:8]) == (False, "too slow")
+
+
+def test_a_trial_without_a_fault_is_decided_by_the_false_alarms() -> None:
+    quiet = replace(QUESTIONS, asked=frozenset(), around=frozenset())
+    champion, same, worse = (
+        examine(quiet, at(*n), 0.1) for n in ((40, 41), (50, 51), (40, 41, 42))
+    )
+
+    decision = confirm(champion, same, 1.0)
+    assert decision.passed
+    assert "(no fault in that time; 2.07 false alarms an hour" in decision.why
+    assert not confirm(champion, worse, 1.0).passed
+
+
+@given(minutes, minutes)
+def test_what_wins_the_exam_would_also_hold_in_the_trial(
+    a: set[datetime], b: set[datetime]
+) -> None:
+    if decide(exam(a), exam(b), 1.0).passed:
+        assert confirm(exam(a), exam(b), 1.0).passed

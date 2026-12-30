@@ -16,7 +16,7 @@ export type ModelEvent = components["schemas"]["ModelEvent"];
 export type Drift = components["schemas"]["ScoreDrift"];
 export type SpreadBin = components["schemas"]["SpreadBin"];
 
-export const EVENTS_PAGE = 20; // the detector's events a page asks for
+export const EVENTS_PAGE = 20; // the models' events a page asks for
 
 // ------------------------------------------------------------------ versions
 /** The evaluation's tags that logad writes, in the order a reader compares them. */
@@ -154,12 +154,15 @@ export function differenceWritten(difference: number): string {
   return SIGNED.format(difference).replace("-", "−");
 }
 
-// ------------------------------------------------------------------ the detector's events
+// ------------------------------------------------------------------ what happened to them
 function named(version: number | null): string {
   return version === null ? "a copy from a folder" : `v${version}`;
 }
 
-/** What the detector did, in words: "Loaded v2 at start", "Swapped v1 for v2". */
+/**
+ * An event in words: "Loaded v2 at start", "Swapped v1 for v2". The detector's own (ADR 0046),
+ * then the way of a new version: its exam, its trial and what came of it (ADR 0106).
+ */
 export function eventWords(event: ModelEvent): string {
   switch (event.kind) {
     case "loaded":
@@ -170,6 +173,16 @@ export function eventWords(event: ModelEvent): string {
       return `Swapped ${named(event.previous)} for ${named(event.version)}`;
     case "refused":
       return `Refused ${named(event.version)}`;
+    case "passed":
+      return `New: ${named(event.version)} beat the champion in its exam`;
+    case "rejected":
+      return `New: ${named(event.version)} did not pass its exam`;
+    case "shadow":
+      return `Put ${named(event.version)} on trial, alerting nobody`;
+    case "promoted":
+      return `Made ${named(event.version)} the champion`;
+    case "dropped":
+      return `Dropped ${named(event.version)}`;
   }
 }
 

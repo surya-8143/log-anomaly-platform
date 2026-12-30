@@ -34,6 +34,7 @@ from logad.retrain import (
     RetrainSettings,
     Split,
     compete,
+    record,
     register,
     split,
 )
@@ -236,6 +237,8 @@ def test_settings_reject_unknown_keys_and_bad_values() -> None:
         ({"least_training_hours": -1}, "least hours"),
         ({"quiet_before_s": -1}, "quiet_before_s"),
         ({"verdict_budget_ms": 0}, "verdict_budget_ms"),
+        ({"shadow_hours": 0}, "the trial's settings"),
+        ({"shadow_verdict_ms": 0}, "the trial's settings"),
     ]
     for values, what in bad:
         with pytest.raises(ValueError, match=what):
@@ -552,11 +555,64 @@ def test_the_command_trains_on_what_was_kept_and_registers_the_winners(
     assert sorted(path.name for path in (work / WINDOWS).iterdir()) == [
         f"{ORDERS}.onnx", f"{SF}.onnx", "windows.json",
     ]  # fmt: skip
+    with psycopg.connect(conninfo(platform_db)) as connection:
+        told = connection.execute(
+            "SELECT model, kind, version, sha256, previous, detail FROM detector.model_events"
+            " ORDER BY event_id"
+        ).fetchall()
+    assert told == [
+        (name, "passed", 2, client.get_model_version(name, "2").tags["sha256"], None,
+         client.get_model_version(name, "2").tags["decision_why"])
+        for name in (WINDOWS, TRACES)
+    ]  # fmt: skip
     report = json.loads((work / "report.json").read_text(encoding="utf-8"))
     assert report["models"][WINDOWS]["version"] == 2
     assert report["models"][WINDOWS]["champion_version"] == 1
     assert (report["training_minutes"], report["faults"]) == (272, [1, 2, 3])
     assert "platform-test" not in json.dumps(report)
+
+
+def test_what_became_of_every_challenger_is_told(
+    platform_db: str,
+    champions: tuple[FetchedWindows, FetchedTraces],
+    store: str,
+    tmp_path: Path,
+) -> None:
+    """One is turned down, and one takes the place of a challenger still on trial."""
+    from mlflow import MlflowClient
+
+    client = MlflowClient(tracking_uri=store, registry_uri=store)
+    shop_windows.register(champions[0].folder, uri=store)
+    fast = replace(champions[0], version=1), champions[1]
+    now = kept(traffic(range(LENGTH), down=down(), points=True))
+    first = outcomes(planned(now), fast, tmp_path / "first")[WINDOWS]
+    later = kept(traffic(range(LENGTH), down=down(), points=True, seed=1))
+    second = outcomes(planned(later), fast, tmp_path / "second")[WINDOWS]
+    usual = kept(traffic(range(LENGTH), down=down(), seed=5))
+    worse = outcomes(planned(usual), fast, tmp_path / "worse")[WINDOWS]
+    assert (first.decision.passed, second.decision.passed, worse.decision.passed) == (
+        True, True, False,
+    )  # fmt: skip
+    with psycopg.connect(conninfo(platform_db), autocommit=True) as connection:
+        connection.execute("DELETE FROM detector.model_events")
+        for outcome in (first, worse, first, second):
+            record(outcome, platform_db, uri=store)
+        told = connection.execute(
+            "SELECT version, kind, detail FROM detector.model_events ORDER BY event_id"
+        ).fetchall()
+        connection.execute("DELETE FROM detector.model_events")
+
+    why = "version 4 took its place before its trial was over"
+    assert told == [
+        (2, "passed", first.decision.why),
+        (3, "rejected", worse.decision.why),  # the one on trial stays on it
+        (2, "passed", first.decision.why),  # the same files again: the same version
+        (4, "passed", second.decision.why),
+        (2, "dropped", why),
+    ]
+    tags = client.get_model_version(WINDOWS, "2").tags
+    assert (tags["shadow_decision"], tags["shadow_why"]) == ("dropped", why)
+    assert "shadow_decision" not in client.get_model_version(WINDOWS, "4").tags
 
 
 def test_the_command_says_why_it_did_not_train(

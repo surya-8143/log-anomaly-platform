@@ -20,6 +20,7 @@ OTHERS = [
     "detector.model_events",
     "detector.training_windows",
     "detector.training_traces",
+    "detector.shadow_minutes",
     "incidents.incidents",
     "incidents.incident_anomalies",
     "incidents.incident_events",

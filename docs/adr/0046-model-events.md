@@ -1,6 +1,6 @@
 # 46. The detector's model events: which version judged, and from when
 
-- **Status:** Accepted
+- **Status:** Accepted. Since [ADR 0106](0106-shadow-mode-and-promotion.md) the table also tells how each new version fared (`passed`, `rejected`, `shadow`, `promoted`, `dropped`), and `logad` writes its decisions there too.
 - **Date:** 2026-12-22
 
 ## Context

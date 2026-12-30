@@ -439,18 +439,18 @@ function Events() {
   const events = pages.data?.pages.flatMap((page) => page.items) ?? [];
   return (
     <Part
-      title="What the detector did"
-      about="Each time it loaded a model at start, took one from its cache, swapped in a new champion or refused a version, the newest first, by its own clock."
+      title="What happened to the models"
+      about="What the detector loaded, swapped in or refused, and how each new version fared: its exam, its trial beside the champion, and what was decided. The newest first."
     >
-      <Answer query={pages} waiting="Reading the detector’s events…">
+      <Answer query={pages} waiting="Reading the models’ events…">
         {() =>
           events.length === 0 ? (
-            <p className="text-sm text-muted-foreground">The detector has recorded no event yet.</p>
+            <p className="text-sm text-muted-foreground">Nothing is recorded yet.</p>
           ) : (
             <>
               <Table
-                caption="The detector's model events, the newest first"
-                head={["When", "Model", "What it did", "Why"]}
+                caption="The models' events, the newest first"
+                head={["When", "Model", "What happened", "Why"]}
               >
                 {events.map((event) => (
                   <tr key={event.event_id} className="border-b align-top last:border-0">

@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import math
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 
@@ -68,6 +68,20 @@ def quantile(ordered: Sequence[float], q: float) -> float:
     return float((at - below) * (upper - lower) + lower)
 
 
+def feature_row(
+    known: Sequence[str],
+    keys: Mapping[str, int],
+    counts: Sequence[int],
+    durations: Sequence[float],
+) -> Row:
+    """The features of a model trained on the keys `known`, in ``expected_features`` order,
+    of a window whose lines had `keys`; `counts` are its FIELDS, `durations` its DURATIONS."""
+    unseen = sum(keys.values()) - sum(keys.get(key, 0) for key in known)
+    return np.asarray(
+        [*(keys.get(key, 0) for key in known), unseen, *counts, *durations], dtype=np.float64
+    )
+
+
 @dataclass
 class ServiceWindow:
     """One service's lines in one window."""
@@ -106,9 +120,5 @@ class ServiceWindow:
 
     def row(self, keys: Sequence[str]) -> Row:
         """The features of a model trained on `keys`, in ``expected_features`` order."""
-        unseen = sum(self.unseen(keys).values())
         counts = [self.lines, self.errors, self.warnings, self.requests, self.server_errors]
-        durations = self.duration_ms or (0.0, 0.0, 0.0)
-        return np.asarray(
-            [*(self.keys[k] for k in keys), unseen, *counts, *durations], dtype=np.float64
-        )
+        return feature_row(keys, self.keys, counts, self.duration_ms or (0.0, 0.0, 0.0))

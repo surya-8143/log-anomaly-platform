@@ -1348,7 +1348,12 @@
                     "loaded",
                     "cached",
                     "swapped",
-                    "refused"
+                    "refused",
+                    "passed",
+                    "rejected",
+                    "shadow",
+                    "promoted",
+                    "dropped"
                   ],
                   "type": "string"
                 },
@@ -3492,7 +3497,7 @@
             "type": "string",
             "format": "date-time",
             "title": "At",
-            "description": "By the detector's clock"
+            "description": "By the clock of who did it: the detector, or logad"
           },
           "model": {
             "type": "string",
@@ -3504,7 +3509,12 @@
               "loaded",
               "cached",
               "swapped",
-              "refused"
+              "refused",
+              "passed",
+              "rejected",
+              "shadow",
+              "promoted",
+              "dropped"
             ],
             "title": "Kind"
           },
@@ -3541,7 +3551,7 @@
               }
             ],
             "title": "Previous",
-            "description": "swapped: the version it replaced"
+            "description": "swapped, promoted: the version it replaced"
           },
           "detail": {
             "anyOf": [
@@ -3553,7 +3563,7 @@
               }
             ],
             "title": "Detail",
-            "description": "cached, refused: why"
+            "description": "cached, refused, passed, rejected, promoted, dropped: why; shadow: beside which version"
           }
         },
         "type": "object",

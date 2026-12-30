@@ -38,7 +38,7 @@ def test_the_migrations_match_the_tables(database: Database) -> None:
 def test_the_schema_lives_beside_the_other_services_tables(database: Database) -> None:
     assert migrate_chaos(database.url) == "0002"
 
-    assert database.scalar("SELECT version_num FROM detector.alembic_version") == "0004"
+    assert database.scalar("SELECT version_num FROM detector.alembic_version") == "0005"
     assert database.scalar("SELECT version_num FROM chaos.alembic_version") == "0002"
     assert database.scalar("SELECT version_num FROM public.alembic_version") == "0003"
     for table in (
@@ -47,6 +47,7 @@ def test_the_schema_lives_beside_the_other_services_tables(database: Database) -
         "detector.model_events",
         "detector.training_windows",
         "detector.training_traces",
+        "detector.shadow_minutes",
         "chaos.faults",
     ):
         assert database.scalar(f"SELECT to_regclass('{table}')::text") == table
@@ -60,16 +61,33 @@ def test_the_migrations_can_be_undone_and_applied_again(database: Database) -> N
     assert database.scalar("SELECT to_regclass('detector.model_events')::text") is None
     assert database.scalar("SELECT to_regclass('detector.training_windows')::text") is None
     assert database.scalar("SELECT to_regclass('detector.training_traces')::text") is None
+    assert database.scalar("SELECT to_regclass('detector.shadow_minutes')::text") is None
 
-    assert migrate(database.url) == "0004"
+    assert migrate(database.url) == "0005"
     assert database.scalar("SELECT to_regclass('detector.anomalies')::text") == (
         "detector.anomalies"
     )
 
 
 def test_migrating_again_changes_nothing(database: Database) -> None:
-    assert migrate(database.url) == "0004"
-    assert migrate(database.url) == "0004"
+    assert migrate(database.url) == "0005"
+    assert migrate(database.url) == "0005"
+
+
+def test_going_back_before_0005_keeps_the_events_that_were_known_then(database: Database) -> None:
+    config = alembic_config(database.url)
+    for kind in ("loaded", "promoted", "swapped", "shadow"):
+        database.execute(
+            "INSERT INTO detector.model_events (at, model, kind)"  # noqa: S608 (the test's names)
+            f" VALUES (now(), 'shop_windows', '{kind}')"
+        )
+
+    command.downgrade(config, "0004")
+
+    kinds = "SELECT array_agg(kind ORDER BY event_id) FROM detector.model_events"
+    assert database.scalar(kinds) == ["loaded", "swapped"]
+    command.upgrade(config, "head")
+    assert database.scalar(kinds) == ["loaded", "swapped"]
 
 
 def test_anomalies_stored_before_0002_count_as_not_sent_yet(
