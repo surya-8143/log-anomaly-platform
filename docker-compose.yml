@@ -23,6 +23,8 @@
 #             and checks the alert rules, and Grafana on http://127.0.0.1:8180, which draws
 #             them (ADR 0093). What is not started counts as down, so with all the others:
 #             task up PROFILES=shop,pipeline,chaos,ml,detector,api,observability
+#   share     a link to the dashboard for others, while it runs (ADR 0110). Not with `task up`:
+#             task share
 #
 # Settings come from .env (made from .env.example by `task setup`).
 name: log-anomaly-platform
@@ -790,6 +792,54 @@ services:
     memswap_limit: 64m # no swap (see shop-payments)
     restart: unless-stopped
 
+  # ---------------------------------------------------------------- share (ADR 0110)
+  # The door for whoever has the link: a second copy of the dashboard, where only the demo is
+  # open. The one on this machine stays as it is.
+  visitors:
+    <<: *hardened
+    image: log-anomaly-platform/dashboard:local
+    profiles: [share]
+    # It closes by itself after 8 hours, also if the window of `task share` was closed.
+    entrypoint: [timeout, "28800", /docker-entrypoint.sh]
+    command: [nginx, -g, daemon off;]
+    environment:
+      API_URL: http://platform-api:8150
+      ADMIN_SIGN_IN: "off"
+      # Whoever calls is the tunnel, which says who the visitor is: the API counts sign-ins by
+      # that address. No port of this container is published.
+      TRUSTED_PROXY: 0.0.0.0/0
+    networks: [default, link]
+    # Healthy is: an admin's sign-in is refused here. An older image does not do that yet, and
+    # then the tunnel does not open.
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - wget -qO- --post-data= http://127.0.0.1:8080/api/auth/login 2>&1 | grep -q " 403 "
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+      start_interval: 1s
+    mem_limit: 64m
+    memswap_limit: 64m # no swap (see shop-payments)
+    restart: "no" # neither after its 8 hours nor when Docker starts
+
+  # Cloudflare's own program for it, which calls out and gets a new address at each start. It
+  # needs no account. It reaches the door and nothing else.
+  tunnel:
+    <<: *hardened
+    image: cloudflare/cloudflared:2026.12.2
+    profiles: [share]
+    # http2: by TCP. By default it goes by UDP, which more networks block.
+    command: [tunnel, --no-autoupdate, --protocol, http2, --url, "http://visitors:8080"]
+    networks: [link]
+    depends_on:
+      visitors:
+        condition: service_healthy
+    mem_limit: 128m
+    memswap_limit: 128m # no swap (see shop-payments)
+    restart: "no"
+
   # ---------------------------------------------------------------- observability (Phase 10)
   # Reads the numbers of every service each 15 s, keeps them for two weeks, and checks the
   # alert rules (ADR 0093): http://127.0.0.1:8170/alerts. No depends_on: that a service is
@@ -842,6 +892,9 @@ services:
       start_interval: 1s
     mem_limit: 384m
     restart: unless-stopped
+
+networks:
+  link: # between the tunnel and the door for visitors, and nobody else (ADR 0110)
 
 volumes:
   detector-models:

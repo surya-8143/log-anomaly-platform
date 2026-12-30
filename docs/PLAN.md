@@ -447,7 +447,7 @@ log-anomaly-platform/
     - Remote state in OCI Object Storage (through its S3-compatible API).
     - The **user** creates the OCI account and API key. `terraform.yml` in CI runs fmt, validate, tflint and plan.
     - [x] (a) The files and their tests ([ADR 0097](adr/0097-the-machine-at-oracle.md), [guide](oracle.md)). `terraform test` runs them on an Oracle that is made up: nothing that costs money, only the web open to everybody, and no update that replaces the machine with its databases. Unlike planned, the state is in Terraform's own storage for Oracle, which has a lock, and CI runs no `plan`: that would need a key to the account at GitHub. 28 planted mistakes; ten were missed at first and have a test now.
-    - [ ] (b) Make the machine, once the user has an account.
+    - [ ] (b) Make the machine, once the user has an account. Put off on 2026-12-30: the account needs a credit card. Everything else is ready for it.
   - [x] 11.2 A free DuckDNS subdomain (or a GitHub Student Pack domain). cert-manager with Let's Encrypt for HTTPS; Traefik ingress (built into k3s).
     - Done ([ADR 0098](adr/0098-the-way-in-from-the-internet.md)): Traefik fetches and renews the certificate itself, so there is no cert-manager. Only the dashboard is public, and each visitor keeps their own limit for signing in. Tried on k3d with Let's Encrypt's test server; the owner sets the real name once there is a machine ([guide](oracle.md)). The tests render Traefik's own chart with our settings: it had left one out without a word. 36 planted mistakes, all noticed.
   - [x] 11.3 Argo CD, set up app-of-apps in `deploy/argocd`, syncs the charts from `main` and the images from the branch `deploy` (ADR 0085). Secrets go in the repo encrypted with Sealed Secrets (check the image is still published).
@@ -458,7 +458,7 @@ log-anomaly-platform/
     - Done ([ADR 0102](adr/0102-nightly-backups.md), [guide](oracle.md)): one job for each of the two databases, and `task server:restore` for the way back. The server's address for the bucket only takes files, so nobody can read or delete a backup from there. Tried on k3d by deleting the whole cluster: in a new one everything was back 33 seconds after the command. The trial found that the job would have failed every night, and that the first way back did not work. 58 planted mistakes; two were missed at first. The bucket itself is made together with the machine.
   - Notes: A1 capacity can be unavailable in some regions, so retry. Oracle may reclaim _idle_ Always Free VMs; this platform runs continuously.
 - **Fallback (no card):**
-  - Run the full stack locally for demos and recordings.
+  - [x] Run the full stack locally for demos and recordings. `task share` makes a link to it that anybody can open while it runs ([ADR 0110](adr/0110-a-link-from-the-laptop.md)).
   - Deploy the dashboard in **demo mode** (it replays a recorded incident via MSW) to Cloudflare Pages or Vercel, both free.
   - Optional: a Hugging Face Space (Docker, free CPU) hosting a detector demo API.
 - **Done when:** the site is live on a public HTTPS URL, a merge to main auto-deploys, and the demo viewer can watch a chaos run.
@@ -503,9 +503,13 @@ log-anomaly-platform/
 - [x] 13.2 `docs/`: architecture, ADRs (why Redpanda, Drain3, ONNX, k3s, Argo CD…), runbooks, model cards.
   - Done: an [index](README.md), the [architecture](architecture.md), an [overview of all decisions](adr/README.md) with the ten questions people ask most, what to do for [each alert](runbooks/alerts.md), and a [card for the shop's two models](model-card-shop.md). `task lint` checks that no link inside the repository leads nowhere, and that no decision and no alert is left out; two links were broken. 21 planted mistakes, all noticed.
 - [ ] 13.3 `docs/interview-prep.md`: built from every phase's explain-back questions, with the user's own answers.
-- [ ] 13.4 Resume bullets with **real numbers**:
-  - _"Built an AIOps platform that detects production incidents from logs in real time: Drain3 parsing, LSTM/transformer anomaly models (F1 X on Loghub HDFS), Redpanda streaming, FastAPI + React dashboard; median time-to-detect Y s across Z injected faults."_
-  - _"Deployed on k3s via Terraform + Argo CD GitOps; GitHub Actions CI/CD with signed multi-arch images, Playwright E2E, k6 load tests and ML quality gates; automated champion/challenger retraining."_
+- [x] 13.4 Resume bullets with **real numbers**, each from `docs/results` or [testing.md](testing.md):
+  - _"Built a platform that detects incidents from logs in real time (Python, TypeScript, Go; FastAPI, React, Redpanda, Postgres). It found 23 of 24 injected faults, half of them within 35 seconds, with one false incident in 3.6 hours."_
+  - _"Trained and compared four unsupervised models on the public HDFS benchmark (575,000 log sessions): PCA reached an F1 score of 0.98, a small transformer 0.92, an LSTM 0.83. For the live system, picked PCA and a pattern lookup after they matched or beat the more complex models on real faults."_
+  - _"Designed a streaming pipeline (OpenTelemetry, Redpanda, Postgres) that keeps up with 2,000 log lines a second on one laptop, and neither loses a line nor stores it twice after a crash."_
+  - _"Automated retraining: a new model has to beat the current one on past faults, then run silently beside it for a day before it takes over."_
+  - _"Set up CI/CD with 3,500 automated tests, browser end-to-end tests, model quality gates and signed container images for x86 and ARM, and GitOps deployment with Helm, Terraform and Argo CD, tested on a local Kubernetes cluster."_
+  - Once the server runs (11.1 b), the last one can say "deployed" and end with the address.
 
 ## Things only the user can do
 
@@ -522,17 +526,21 @@ log-anomaly-platform/
   - `task setup` → `task up` → open the dashboard → run `db_outage` from Chaos Lab.
   - The incident opens within the time-to-detect target and a Discord alert arrives.
   - It auto-resolves after the fault ends.
+  - _Shown on 2026-12-23, see Phase 7: detected after 41 s, Discord told each time, resolved. And in the README's recording of 2026-12-30: after 26 s._
 - **Tests:**
   - `task test:all` passes: unit, integration, contract, e2e.
-  - `task load` writes the performance report.
+  - `task perf` writes the performance report.
   - `dvc repro` reproduces the benchmark numbers (small variance is fine).
+  - _CI runs all layers for every change on `main`. The full benchmark runs each week and is compared with the published numbers, last on 2026-12-28. The load tests ran on 2026-12-23._
 - **CI/CD:**
   - A PR gets all checks green.
   - Merging pushes signed multi-arch images to GHCR.
   - Argo CD shows Synced/Healthy, and the public URL updates.
+  - _All shown but the public URL, which needs the machine (11.1 b). Argo CD was tried on k3d with this repository, see 11.3._
 - **Cluster:**
   - All pods are Ready and the Grafana dashboards have data.
   - A retrain job completes and the model history updates in the UI.
+  - _Shown on k3d: the first on 2026-12-29 (Phase 10), the second on 2026-12-30 (Phase 12)._
 
 ## Stretch ideas (after Phase 13)
 

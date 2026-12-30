@@ -13,5 +13,6 @@
 | measure the detection yourself                    | [Runbook: a chaos campaign](runbooks/chaos-eval.md)                                                                                   |
 | train the transformer on a free GPU               | [Runbook: Kaggle](runbooks/kaggle-logbert.md)                                                                                         |
 | publish a version                                 | [Releasing](releasing.md)                                                                                                             |
+| show it to somebody else for an hour              | [Show it to somebody](../README.md#show-it-to-somebody)                                                                               |
 | put it on the internet, for free                  | [The machine at Oracle](oracle.md)                                                                                                    |
 | see how it was built, step by step                | [Plan](PLAN.md)                                                                                                                       |

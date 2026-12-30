@@ -1,5 +1,35 @@
 # Changelog
 
+## [0.2.0](https://github.com/surya-8143/log-anomaly-platform/compare/v0.1.0...v0.2.0) (2026-12-30)
+
+
+### Features
+
+* a link to the dashboard for others, while the laptop runs ([#152](https://github.com/surya-8143/log-anomaly-platform/issues/152)) ([9e23848](https://github.com/surya-8143/log-anomaly-platform/commit/9e23848bdc5b75101c3d1bb210b4f363b2e1b6cf))
+* a way in from the internet, by HTTPS, for the dashboard only ([#133](https://github.com/surya-8143/log-anomaly-platform/issues/133)) ([f3aec8c](https://github.com/surya-8143/log-anomaly-platform/commit/f3aec8c6609e4c8d7554036e1bda29cde63f6cbd))
+* Argo CD installs the commit whose images are published ([#134](https://github.com/surya-8143/log-anomaly-platform/issues/134)) ([5382490](https://github.com/surya-8143/log-anomaly-platform/commit/538249001f9f83cef039f3408f58f9110c924a33))
+* ask for a retraining on the Models page, and show what came of each one ([#144](https://github.com/surya-8143/log-anomaly-platform/issues/144)) ([840c179](https://github.com/surya-8143/log-anomaly-platform/commit/840c1796845dfacfa080d6ff02ebe760070f3b54))
+* collect the logs on Kubernetes, and never give up on a line ([#123](https://github.com/surya-8143/log-anomaly-platform/issues/123)) ([80c86ae](https://github.com/surya-8143/log-anomaly-platform/commit/80c86ae81e8b900eef3379dae40982c9e0e15c13))
+* **deploy:** nightly backups that the server cannot read or delete ([#137](https://github.com/surya-8143/log-anomaly-platform/issues/137)) ([5378125](https://github.com/surya-8143/log-anomaly-platform/commit/5378125cf14d41ba2ae7acc75699507a990381b1))
+* **deploy:** run only images that our release signed ([#136](https://github.com/surya-8143/log-anomaly-platform/issues/136)) ([27c4fb2](https://github.com/surya-8143/log-anomaly-platform/commit/27c4fb2359ab44cac898b11848bbff3246a5fccf))
+* **detector:** keep every minute, counted, for the next models ([#139](https://github.com/surya-8143/log-anomaly-platform/issues/139)) ([50e5578](https://github.com/surya-8143/log-anomaly-platform/commit/50e5578b2772be79c33bfcc71330931b26966081))
+* **detector:** say when the shop has moved away from the training ([#138](https://github.com/surya-8143/log-anomaly-platform/issues/138)) ([2bb4e2b](https://github.com/surya-8143/log-anomaly-platform/commit/2bb4e2bdde5f77974ba68221ee479761044a7cb6))
+* let a new model watch silently for a day before it may alert anybody ([#141](https://github.com/surya-8143/log-anomaly-platform/issues/141)) ([d032fcb](https://github.com/surya-8143/log-anomaly-platform/commit/d032fcb5685e4fe2449ce129baf56e3528ccd560))
+* **ml:** retrain and decide about the models by themselves in the cluster ([#142](https://github.com/surya-8143/log-anomaly-platform/issues/142)) ([b2a4956](https://github.com/surya-8143/log-anomaly-platform/commit/b2a4956412791695d93b69ab622ea9e0ee31997f))
+* **ml:** retrain the live models, and let them beat the old ones first ([#140](https://github.com/surya-8143/log-anomaly-platform/issues/140)) ([3443d07](https://github.com/surya-8143/log-anomaly-platform/commit/3443d0769388fd8924884e86d4adb5841449e52a))
+* one command puts everything on Kubernetes, on this machine ([#126](https://github.com/surya-8143/log-anomaly-platform/issues/126)) ([24adbe2](https://github.com/surya-8143/log-anomaly-platform/commit/24adbe2ccf15e44fb9011793d8b8b91e4a5acb72))
+* Prometheus and Grafana, which watch the platform itself ([#125](https://github.com/surya-8143/log-anomaly-platform/issues/125)) ([3a06cca](https://github.com/surya-8143/log-anomaly-platform/commit/3a06cca92c5be43a3f294b121ffbb52566b57829))
+* run the databases, Redpanda and MLflow on Kubernetes ([#121](https://github.com/surya-8143/log-anomaly-platform/issues/121)) ([f0a8dae](https://github.com/surya-8143/log-anomaly-platform/commit/f0a8dae97a592f507e4a89f8553f6eb043b1dfb9))
+* the chaos controller on Kubernetes, where a crash is a deleted pod ([#124](https://github.com/surya-8143/log-anomaly-platform/issues/124)) ([848c7aa](https://github.com/surya-8143/log-anomaly-platform/commit/848c7aa656aa8d0440cfab319b2de3b0953e6dfc))
+* the free machine at Oracle, described with Terraform ([#130](https://github.com/surya-8143/log-anomaly-platform/issues/130)) ([c873c72](https://github.com/surya-8143/log-anomaly-platform/commit/c873c72b80b059461d3ed3059ed9ade9c91e57b9))
+* the server's passwords, encrypted in the repository ([#135](https://github.com/surya-8143/log-anomaly-platform/issues/135)) ([c69d3b0](https://github.com/surya-8143/log-anomaly-platform/commit/c69d3b03fa92833b5ef060fbf4f8b329d3cc5765))
+
+
+### Bug Fixes
+
+* **detector,correlator:** ask again for the place to read on ([#146](https://github.com/surya-8143/log-anomaly-platform/issues/146)) ([8fcbba9](https://github.com/surya-8143/log-anomaly-platform/commit/8fcbba934c0c28eb0d0812ba8dc39d2172ac6ae9))
+* **ml:** the window model no longer minds a fraction of a millisecond ([#128](https://github.com/surya-8143/log-anomaly-platform/issues/128)) ([f8dd537](https://github.com/surya-8143/log-anomaly-platform/commit/f8dd537ca52c3ae90b67f924057254d0b7bea6b6))
+
 ## 0.1.0 (2026-12-24)
 
 
