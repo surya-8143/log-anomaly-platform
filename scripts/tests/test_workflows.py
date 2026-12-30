@@ -57,6 +57,7 @@ def test_a_workflow_only_reads_unless_a_job_says_so(workflow: Path) -> None:
 WRITES = {
     "ci": {"security": {"security-events"}},
     "security": {"codeql": {"security-events"}},
+    "pages": {"publish": {"pages", "id-token"}},
     "release": {
         "build": {"packages", "id-token"},
         "publish": {"contents", "packages", "id-token"},
@@ -98,6 +99,20 @@ def test_only_what_passed_on_main_is_published() -> None:
     }.items():
         assert jobs[name]["needs"] in (needs, needs[0])
         assert "always()" not in jobs[name].get("if", "")
+
+
+def test_the_website_is_published_from_main_only() -> None:
+    """And by a job that runs none of our code: that is built by one which may write nothing."""
+    pages = read(ROOT / ".github/workflows/pages.yml")
+    started = pages[True]  # `on`
+    assert set(started) == {"push", "workflow_dispatch"}
+    assert started["push"]["branches"] == ["main"]
+    publish = pages["jobs"]["publish"]
+    assert publish["if"] == "github.ref == 'refs/heads/main'"  # by hand, any branch can be chosen
+    assert publish["needs"] == "build"
+    assert [step["uses"].split("@")[0] for step in publish["steps"]] == ["actions/deploy-pages"]
+    # What the build takes is in the repository, so a change of it is a push of these.
+    assert {"dashboard/**", "contracts/ts/**"} < set(started["push"]["paths"])
 
 
 def test_a_release_is_never_stopped_halfway() -> None:

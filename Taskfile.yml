@@ -448,6 +448,24 @@ tasks:
     cmds:
       - npm run build
 
+  replay:record:
+    desc: "Record a real outage for the website that plays it back (ADR 0111): starts a db_outage as the demo, which opens an incident and tells Discord, and needs the whole platform and about 12 quiet minutes (`-- --try 60`: a minute without a fault)"
+    dir: dashboard
+    cmds:
+      - npm run replay:record -- {{.CLI_ARGS}}
+
+  replay:build:
+    desc: "Build the website that plays the recording into dashboard/replay/dist/, as pages.yml does before it publishes it (ADR 0111)"
+    dir: dashboard
+    cmds:
+      - npm run replay:build
+
+  replay:preview:
+    desc: "Look at that website on http://localhost:4174/log-anomaly-platform/ (run `task replay:build` first)"
+    dir: dashboard
+    cmds:
+      - npm run replay:preview
+
   dashboard:types:
     desc: "Write the dashboard's API types, dashboard/src/api/schema.d.ts, from contracts/openapi.json with openapi-typescript (ADR 0063; task api:openapi does it too)"
     dir: dashboard

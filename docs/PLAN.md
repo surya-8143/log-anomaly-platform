@@ -459,7 +459,8 @@ log-anomaly-platform/
   - Notes: A1 capacity can be unavailable in some regions, so retry. Oracle may reclaim _idle_ Always Free VMs; this platform runs continuously.
 - **Fallback (no card):**
   - [x] Run the full stack locally for demos and recordings. `task share` makes a link to it that anybody can open while it runs ([ADR 0110](adr/0110-a-link-from-the-laptop.md)).
-  - Deploy the dashboard in **demo mode** (it replays a recorded incident via MSW) to Cloudflare Pages or Vercel, both free.
+  - [x] Deploy the dashboard in **demo mode** (it replays a recorded incident via MSW) to Cloudflare Pages or Vercel, both free.
+    - Done ([ADR 0111](adr/0111-a-recording-that-is-always-online.md)), on [GitHub Pages](https://surya-8143.github.io/log-anomaly-platform/), which needs no new account, and without MSW. It is the real dashboard on a recording of a real outage, and says so. 51 planted mistakes; one was missed at first.
   - Optional: a Hugging Face Space (Docker, free CPU) hosting a detector demo API.
 - **Done when:** the site is live on a public HTTPS URL, a merge to main auto-deploys, and the demo viewer can watch a chaos run.
 - **Explain-back:** Somebody changes a program on the server by hand, and three seconds later it is as before: who put it back, what did it compare, and how does the owner go back to yesterday's version? The passwords are in a public repository: who can read them, why is the key that opens them not backed up, and what does the owner do when the machine is lost? The server runs only images that our release signed: what exactly is compared, and why did a signed list of contents pass at first? The nightly backup would have failed every night although every test passed: what did only the trial show? And how can the server send its backups to a place where it may not read or delete them? Which small change in the Terraform files could have made Oracle replace the machine, databases included, and what prevents it?
@@ -499,7 +500,7 @@ log-anomaly-platform/
   - A Mermaid architecture diagram
   - Results tables (HDFS benchmark, chaos evaluation, performance)
   - Quickstart: `task setup && task up` (now `task setup` and `task k8s:up`, which brings the models too)
-  - Done, but for the live URL, which comes with the machine (11.1 b). The recording is a real outage in the end-to-end test's own stack, with real times. Every number comes from `docs/results`. The old page said that all five models judge the live logs; it is two, and the page says so now.
+  - Done. The URL is that of [a recording](https://surya-8143.github.io/log-anomaly-platform/) (phase 11's fallback) until there is a machine (11.1 b). The recording is a real outage in the end-to-end test's own stack, with real times. Every number comes from `docs/results`. The old page said that all five models judge the live logs; it is two, and the page says so now.
 - [x] 13.2 `docs/`: architecture, ADRs (why Redpanda, Drain3, ONNX, k3s, Argo CD…), runbooks, model cards.
   - Done: an [index](README.md), the [architecture](architecture.md), an [overview of all decisions](adr/README.md) with the ten questions people ask most, what to do for [each alert](runbooks/alerts.md), and a [card for the shop's two models](model-card-shop.md). `task lint` checks that no link inside the repository leads nowhere, and that no decision and no alert is left out; two links were broken. 21 planted mistakes, all noticed.
 - [ ] 13.3 `docs/interview-prep.md`: built from every phase's explain-back questions, with the user's own answers.

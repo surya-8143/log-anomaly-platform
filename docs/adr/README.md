@@ -172,3 +172,4 @@ The questions people ask most:
 - [0101](0101-only-our-images.md) The server runs only images that our release signed
 - [0102](0102-nightly-backups.md) Every night the databases are copied to a storage that the server cannot read
 - [0110](0110-a-link-from-the-laptop.md) A link from the laptop
+- [0111](0111-a-recording-that-is-always-online.md) A recording that is always online

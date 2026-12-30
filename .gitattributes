@@ -27,3 +27,5 @@
 uv.lock linguist-generated=true
 package-lock.json linguist-generated=true
 go.sum linguist-generated=true
+# Written by the recorder (ADR 0111): not code, and nobody reads its changes.
+dashboard/replay/recording.json linguist-generated=true

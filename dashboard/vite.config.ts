@@ -41,15 +41,21 @@ export default defineConfig({
     coverage: {
       provider: "v8",
       include: ["src/**/*.{ts,tsx}"],
-      // Tests and their helpers, the generated types, and the page's entry, which only a
+      // Tests and their helpers, the generated types, and the pages' entries, which only a
       // browser runs (the end-to-end test does, ADR 0073).
-      exclude: ["src/**/*.test.{ts,tsx}", "src/test/**", "src/**/*.d.ts", "src/main.tsx"],
+      exclude: [
+        "src/**/*.test.{ts,tsx}",
+        "src/test/**",
+        "src/**/*.d.ts",
+        "src/main.tsx",
+        "src/replay/main.tsx",
+      ],
       reporter: ["text", "html", "json-summary"],
       reportsDirectory: "coverage",
     },
     projects: [
-      // What is worked out (*.test.ts), in Node.
-      { extends: true, test: { name: "unit", include: ["src/**/*.test.ts"] } },
+      // What is worked out (*.test.ts), in Node; and what the replay is built into (ADR 0111).
+      { extends: true, test: { name: "unit", include: ["src/**/*.test.ts", "replay/*.test.ts"] } },
       // What is drawn (*.test.tsx): React Testing Library in jsdom, the API faked by MSW
       // (ADR 0071).
       {

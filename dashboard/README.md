@@ -34,6 +34,24 @@ task up PROFILES=pipeline,api   # the API's container, and the dashboard on http
 | `src/components/`     | What pages share: the frame (`Layout`), a query's states (`Answer`), a service's name, a status, a page's parts (`Part`, `Fact`, `Table`) |
 | `src/live/`           | The live feed: `useLive` keeps a WebSocket to `/api/ws/live` open (ADR 0065)                                                              |
 | `src/components/ui/`  | shadcn/ui components, from its registry                                                                                                   |
+| `src/replay/`         | The website's recording: the API's answers, the live feed and the clock, played back (ADR 0111)                                           |
+
+## The recording on the website
+
+[The website](https://surya-8143.github.io/log-anomaly-platform/) is this dashboard on a recording of a real outage ([ADR 0111](../docs/adr/0111-a-recording-that-is-always-online.md)). `replay.html` loads `src/replay/`, which answers the pages from `replay/recording.json`; the dashboard itself knows nothing of it. `pages.yml` publishes it after each change on `main`.
+
+```sh
+task replay:build     # as the workflow builds it
+task replay:preview   # look at it on http://localhost:4174/log-anomaly-platform/
+```
+
+To record another outage, with the whole platform running and no incident open:
+
+```sh
+task replay:record    # about 12 minutes; starts a real fault, which Discord hears of too
+```
+
+Leave the computer alone while it records: other work slows the shop down, and the detector sees that. The best moment is when the shop has between 100 and 300 lines a minute, since the file has to stay under 1 MB. Then run `npm test`, which checks the new recording, and look at it before you commit it.
 
 ## Change it
 

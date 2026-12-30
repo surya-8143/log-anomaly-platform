@@ -24,6 +24,7 @@
 
 # The dashboard's image (ADR 0072): its code, and the message contracts' types it imports.
 !dashboard/
+dashboard/replay/recording.json
 !contracts/package.json
 !contracts/ts/
 

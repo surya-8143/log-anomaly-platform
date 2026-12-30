@@ -1,0 +1,13 @@
+/* The bar stays at the bottom of the window, below the dashboard (ADR 0111). */
+#bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 40;
+}
+
+/* The dashboard's sidebar is as high as the window: here, as what the bar leaves of it. */
+@media (width >= 48rem) {
+  #root #menu {
+    height: calc(100svh - var(--bar, 3.5rem));
+  }
+}
