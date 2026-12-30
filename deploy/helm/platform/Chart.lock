@@ -32,5 +32,8 @@ dependencies:
 - name: dashboard
   repository: ""
   version: 0.1.0
-digest: sha256:02692258309c3721afdd1db810989e92f26f984346066848e83f1f5e14d72333
-generated: "2026-12-25T00:32:13.4119366+05:30"
+- name: retraining
+  repository: ""
+  version: 0.1.0
+digest: sha256:23a942fc9c80dcd400374e402b02518c179ce96c49cf50449bf8aafbfe76e8c4
+generated: "2026-12-30T09:17:10.7438087+05:30"

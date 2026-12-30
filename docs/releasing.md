@@ -2,7 +2,7 @@
 
 What happens after a merge, and how to use, check and roll back what is published. The reasons are in [ADR 0085](adr/0085-signed-images.md).
 
-**In short:** every merge to `main` that passes CI publishes 10 images, signed, for amd64 and arm64. You do nothing. The branch [`deploy`](https://github.com/surya-8143/log-anomaly-platform/tree/deploy) says which are current.
+**In short:** every merge to `main` that passes CI publishes 11 images, signed, for amd64 and arm64. You do nothing. The branch [`deploy`](https://github.com/surya-8143/log-anomaly-platform/tree/deploy) says which are current.
 
 ## After a merge
 

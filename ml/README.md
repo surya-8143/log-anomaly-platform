@@ -13,11 +13,15 @@ task ml:download     # fetch and verify Loghub HDFS_v1 into ml/data/raw/
 task ml:export-shop  # the shop's own logs from platform-db (traces, windows, fault labels)
 task ml:train-shop   # the shop's live models: windows (PCA per service, ONNX) and traces (known patterns)
 task chaos:eval      # how well a chaos campaign's faults became incidents (docs/results/chaos-eval.md)
+task ml:retrain      # train the live models again on what the detector kept, and compare (ADR 0105)
+task ml:promote      # decide about a new model after its day beside the old one (ADR 0106)
 task ml:gate         # train on a small real sample; fails if a model got worse (ADR 0083)
 task ml:test         # run the logad tests
 ```
 
 Or call the CLI directly from `ml/`: `uv run logad --help`.
+
+In a cluster the retraining and the decision run by themselves, in the image that `ml/Dockerfile` makes ([ADR 0107](../docs/adr/0107-the-retraining-by-the-clock.md)). The image has the extra `logad[retraining]` and nothing else: what only the HDFS benchmark needs is in `logad[benchmark]`, and PyTorch in `logad[train]`.
 
 ## Data
 

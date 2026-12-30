@@ -139,6 +139,8 @@ def test_every_dockerfile_of_the_project_is_an_image_that_is_scanned() -> None:
         for path in ROOT.glob("*/**/Dockerfile")
         if not {"node_modules", ".cache", ".venv"} & set(path.parts)
     }
+    # Named for what it does, not for its folder, which also has the research (ADR 0107).
+    dockerfiles = {"retraining" if name == "ml" else name for name in dockerfiles}
     assert {scan.short(image) for image in scan.built_images()} == dockerfiles
 
 

@@ -18,7 +18,8 @@ resources:
 volume: { path: /var/lib/postgresql/data, size: 5Gi }
 scratch: [/var/run/postgresql]
 # The log lines are deleted after a week anyway (ADR 0028), and are 9 of 10 bytes. Their counts
-# are made from them again when log-ingestor starts (ADR 0077).
-backup: { without: [public.log_events_*, public.log_counts] }
+# are made from them again when log-ingestor starts (ADR 0077). A trial is of a version in
+# MLflow, which is not copied: a new one would count again from 1, and get an old one's trial.
+backup: { without: [public.log_events_*, public.log_counts, detector.shadow_minutes] }
 network:
-  from: [log-ingestor, detector, correlator, platform-api, chaos-controller]
+  from: [log-ingestor, detector, correlator, platform-api, chaos-controller, retraining]

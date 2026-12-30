@@ -38,7 +38,8 @@ def rendered() -> dict[str, list[dict[str, Any]]]:
 
 def containers(made: list[dict[str, Any]]) -> Iterator[dict[str, Any]]:
     for one in made:
-        pod = one.get("spec", {}).get("template", {}).get("spec", {})
+        runs = one.get("spec", {}).get("jobTemplate", one)  # one inside another, by the clock
+        pod = runs.get("spec", {}).get("template", {}).get("spec", {})
         yield from pod.get("containers", [])
         yield from pod.get("initContainers", [])
 
@@ -389,16 +390,19 @@ def test_each_step_comes_after_what_it_needs(
 def test_it_waits_for_whatever_the_charts_start(
     machine: Machine, rendered: dict[str, list[dict[str, Any]]]
 ) -> None:
+    """And not for a run by the clock, which may have failed last night (ADR 0107)."""
     k8s.wait()
-    started = {
-        f"{one['kind'].lower()}s"
-        for made in rendered.values()
-        for one in made
-        if list(containers([one]))
-    }
+    everything = [one for made in rendered.values() for one in made]
+    started = [one for one in everything if list(containers([one])) and one["kind"] != "CronJob"]
     for release in RELEASES:
         (asked,) = machine.ran(f"--namespace {release} get ")
-        assert set(asked.split(" get ")[1].split()[0].split(",")) == started
+        kinds, selector, _ = asked.split(" get ")[1].split()
+        assert set(kinds.split(",")) == {f"{one['kind'].lower()}s" for one in started}
+        assert selector == "--selector=!timed"
+    timed = [one["spec"]["jobTemplate"] for one in everything if one["kind"] == "CronJob"]
+    assert timed
+    assert all("timed" in one["metadata"]["labels"] for one in timed)
+    assert not any("timed" in one["metadata"].get("labels", {}) for one in started)
 
 
 def test_it_waits_for_everything_and_says_what_is_not_ready(machine: Machine) -> None:

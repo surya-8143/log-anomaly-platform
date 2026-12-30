@@ -20,6 +20,7 @@ The databases are on the disk of one free machine. If Oracle takes it back, or s
 **Left out are:**
 
 - **The raw log lines and their counts.** They are deleted after a week anyway, and are 9 of 10 bytes.
+- **The trials of new models,** since [ADR 0107](0107-the-retraining-by-the-clock.md): they belong to versions in MLflow.
 - **MLflow.** Its database is of no use without its files, and `task server:models` brings both.
 - **Kafka's messages.** They have been read by then.
 
@@ -43,7 +44,7 @@ A cluster with the shop, the platform and a real outage in it. Oracle was played
 - **The backups are in the same account as the machine.** If the account is closed, both are gone. The guide asks the owner to keep a copy at home now and then.
 - **The address ends in 2036.** Oracle wants a date. It is also in Terraform's own state, which is in a private bucket.
 - **After a restore there is one false incident,** "orders stopping", as after every restart of the shop.
-- **Models that are trained on the server later** will need a copy as well (Phase 12).
+- **Models that are trained on the server** are not copied. The minutes they are trained on are, so new ones can be made ([ADR 0107](0107-the-retraining-by-the-clock.md)).
 - **It was not tried at the real Oracle,** for which an account is needed.
 
 ## Alternatives considered

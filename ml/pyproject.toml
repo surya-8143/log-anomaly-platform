@@ -7,13 +7,11 @@ requires-python = ">=3.12"
 dependencies = [
     "joblib>=1.6.0",
     "log-templates", # masking + Drain3 parsing, shared with log-ingestor (ADR 0025)
-    "matplotlib>=3.11.2",
     "mlflow-skinny>=3.18.1",
     "numpy>=2.5.5",
     "onnxruntime>=1.32.0", # runs the exported models; what services use instead of PyTorch
     "pandera[polars]>=0.36.0",
     "polars>=2.2.0",
-    "pyarrow>=26.0.1",
     "pyyaml>=6",
     "scikit-learn>=1.10.0",
     "scipy>=1.18.1",
@@ -23,8 +21,16 @@ dependencies = [
 logad = "logad.cli:main"
 
 [project.optional-dependencies]
+benchmark = [ # the HDFS benchmark's: not in the retraining's image (ml/Dockerfile)
+    "matplotlib>=3.11.2", # the figures
+    "pyarrow>=26.0.1", # writes Parquet piece by piece
+]
 platform = [
     "psycopg[binary]>=3.3.10", # reads the shop's logs from platform-db (logad export)
+]
+retraining = [ # all that `logad retrain` and `logad promote` need: the image installs it
+    "logad[platform]",
+    "onnx>=1.23.2", # writes the models' files
 ]
 train = [
     "onnx>=1.23.2", # build and check ONNX files (export only)

@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping
+from contextlib import nullcontext
 from dataclasses import dataclass, field
 from datetime import timedelta
 from typing import TYPE_CHECKING, Any, Literal
@@ -40,6 +41,7 @@ from logad.model_events import told
 from logad.retrain import TRACES, WINDOWS, RetrainSettings, whole_faults
 from logad.schemas import SHOP_TIME
 from logad.shop import EPOCH, ExportError, Period, connect, faults_frame, has_table, read_faults
+from logad.unattended import alone
 
 if TYPE_CHECKING:
     import psycopg
@@ -60,9 +62,10 @@ MINUTE_COLUMNS: dict[str, pl.DataType] = {
     "champion_alerts": pl.Int64(),
     "verdict_ms": pl.Float64(),
 }
+# By its files as well: an MLflow that was lost and set up again counts from 1 once more.
 REFUSED_SQL = """
 SELECT detail FROM detector.model_events
-WHERE model = %s AND version = %s AND kind = 'refused'
+WHERE model = %s AND version = %s AND sha256 = %s AND kind = 'refused'
 ORDER BY event_id DESC LIMIT 1
 """
 
@@ -156,7 +159,9 @@ def judge(
 # ---------------------------------------------------------------- platform-db and MLflow
 
 
-def read_trial(database_url: str, model: str, version: int, champion: int, margin_s: int) -> Trial:
+def read_trial(
+    database_url: str, model: str, version: int, sha256: str, champion: int, margin_s: int
+) -> Trial:
     with connect(database_url) as connection:
         if not has_table(connection, "detector.shadow_minutes"):
             raise ExportError(
@@ -165,7 +170,7 @@ def read_trial(database_url: str, model: str, version: int, champion: int, margi
             )
         rows = connection.execute(MINUTES_SQL, (model, version, champion)).fetchall()
         minutes = pl.DataFrame(rows, schema=MINUTE_COLUMNS, orient="row")
-        refused = connection.execute(REFUSED_SQL, (model, version)).fetchone()
+        refused = connection.execute(REFUSED_SQL, (model, version, sha256)).fetchone()
         return Trial(
             minutes,
             _faults(connection, minutes, margin_s),
@@ -193,11 +198,11 @@ def _answer(
         return Answer(model, "none", "no challenger", champion_version=champion)
     if champion is None:
         return Answer(model, "waiting", "there is no champion to judge beside", version)
+    tags = shop_registry.version_tags(model, version, uri=uri)
     if champion == version:  # an earlier run was cut short, or a person moved the alias
-        tags = shop_registry.version_tags(model, version, uri=uri)
         why = tags.get("shadow_why", "it was made the champion by hand")
         return Answer(model, "promoted", why, version, champion)
-    trial = read_trial(database_url, model, version, champion, margin_s)
+    trial = read_trial(database_url, model, version, tags["sha256"], champion, margin_s)
     return judge(trial, model, version, champion, settings)
 
 
@@ -211,11 +216,12 @@ def promote(
 ) -> list[Answer]:
     """Decides about each model's challenger, and does it unless `dry_run`."""
     answers = []
-    for model in (WINDOWS, TRACES):
-        answer = _answer(database_url, model, uri, settings or RetrainSettings(), margin_s)
-        answers.append(answer)
-        if not dry_run:
-            carry_out(answer, database_url, uri=uri)
+    with nullcontext() if dry_run else alone(database_url):
+        for model in (WINDOWS, TRACES):
+            answer = _answer(database_url, model, uri, settings or RetrainSettings(), margin_s)
+            answers.append(answer)
+            if not dry_run:
+                carry_out(answer, database_url, uri=uri)
     return answers
 
 

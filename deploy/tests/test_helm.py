@@ -16,16 +16,19 @@ import yaml
 
 from chaos_controller.backend import LOGIN, SHOP_SERVICES
 from deploy_testing import HELM, RELEASES, ROOT, helm
+from logad import cli
+from logad.unattended import LONGEST_RUN_S
 
 COMPOSE: dict[str, dict[str, Any]] = yaml.safe_load(
     (ROOT / "docker-compose.yml").read_text(encoding="utf-8")
 )["services"]
 UMBRELLAS = ["observability", "platform", "shop"]
+TIMED = {"retraining": "platform"}  # no service: it runs at certain times, and ends (ADR 0107)
 SERVICES = {
     path.name: umbrella
     for umbrella in UMBRELLAS
     for path in sorted(HELM.glob(f"{umbrella}/charts/*"))
-    if path.is_dir()
+    if path.is_dir() and path.name not in TIMED
 }
 MIGRATIONS = {  # Compose has a container for each
     "chaos-controller": "chaos-migrate",
@@ -37,7 +40,11 @@ MIGRATIONS = {  # Compose has a container for each
 }
 ONLY_METRICS = {"correlator", "detector", "log-ingestor"}  # they answer nothing else
 SETUPS = {"redpanda": "redpanda-init"}  # and for what runs once a service answers
-OURS = {name for name in SERVICES if COMPOSE[name]["image"].startswith("log-anomaly-platform/")}
+OURS = {
+    name
+    for name in (*SERVICES, *TIMED)
+    if COMPOSE[name]["image"].startswith("log-anomaly-platform/")
+}
 # Two at once would do the work twice, or heal each other's faults.
 ALONE = {*ONLY_METRICS, "chaos-controller", "shop-traffic"}
 CALLED_BY_NOBODY = {"shop-traffic"}
@@ -562,6 +569,7 @@ def test_a_secret_is_named_and_never_made(
 ) -> None:
     assert {one["kind"] for one in rendered[umbrella]} <= {
         "ConfigMap",
+        "CronJob",
         "DaemonSet",
         "Deployment",
         "HorizontalPodAutoscaler",
@@ -711,7 +719,8 @@ def test_nobody_may_call_anybody_unless_a_chart_says_so(
     }
     everything = {"podSelector": {}, "policyTypes": ["Ingress", "Egress"]}
     assert policies.pop("default-deny") == everything
-    here = {name for name, where in SERVICES.items() if where == umbrella} or {umbrella}
+    everybody = SERVICES | TIMED
+    here = {name for name, where in everybody.items() if where == umbrella} or {umbrella}
     assert set(policies) == here | {f"{name}-setup" for name in here & set(SETUPS)}
     assert all(one["policyTypes"] == ["Ingress", "Egress"] for one in policies.values())
 
@@ -811,6 +820,8 @@ def test_whoever_calls_a_service_is_let_in_by_it(
         ("platform/redpanda-setup", "platform/redpanda", 9644),
         ("platform/detector", "platform/mlflow", 5000),
         ("platform/platform-api", "platform/mlflow", 5000),
+        ("platform/retraining", "platform/platform-db", 5432),
+        ("platform/retraining", "platform/mlflow", 5000),
         ("platform/mlflow", "platform/mlflow-db", 5432),
         ("platform/dashboard", "platform/platform-api", 8150),
         ("collector/collector", "platform/redpanda", 9092),
@@ -1040,9 +1051,9 @@ def on_a_server(charts: Path) -> list[dict[str, Any]]:
 def nightly(on_a_server: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
     """By the database that is copied."""
     return {
-        one["metadata"]["name"].removesuffix("-backup"): one
+        name.removesuffix("-backup"): one
         for one in on_a_server
-        if one["kind"] == "CronJob"
+        if one["kind"] == "CronJob" and (name := one["metadata"]["name"]).endswith("-backup")
     }
 
 
@@ -1062,7 +1073,6 @@ def test_each_database_is_copied_every_night(nightly: dict[str, dict[str, Any]])
 
 def test_the_laptop_sends_nothing_anywhere(rendered: dict[str, list[dict[str, Any]]]) -> None:
     everything = [one for release in RELEASES for one in rendered[release]]
-    assert "CronJob" not in {one["kind"] for one in everything}
     assert "backup" not in json.dumps(everything)
 
 
@@ -1113,6 +1123,92 @@ def test_a_copy_may_go_out_and_nothing_may_come_in(on_a_server: list[dict[str, A
         assert (me, 5432) in allowed(policies[name], umbrella)[0]
         # The database itself still calls nobody.
         assert allowed(policies[name], umbrella)[1] == DNS
+
+
+# ---------------------------------------------------------------- the retraining, by the clock
+@pytest.fixture(scope="session")
+def timed(rendered: dict[str, list[dict[str, Any]]]) -> dict[str, dict[str, Any]]:
+    """The two jobs (ADR 0107), by what each does."""
+    return {
+        name.removeprefix("retraining-"): one["spec"]
+        for one in rendered["platform"]
+        if one["kind"] == "CronJob" and (name := one["metadata"]["name"])
+    }
+
+
+def test_new_models_are_made_each_week_and_decided_about_each_hour(
+    timed: dict[str, dict[str, Any]],
+) -> None:
+    assert set(timed) == {"retrain", "promote"}
+    assert re.fullmatch(r"\d+ \d+ \* \* [0-6]", timed["retrain"]["schedule"])
+    assert re.fullmatch(r"\d+ \* \* \* \*", timed["promote"]["schedule"])
+    for spec in timed.values():
+        assert spec["timeZone"] == "Etc/UTC"
+        assert spec["concurrencyPolicy"] == "Forbid"
+        assert not spec.get("suspend")
+    # Without it, a machine that is off at that minute learns nothing for another week.
+    assert timed["retrain"]["startingDeadlineSeconds"] >= 6 * 3600
+
+
+def test_what_runs_by_the_clock_is_the_image_of_compose_with_its_settings(
+    timed: dict[str, dict[str, Any]],
+) -> None:
+    for what, spec in timed.items():
+        job = spec["jobTemplate"]["spec"]
+        pod = job["template"]["spec"]
+        strict(pod)
+        (container,) = pod["containers"]
+        compose = COMPOSE["retraining"]
+        assert container["image"] == compose["image"]
+        same_settings(container, compose, "platform")
+        same_memory(container, compose)
+        assert writable(container) == {"/tmp": "tmp"}  # noqa: S108
+        # logad knows these words, and finds and writes its files where it can.
+        program, *words = container["args"]
+        given = cli._build_parser().parse_args(words)
+        assert (program, given.command, given.dry_run) == ("logad", what, False)
+        text = (ROOT / "ml/Dockerfile").read_text(encoding="utf-8")
+        (home,) = re.findall(r"^WORKDIR (/app)$", text, flags=re.M)
+        assert f"COPY ml/params.yaml {home}/{given.params}\n" in text
+        if what == "retrain":
+            assert given.work_dir.as_posix().startswith("/tmp/")  # noqa: S108
+        # It is let through the network's rules some seconds late, and may find the other at work.
+        assert given.wait >= 60
+        assert job["activeDeadlineSeconds"] > given.wait + LONGEST_RUN_S
+        # Each try is a pod of its own, so what a failed one said can still be read.
+        assert pod["restartPolicy"] == "Never"
+
+
+def test_what_runs_by_the_clock_calls_whom_its_settings_name(
+    timed: dict[str, dict[str, Any]], rendered: dict[str, list[dict[str, Any]]]
+) -> None:
+    (policy,) = [
+        one["spec"]
+        for one in rendered["platform"]
+        if (one["kind"], one["metadata"]["name"]) == ("NetworkPolicy", "retraining")
+    ]
+    into, out = allowed(policy, "platform")
+    assert into == set()
+    for spec in timed.values():
+        template = spec["jobTemplate"]["spec"]["template"]
+        (container,) = template["spec"]["containers"]
+        assert out == hosts(container, "platform") | DNS
+        chosen = policy["podSelector"]["matchLabels"]
+        assert chosen.items() <= template["metadata"]["labels"].items()
+
+
+@pytest.mark.parametrize(
+    ("args", "why"),
+    [
+        (["--set", "retraining.port=80"], "retraining: no such setting: port"),
+        (["--set", "retraining.jobs.retrain.late=null"], "retraining: the job retrain needs late"),
+    ],
+)
+def test_a_mistake_in_a_timetable_stops_helm(charts: Path, args: list[str], why: str) -> None:
+    folder = charts / "platform"
+    done = helm("template", "x", str(folder), "--values", str(folder / "values-local.yaml"), *args)
+    assert done.returncode != 0
+    assert why in done.stderr
 
 
 # ---------------------------------------------------------------- what Helm refuses

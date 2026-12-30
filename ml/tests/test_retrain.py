@@ -5,7 +5,12 @@ How an exam is marked is test_gate.py's."""
 
 from __future__ import annotations
 
+import importlib.metadata
 import json
+import os
+import subprocess
+import sys
+import tomllib
 from collections.abc import Iterator, Sequence
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -16,6 +21,7 @@ import numpy as np
 import polars as pl
 import psycopg
 import pytest
+from packaging.markers import Marker
 
 from chaos_controller.cli import migrate as migrate_chaos
 from correlator.cli import migrate as migrate_correlator
@@ -570,6 +576,90 @@ def test_the_command_trains_on_what_was_kept_and_registers_the_winners(
     assert report["models"][WINDOWS]["champion_version"] == 1
     assert (report["training_minutes"], report["faults"]) == (272, [1, 2, 3])
     assert "platform-test" not in json.dumps(report)
+
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def in_the_image() -> set[str]:
+    """The packages that ml/Dockerfile installs, `logad[retraining]` and what that needs, by
+    the lock file, for the machine that this runs on."""
+    locked = tomllib.loads((ROOT / "uv.lock").read_text(encoding="utf-8"))["package"]
+    packages: dict[str, dict[str, Any]] = {one["name"]: one for one in locked}
+    found: set[tuple[str, str | None]] = set()
+    waiting: list[tuple[str, str | None]] = [("logad", None), ("logad", "retraining")]
+    while waiting:
+        if (one := waiting.pop()) in found:
+            continue
+        found.add(one)
+        name, extra = one
+        package = packages[name]
+        needs = package.get("optional-dependencies", {}).get(extra, []) if extra else (
+            package.get("dependencies", []))  # fmt: skip
+        for need in needs:
+            if "marker" not in need or Marker(need["marker"]).evaluate({"extra": ""}):
+                waiting += [
+                    (need["name"], None),
+                    *((need["name"], e) for e in need.get("extra", [])),
+                ]
+    return {name for name, _ in found}
+
+
+# What is not in the image cannot be imported in this process.
+AS_IN_THE_IMAGE = """
+import json, sys
+from importlib.machinery import PathFinder
+absent = set(json.loads(sys.argv.pop(1)))
+
+class Finder(PathFinder):
+    @classmethod
+    def find_spec(cls, name, path=None, target=None):
+        return None if name.partition(".")[0] in absent else super().find_spec(name, path, target)
+
+sys.meta_path[sys.meta_path.index(PathFinder)] = Finder
+from logad.cli import main
+sys.exit(main(sys.argv[1:]))
+"""
+
+
+def test_the_image_has_all_that_the_commands_need(
+    platform_db: str,
+    champions: tuple[FetchedWindows, FetchedTraces],
+    store: str,
+    tmp_path: Path,
+) -> None:
+    """Much is imported only when it is used, so a package that is missing would show on the
+    first Sunday."""
+    shop_windows.register(champions[0].folder, uri=store)
+    shop_traces.register(champions[0].folder.parent / TRACES, uri=store)
+    (tmp_path / "params.yaml").write_text(PARAMS, encoding="utf-8")
+    there = {name.lower().replace("_", "-") for name in in_the_image()}
+    assert {"onnx", "psycopg-binary", "mlflow-skinny"} <= there
+    absent = [
+        module
+        for module, owners in importlib.metadata.packages_distributions().items()
+        if not there & {owner.lower().replace("_", "-") for owner in owners}
+    ]
+    # Our own packages are only linked here, so Python does not list what is in them.
+    ours = {path.parent.name for path in ROOT.glob("*/*/src/*/__init__.py")}
+    absent += sorted(name for name in ours if name.replace("_", "-") not in there)
+    assert {"torch", "matplotlib", "pyarrow", "detector", "pytest"} <= set(absent)
+
+    def run(*command: str) -> str:
+        done = subprocess.run(  # noqa: S603 (this Python, with arguments made here)
+            [sys.executable, "-c", AS_IN_THE_IMAGE, json.dumps(absent), *command,
+             "--params", str(tmp_path / "params.yaml"), "--database-url", platform_db],
+            env={**os.environ, "MLFLOW_TRACKING_URI": store, "PYTHONUTF8": "1"},
+            capture_output=True, encoding="utf-8", check=False,
+        )  # fmt: skip
+        assert done.returncode == 0, done.stdout + done.stderr
+        return done.stdout
+
+    said = run("retrain", "--work-dir", str(tmp_path / "work"), "--since", T0.isoformat(),
+               "--incidents-are-normal")  # fmt: skip
+    for name in (WINDOWS, TRACES):
+        assert f"{name} version 2 passed: better than the champion" in said
+    assert f"{WINDOWS} version 2: waiting: 0 of 24 hours beside version 1" in run("promote")
 
 
 def test_what_became_of_every_challenger_is_told(

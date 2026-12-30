@@ -219,8 +219,8 @@ stages:
       size: 7033
     - path: src/logad/tracking.py
       hash: md5
-      md5: 55f86a645187910d126ffac7e01f2d1b
-      size: 5528
+      md5: 1630efe0554f533f5d8973040df2abeb
+      size: 5744
     outs:
     - path: ../docs/results/hdfs-benchmark.md
       hash: md5

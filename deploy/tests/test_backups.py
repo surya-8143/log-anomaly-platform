@@ -44,6 +44,9 @@ CREATE INDEX ON log_events (line);
 CREATE TABLE log_events_20261228 PARTITION OF log_events
   FOR VALUES FROM ('2026-12-28') TO ('2026-12-29');
 CREATE TABLE log_counts (minute timestamptz, lines int);
+CREATE SCHEMA detector;
+CREATE TABLE detector.training_windows (start_at timestamptz, lines int);
+CREATE TABLE detector.shadow_minutes (start_at timestamptz, version int);
 CREATE SCHEMA api AUTHORIZATION platform_api;
 CREATE TABLE api.users (id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, name text UNIQUE);
 ALTER TABLE api.users OWNER TO platform_api;
@@ -92,6 +95,8 @@ def database(network: Network) -> Iterator[DockerContainer]:
         ask(database, TABLES)
         ask(database, "INSERT INTO log_events VALUES ('2026-12-28 10:00+00', 'a-line');")
         ask(database, "INSERT INTO log_counts VALUES ('2026-12-28 10:00+00', 1);")
+        ask(database, "INSERT INTO detector.training_windows VALUES ('2026-12-28 10:00+00', 7);")
+        ask(database, "INSERT INTO detector.shadow_minutes VALUES ('2026-12-28 10:00+00', 2);")
         ask(database, "INSERT INTO api.users (name) VALUES ('ada'), ('bob');")
         yield database
 
@@ -190,6 +195,9 @@ def test_a_night_and_the_way_back(
         # The log lines and their counts are not in it, but the tables for them are.
         assert ask(new, "SELECT count(*) FROM log_events") == ["0"]
         assert ask(new, "SELECT count(*) FROM log_counts") == ["0"]
+        # New models can be trained from it, and none gets the trial of an old one (ADR 0107).
+        assert ask(new, "SELECT count(*) FROM detector.training_windows") == ["1"]
+        assert ask(new, "SELECT count(*) FROM detector.shadow_minutes") == ["0"]
 
         # What was there can be looked at, until the next time.
         before = "psql -U platform -d platform_before -Atc 'SELECT name FROM api.users'"

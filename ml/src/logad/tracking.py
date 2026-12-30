@@ -18,11 +18,12 @@ import shutil
 import subprocess
 from collections.abc import Iterable, Mapping
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from urllib.error import URLError
 from urllib.request import urlopen
 
-from logad.evaluate import ModelReport, OperatingPoint
+if TYPE_CHECKING:  # it draws figures, which the retraining does not (ADR 0107)
+    from logad.evaluate import ModelReport, OperatingPoint
 
 log = logging.getLogger(__name__)
 
@@ -46,7 +47,10 @@ def server_is_up(uri: str) -> bool:
 
 
 def git_commit() -> str | None:
-    """The commit the code was run from, or None outside a git checkout."""
+    """The commit of this code: the image says it (ml/Dockerfile), or git does in a checkout.
+    None if neither knows."""
+    if commit := os.environ.get("GIT_COMMIT"):
+        return commit
     git = shutil.which("git")
     if git is None:
         return None

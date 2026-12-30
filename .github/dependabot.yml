@@ -48,7 +48,7 @@ updates:
   # new Postgres major version needs a data migration. All are moved by hand. So are the images
   # pinned in scripts/scan.py and release.py (ADR 0084).
   - package-ecosystem: docker
-    directories: [/dashboard, /deploy/mlflow, /services/*]
+    directories: [/dashboard, /deploy/mlflow, /ml, /services/*]
     schedule:
       interval: weekly
     groups:

@@ -13,6 +13,9 @@
 #             models, anomalies to Kafka and platform-db; and the incident correlator
 #             (ADR 0041), anomalies into incidents. Needs the pipeline and MLflow:
 #             task up PROFILES=shop,pipeline,ml,detector
+#   retraining  trains the shop's models again, or decides about new ones (ADR 0107): once,
+#             when asked. In a cluster it runs by itself.
+#             docker compose --profile "*" run --rm retraining logad retrain --params params.yaml
 #   api       platform-api (ADR 0047) on http://127.0.0.1:8150, and the dashboard's
 #             production build (ADR 0072) on http://localhost:8160. Needs the pipeline:
 #             task up PROFILES=pipeline,api
@@ -595,6 +598,30 @@ services:
     # On any failure it stops (crash-only); started again, it reads on from the last
     # batch it marked as read, and first sends the anomalies it had not sent.
     restart: unless-stopped
+
+  # The shop's models, trained again on the minutes the detector kept (ADR 0105), or decided
+  # about after their trial (ADR 0106). It ends when it is done. Kubernetes has the two on a
+  # timetable (deploy/helm/platform/charts/retraining, ADR 0107); here it only says how the
+  # trials stand, unless it is given another command.
+  retraining:
+    <<: *hardened
+    build:
+      context: .
+      dockerfile: ml/Dockerfile
+      args:
+        GIT_COMMIT: ${GIT_COMMIT:-} # set by release.yml: which code trained a model
+    image: log-anomaly-platform/retraining:local
+    profiles: [retraining]
+    environment:
+      PLATFORM_DATABASE_URL: postgresql://platform:${PLATFORM_DB_PASSWORD:-platform-local}@platform-db:5432/platform
+      MLFLOW_TRACKING_URI: http://mlflow:5000
+    depends_on:
+      platform-db:
+        condition: service_healthy
+      mlflow:
+        condition: service_healthy
+    mem_limit: 1536m # four weeks of minutes take about 1 GB
+    restart: "no"
 
   # Creates or updates the correlator's tables (the incidents schema) in platform-db.
   correlator-migrate:

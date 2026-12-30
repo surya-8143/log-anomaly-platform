@@ -274,6 +274,9 @@ jobs:
           print(package.__name__, len(modules), "modules, on", platform.machine())
           PYTHON
           done
+          # logad has much more than this image needs, so only what its two commands load.
+          docker run --rm --network none --read-only --tmpfs /tmp log-anomaly-platform/retraining:local \
+            python -c "import logad.promotion, logad.retrain, mlflow, onnx, psycopg; print('retraining')"
 
       - name: Show the platform API's and the dashboard's logs
         if: always()

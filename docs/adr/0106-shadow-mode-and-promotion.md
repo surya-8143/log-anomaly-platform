@@ -52,7 +52,7 @@ The challenger only has to be **as good**, not better: it was better in the exam
 
 - **A bad model never wakes anybody.** At worst it is on trial for a day.
 - **The Models page tells the story of each version,** with the reasons.
-- **Somebody has to run `task ml:promote`** until the weekly job exists (the next part of 12.3).
+- **Somebody has to run `task ml:promote`** on the laptop. In a cluster a job does it every hour ([ADR 0107](0107-the-retraining-by-the-clock.md)).
 - **24 hours means minutes that were judged.** On a laptop that sleeps at night it takes longer than a day.
 - **A new champion starts the trial again,** as the challenger has to be as good as that one.
 - **A real outage counts against both models.** Its minutes are "false alarms", as no chaos fault explains them. The one that noticed it for longer has more of them, and may lose. A person can still set the alias by hand.

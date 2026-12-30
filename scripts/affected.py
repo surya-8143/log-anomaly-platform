@@ -58,7 +58,8 @@ READS: dict[str, tuple[str, ...]] = {
     "dashboard": ("contracts/",),  # the types made from the schemas, and the examples
     "loadtest": ("services/detector/tests/fixtures/",),  # a recorded minute
     # The charts have copies of the shoppers' scripts, and of Prometheus' and Grafana's files.
-    "deploy/tests/test_helm.py": ("loadtest/src/", "observability/"),
+    # And they start logad with a file of its image.
+    "deploy/tests/test_helm.py": ("loadtest/src/", "observability/", "ml/Dockerfile"),
     # It asks the same version of Kubernetes as the cluster's.
     "deploy/tests/test_charts_on_kubernetes.py": ("scripts/k8s.py",),
     "deploy/tests/test_machine.py": ("scripts/k8s.py",),  # and so does the machine at Oracle
@@ -70,6 +71,13 @@ READS: dict[str, tuple[str, ...]] = {
     ),
     # It copies a database and puts it back with the owner's command, and has the same nginx.
     "deploy/tests/test_backups.py": ("scripts/server.py", "dashboard/Dockerfile"),
+    # It looks into every Dockerfile that Compose builds, and at how the release builds them.
+    "deploy/tests/test_containers.py": (
+        "dashboard/Dockerfile",
+        "ml/Dockerfile",
+        "services/",
+        ".github/workflows/release.yml",
+    ),
     # Which numbers the services publish, for the alerts and dashboards that ask for them.
     "deploy/tests/test_observability.py": ("observability/", "services/"),
     "ml": ("services/detector/tests/fixtures/",),  # `logad record-behaviour` writes them
@@ -103,6 +111,12 @@ NOT_COMPOSE = (
 )
 # In the detector's tests, and what the end-to-end test runs it with (deploy/e2e/compose.yml).
 MODELS = "services/detector/tests/fixtures/deployed/"
+
+
+# What the retraining's image is made of (ml/Dockerfile, ADR 0107), besides libs/: the
+# end-to-end test does not start it.
+RETRAINING = ("ml/Dockerfile", "ml/params.yaml", "ml/src/")
+IN_IMAGES = ("contracts/ts/", "scripts/scan.py")
 
 
 @dataclass(frozen=True)
@@ -236,7 +250,7 @@ def plan(changed: Iterable[str]) -> Plan:
         if path.startswith(STACK) and not path.startswith(NOT_COMPOSE) and not is_test(path)
     ]
     # The dashboard's image is built with the types. The scan looks at the images (ADR 0084).
-    in_images = [path for path in files if path.startswith(("contracts/ts/", "scripts/scan.py"))]
+    in_images = [path for path in files if path.startswith((*RETRAINING, *IN_IMAGES))]
     # The end-to-end tests' own files, which are tests and still change what they do.
     e2e = [path for path in files if path.startswith(("deploy/tests/", "e2e/", MODELS))]
     return Plan(

@@ -153,6 +153,20 @@ The programs start again by themselves, which takes about half a minute. The das
 ssh -i ~/.ssh/log-anomaly ubuntu@<address> sudo k3s kubectl -n platform create job --from=cronjob/platform-db-backup by-hand
 ```
 
+## New models
+
+The machine trains its models again every Sunday at 3 o'clock at night. A new one that is better in the exam watches for a day without alerting anybody, and then takes over if it was as good as the old one. The dashboard's page "Models" tells the story of each version. Why it is built like this: [ADR 0107](adr/0107-the-retraining-by-the-clock.md).
+
+**It learns only if the shop had faults to test it with,** at least 6 in the last four weeks. Start some with the dashboard's button now and then.
+
+**To train right now:**
+
+```sh
+ssh -i ~/.ssh/log-anomaly ubuntu@<address> sudo k3s kubectl -n platform create job --from=cronjob/retraining-retrain by-hand
+```
+
+**What it said:** `sudo k3s kubectl -n platform logs job/by-hand`, and for all of them `sudo k3s kubectl -n platform logs -l app.kubernetes.io/name=retraining`. "Not trained: …" with a reason is an answer, not a failure.
+
 ## When something is wrong
 
 - **`apply` ends with `InsufficientServicePermissions`:** Oracle has not noticed yet that its storage may delete old backups. Wait a minute, then plan and apply again.
