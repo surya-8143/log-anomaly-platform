@@ -503,9 +503,13 @@ log-anomaly-platform/
 - [x] 13.2 `docs/`: architecture, ADRs (why Redpanda, Drain3, ONNX, k3s, Argo CD…), runbooks, model cards.
   - Done: an [index](README.md), the [architecture](architecture.md), an [overview of all decisions](adr/README.md) with the ten questions people ask most, what to do for [each alert](runbooks/alerts.md), and a [card for the shop's two models](model-card-shop.md). `task lint` checks that no link inside the repository leads nowhere, and that no decision and no alert is left out; two links were broken. 21 planted mistakes, all noticed.
 - [ ] 13.3 `docs/interview-prep.md`: built from every phase's explain-back questions, with the user's own answers.
-- [ ] 13.4 Resume bullets with **real numbers**:
-  - _"Built an AIOps platform that detects production incidents from logs in real time: Drain3 parsing, LSTM/transformer anomaly models (F1 X on Loghub HDFS), Redpanda streaming, FastAPI + React dashboard; median time-to-detect Y s across Z injected faults."_
-  - _"Deployed on k3s via Terraform + Argo CD GitOps; GitHub Actions CI/CD with signed multi-arch images, Playwright E2E, k6 load tests and ML quality gates; automated champion/challenger retraining."_
+- [x] 13.4 Resume bullets with **real numbers**, each from `docs/results` or [testing.md](testing.md):
+  - _"Built a platform that detects incidents from logs in real time (Python, TypeScript, Go; FastAPI, React, Redpanda, Postgres). It found 23 of 24 injected faults, half of them within 35 seconds, with one false incident in 3.6 hours."_
+  - _"Trained and compared four unsupervised models on the public HDFS benchmark (575,000 log sessions): PCA reached an F1 score of 0.98, a small transformer 0.92, an LSTM 0.83. For the live system, picked PCA and a pattern lookup after they matched or beat the more complex models on real faults."_
+  - _"Designed a streaming pipeline (OpenTelemetry, Redpanda, Postgres) that keeps up with 2,000 log lines a second on one laptop, and neither loses a line nor stores it twice after a crash."_
+  - _"Automated retraining: a new model has to beat the current one on past faults, then run silently beside it for a day before it takes over."_
+  - _"Set up CI/CD with 3,500 automated tests, browser end-to-end tests, model quality gates and signed container images for x86 and ARM, and GitOps deployment with Helm, Terraform and Argo CD, tested on a local Kubernetes cluster."_
+  - Once the server runs (11.1 b), the last one can say "deployed" and end with the address.
 
 ## Things only the user can do
 
@@ -522,17 +526,21 @@ log-anomaly-platform/
   - `task setup` → `task up` → open the dashboard → run `db_outage` from Chaos Lab.
   - The incident opens within the time-to-detect target and a Discord alert arrives.
   - It auto-resolves after the fault ends.
+  - _Shown on 2026-12-23, see Phase 7: detected after 41 s, Discord told each time, resolved. And in the README's recording of 2026-12-30: after 26 s._
 - **Tests:**
   - `task test:all` passes: unit, integration, contract, e2e.
-  - `task load` writes the performance report.
+  - `task perf` writes the performance report.
   - `dvc repro` reproduces the benchmark numbers (small variance is fine).
+  - _CI runs all layers for every change on `main`. The full benchmark runs each week and is compared with the published numbers, last on 2026-12-28. The load tests ran on 2026-12-23._
 - **CI/CD:**
   - A PR gets all checks green.
   - Merging pushes signed multi-arch images to GHCR.
   - Argo CD shows Synced/Healthy, and the public URL updates.
+  - _All shown but the public URL, which needs the machine (11.1 b). Argo CD was tried on k3d with this repository, see 11.3._
 - **Cluster:**
   - All pods are Ready and the Grafana dashboards have data.
   - A retrain job completes and the model history updates in the UI.
+  - _Shown on k3d: the first on 2026-12-29 (Phase 10), the second on 2026-12-30 (Phase 12)._
 
 ## Stretch ideas (after Phase 13)
 
