@@ -53,6 +53,7 @@ tasks:
       - task: lint:js
       - task: lint:go
       - task: lint:contracts
+      - task: lint:docs
 
   lint:py:
     desc: "Python: ruff (lint + format check) and mypy (strict, once per project)"
@@ -89,6 +90,11 @@ tasks:
       - uv run python contracts/generate.py --check
       - uv run platform-api openapi --check
       - npm run api:check --workspace dashboard
+
+  lint:docs:
+    desc: "Documents: every link leads somewhere, every decision is in the overview, every alert in the runbook"
+    cmds:
+      - uv run python scripts/docs.py
 
   contracts:generate:
     desc: "Write the Pydantic models (py_common.contracts) and TypeScript types (contracts/ts) from contracts/*.schema.json"

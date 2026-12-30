@@ -1,6 +1,6 @@
 # 93. Prometheus and Grafana: who watches the platform
 
-- **Status:** Accepted. Follows [ADR 0092](0092-the-chaos-controller-on-kubernetes.md). Uses the numbers of [ADR 0017](0017-traces-and-metrics.md) and [ADR 0059](0059-api-health-and-metrics.md).
+- **Status:** Accepted. Follows [ADR 0092](0092-the-chaos-controller-on-kubernetes.md). Uses the numbers of [ADR 0017](0017-shop-traces-and-metrics.md) and [ADR 0059](0059-readiness-and-metrics.md).
 - **Date:** 2026-12-25
 
 ## Context

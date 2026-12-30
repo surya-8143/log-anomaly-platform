@@ -500,7 +500,8 @@ log-anomaly-platform/
   - Results tables (HDFS benchmark, chaos evaluation, performance)
   - Quickstart: `task setup && task up` (now `task setup` and `task k8s:up`, which brings the models too)
   - Done, but for the live URL, which comes with the machine (11.1 b). The recording is a real outage in the end-to-end test's own stack, with real times. Every number comes from `docs/results`. The old page said that all five models judge the live logs; it is two, and the page says so now.
-- [ ] 13.2 `docs/`: architecture, ADRs (why Redpanda, Drain3, ONNX, k3s, Argo CD…), runbooks, model cards.
+- [x] 13.2 `docs/`: architecture, ADRs (why Redpanda, Drain3, ONNX, k3s, Argo CD…), runbooks, model cards.
+  - Done: an [index](README.md), the [architecture](architecture.md), an [overview of all decisions](adr/README.md) with the ten questions people ask most, what to do for [each alert](runbooks/alerts.md), and a [card for the shop's two models](model-card-shop.md). `task lint` checks that no link inside the repository leads nowhere, and that no decision and no alert is left out; two links were broken. 21 planted mistakes, all noticed.
 - [ ] 13.3 `docs/interview-prep.md`: built from every phase's explain-back questions, with the user's own answers.
 - [ ] 13.4 Resume bullets with **real numbers**:
   - _"Built an AIOps platform that detects production incidents from logs in real time: Drain3 parsing, LSTM/transformer anomaly models (F1 X on Loghub HDFS), Redpanda streaming, FastAPI + React dashboard; median time-to-detect Y s across Z injected faults."_

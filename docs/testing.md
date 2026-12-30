@@ -24,7 +24,7 @@ There are many quick tests, and only a few that start the whole platform. `task 
 
 | Layer           | What it proves                                                                               | What it needs                                                               | Tests | Time    |
 | --------------- | -------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- | ----: | ------- |
-| **Unit**        | One component's rules: a parser, a verdict, a page as the user sees it                       | Nothing outside its process                                                 | 2,533 | 7 min   |
+| **Unit**        | One component's rules: a parser, a verdict, a page as the user sees it                       | Nothing outside its process                                                 | 2,552 | 7 min   |
 | **Integration** | The component works with the real thing: its SQL in Postgres, its offsets in Redpanda        | Docker; Testcontainers starts Postgres, Redpanda, Toxiproxy, MLflow and k3s |   793 | 12 min  |
 | **Contract**    | Every writer and reader of a message agrees with its schema; the API breaks no client        | Mostly nothing; Docker for oasdiff                                          |   235 | 1.5 min |
 | **End to end**  | A database outage in the running platform becomes an incident, in the database and on screen | Docker, about 1.5 GB more memory, Chrome or Edge                            |     2 | 12 min  |
@@ -58,7 +58,7 @@ Vitest's and Go's tests need no Docker, and all run in the unit layer.
 | `log-templates`    | Python     |   16 |           – |        – |                                                                                          |
 | `deploy`           | Python     |  429 |          96 |        – | Real settings of Redpanda, the Collector, Prometheus and Grafana; the charts; e2e tests  |
 | `contracts`        | Python, TS |   76 |           – |       17 | The OpenAPI breaking-change check; the generated TypeScript types                        |
-| `scripts`          | Python     |  267 |           7 |        – | What CI runs, such as coverage gates, scans and releases; the cluster, the server        |
+| `scripts`          | Python     |  286 |           7 |        – | What CI runs, such as coverage gates, scans and releases; the cluster, the server        |
 | `dashboard`        | TypeScript |  300 |           – |        – | `*.test.ts` in Node, `*.test.tsx` in jsdom with the API faked at the network             |
 | `shop-storefront`  | TypeScript |   89 |           – |        – |                                                                                          |
 | `loadtest`         | TypeScript |   44 |           – |        – | The data and the arithmetic; k6 runs the scripts themselves                              |
@@ -99,6 +99,10 @@ After changing a chart, run `uv run pytest deploy/tests/test_helm.py deploy/test
 ### The machine at Oracle
 
 `task infra:check` tests the Terraform files on an Oracle that is made up, so it needs no account and makes nothing: that the machine stays within what is free, that only the web is open to everybody, that an update never replaces the machine, and that the server cannot read or delete its backups. It takes a few seconds, and needs Terraform and TFLint. CI runs it when these files change ([ADR 0097](adr/0097-the-machine-at-oracle.md)).
+
+### The documents
+
+`task lint` also looks at the documents (`scripts/docs.py`): every link inside the repository has to lead to a file and a heading that exist, [the overview](adr/README.md) has to list each decision with its title, and [the runbook](runbooks/alerts.md) has to explain each alert. It is part of `lint` because a pull request with documents alone runs no tests.
 
 ### The security scans
 
