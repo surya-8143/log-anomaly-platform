@@ -92,19 +92,42 @@ function event(n: number, fields: Partial<Schemas["ModelEvent"]> = {}): Schemas[
   };
 }
 
-/** The page's four routes; returns the drift's and the events' queries, as they are asked. */
+function run(n: number, fields: Partial<Schemas["Retraining"]> = {}): Schemas["Retraining"] {
+  return {
+    run_id: n,
+    asked_by: "schedule",
+    started_at: time(-n * DAY),
+    ended_at: time(-n * DAY + 1.25),
+    status: "nothing",
+    detail: "2.0 hours of normal traffic to train on, and 24 are needed",
+    results: [],
+    ...fields,
+  };
+}
+
+function runs(fields: Partial<Schemas["RetrainingPage"]> = {}): Schemas["RetrainingPage"] {
+  return { items: [], next: null, waiting: null, ...fields };
+}
+
+/** The page's five routes; returns the queries of the drift, the events and the retrainings. */
 function models({
   registered = [BOTH],
   templates = [template(1, { first_seen: time(-4 * DAY) })],
   drift = [bin("shop-storefront")],
   events = () => ({ items: [], next: null }),
+  retrainings = () => runs(),
 }: {
   registered?: Model[];
   templates?: Schemas["Template"][];
   drift?: Schemas["SpreadBin"][];
   events?: (cursor: string | null) => Schemas["ModelEventPage"];
+  retrainings?: (cursor: string | null) => Schemas["RetrainingPage"];
 } = {}) {
-  const asked = { drift: [] as URLSearchParams[], events: [] as URLSearchParams[] };
+  const asked = {
+    drift: [] as URLSearchParams[],
+    events: [] as URLSearchParams[],
+    retrainings: [] as URLSearchParams[],
+  };
   server.use(
     http.get(at("/api/models"), () => HttpResponse.json({ items: registered })),
     http.get(at("/api/templates"), () =>
@@ -124,6 +147,11 @@ function models({
       const query = new URL(request.url).searchParams;
       asked.events.push(query);
       return HttpResponse.json(events(query.get("cursor")));
+    }),
+    http.get(at("/api/retrainings"), ({ request }) => {
+      const query = new URL(request.url).searchParams;
+      asked.retrainings.push(query);
+      return HttpResponse.json(retrainings(query.get("cursor")));
     }),
   );
   return asked;
@@ -251,6 +279,118 @@ describe("the Models page", () => {
     models();
     await renderAt("/models");
     expect(await screen.findByText(/No template has appeared since/)).toBeInTheDocument();
+  });
+
+  it("lists the retrainings: who asked, how long, and what came of it", async () => {
+    const asked = models({
+      retrainings: (cursor) =>
+        cursor === null
+          ? runs({
+              items: [
+                run(1, {
+                  asked_by: "admin",
+                  status: "trained",
+                  detail: "trained on 300.0 hours of normal traffic",
+                  results: [
+                    {
+                      model: "shop_windows",
+                      version: 2,
+                      champion_version: 1,
+                      passed: true,
+                      why: "fewer false alarms",
+                    },
+                    {
+                      model: "shop_traces",
+                      version: 3,
+                      champion_version: 2,
+                      passed: false,
+                      why: "missed a fault",
+                    },
+                  ],
+                }),
+                run(2, { asked_by: "hand" }),
+              ],
+              next: "r1",
+            })
+          : runs({
+              items: [run(3, { status: "failed", detail: "it was cut off", ended_at: null })],
+            }),
+    });
+    const { user } = await renderAt("/models");
+    const table = await screen.findByRole("table", { name: "The retrainings, the newest first" });
+    expect(rows(table)).toEqual([
+      [
+        "Dec 21, 2026, 09:30The admin, here, 1 min 15 s", // folded into it on a phone
+        "The admin, here",
+        "1 min 15 s",
+        "shop_windows: v2 beat v1 and is on trialfewer false alarms" +
+          "shop_traces: v3 did not beat v2missed a fault" +
+          "trained on 300.0 hours of normal traffic",
+      ],
+      [
+        "Dec 20, 2026, 09:30By hand, 1 min 15 s",
+        "By hand",
+        "1 min 15 s",
+        "Trained nothing: too little to learn from" +
+          "2.0 hours of normal traffic to train on, and 24 are needed",
+      ],
+    ]);
+    await user.click(screen.getByRole("button", { name: "The next 10 retrainings" }));
+    expect(await within(table).findByText("it was cut off")).toBeInTheDocument();
+    expect(rows(table).at(-1)).toEqual([
+      "Dec 19, 2026, 09:30The weekly timetable",
+      "The weekly timetable",
+      "–",
+      "Failedit was cut off",
+    ]);
+    expect(asked.retrainings.at(-1)?.get("cursor")).toBe("r1");
+    expect(screen.queryByRole("button", { name: /The next/ })).not.toBeInTheDocument();
+  });
+
+  it("lets the admin ask for one, once: it then says what does the work", async () => {
+    let waiting: Schemas["RetrainingRequest"] | null = null;
+    models({ retrainings: () => runs({ waiting }) });
+    const answers = [
+      () => HttpResponse.json(problem(503, "The database is not answering."), { status: 503 }),
+      () => {
+        waiting = { request_id: 7, at: time(0) };
+        return HttpResponse.json(waiting, { status: 202 });
+      },
+    ];
+    server.use(http.post(at("/api/retrainings"), () => answers.shift()!()));
+    const { user } = await renderAt("/models", { user: { username: "admin", role: "admin" } });
+    const button = await screen.findByRole("button", { name: "Retrain now" });
+    expect(screen.getByText("No retraining has run yet.")).toBeInTheDocument();
+    await user.click(button);
+    expect(await screen.findByRole("alert")).toHaveTextContent("The database is not answering.");
+
+    await user.click(button);
+    expect(
+      await screen.findByText(/^Asked for Dec 22, 2026, 09:30, and not begun/),
+    ).toHaveTextContent(
+      "a job looks for requests every five minutes. On a laptop, task ml:retrain does it.",
+    );
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(button).toBeDisabled();
+    expect(answers).toHaveLength(0);
+  });
+
+  it("offers no second one while one is at work", async () => {
+    models({
+      retrainings: () =>
+        runs({ items: [run(0, { status: "running", detail: null, ended_at: null })] }),
+    });
+    await renderAt("/models", { user: { username: "admin", role: "admin" } });
+    expect(await screen.findByText("At work")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Retrain now" })).toBeDisabled();
+    expect(screen.queryByText(/^Asked for/, { selector: "p" })).not.toBeInTheDocument();
+  });
+
+  it("shows a viewer that one is asked for, and no way to ask", async () => {
+    models({ retrainings: () => runs({ waiting: { request_id: 7, at: time(0) } }) });
+    await renderAt("/models");
+    expect(await screen.findByText(/^Asked for Dec 22/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Retrain now" })).not.toBeInTheDocument();
   });
 
   it("adds up each service's drift, and charts its median and its 95th percentile", async () => {

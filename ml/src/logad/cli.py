@@ -291,6 +291,11 @@ def _build_parser() -> argparse.ArgumentParser:
         " the champion, or is dropped (ADR 0106)",
     )
     promote.add_argument("--dry-run", action="store_true", help="only say what would be done")
+    retrain.add_argument(
+        "--by", choices=("hand", "schedule", "admin"), default="hand",
+        help="who wants it, for the history in the dashboard (ADR 0108); admin: only if an"
+        " admin asked for it there",
+    )  # fmt: skip
     for command in (retrain, promote):
         command.add_argument(
             "--wait", type=float, default=0.0, metavar="SECONDS",
@@ -602,22 +607,31 @@ def _training_data(args: argparse.Namespace) -> int:
 def _retrain(args: argparse.Namespace) -> int:
     """Train challengers and let them try to beat the champions (task 12.3, ADR 0105)."""
     from logad.params import load_params
-    from logad.retrain import NoChampionError, NotEnoughDataError, RetrainSettings, retrain
+    from logad.retrain import NoChampionError, RetrainSettings, basis, retrain
+    from logad.runs import NobodyAskedError, asked
     from logad.shop import DEFAULT_DATABASE_URL, ExportError, UnreachableError
     from logad.shop_traces import TraceSettings
     from logad.shop_windows import WindowSettings
-    from logad.training_data import NothingKeptError
-    from logad.unattended import BusyError
+    from logad.tracking import tracking_uri
+    from logad.training_data import NotEnoughDataError
+    from logad.unattended import BusyError, wait_for_database, wait_until_up
 
     if args.incidents_are_normal and args.since is None:
         print("--incidents-are-normal needs --since: the time the shop was changed")
         return 1
     database_url = args.database_url or DEFAULT_DATABASE_URL
-    uri = _mlflow(database_url, args.wait)
+    uri = tracking_uri()
     if uri is None:
+        print(NO_MLFLOW)
         return 1
     params = load_params(args.params)
     try:
+        if args.by == "admin":  # a look every few minutes, mostly for nothing
+            wait_for_database(database_url, args.wait)
+            if not asked(database_url):
+                raise NobodyAskedError("nobody asked for a retraining")
+        if args.wait > 0:
+            wait_until_up(uri, database_url, args.wait)
         report = retrain(
             database_url,
             args.work_dir,
@@ -627,6 +641,7 @@ def _retrain(args: argparse.Namespace) -> int:
             trace_settings=TraceSettings.from_mapping(params.get("shop_traces")),
             since=args.since,
             incidents_are_normal=args.incidents_are_normal,
+            by=args.by,
             dry_run=args.dry_run,
         )
     except ModuleNotFoundError as error:
@@ -634,21 +649,21 @@ def _retrain(args: argparse.Namespace) -> int:
             raise
         print(f"logad retrain needs {error.name}: uv sync --all-packages --all-extras")
         return 1
-    except (NothingKeptError, NotEnoughDataError) as error:  # an answer, not a failure
+    except (NobodyAskedError, NotEnoughDataError) as error:  # an answer, not a failure
         print(f"not trained: {error}")
         return 0
     except (BusyError, ExportError, NoChampionError, UnreachableError) as error:
         print(f"not trained: {error}")
         return 1
-    print(
-        f"trained on {report['training_minutes'] / 60:.1f} hours of normal traffic; tried on"
-        f" {report['ordinary_minutes'] / 60:.1f} other hours and {len(report['faults'])} faults"
-    )
+    print(basis(report))
     for name, model in report["models"].items():
         said = "passed" if model["passed"] else "turned down"
         version = "" if model["version"] is None else f" version {model['version']}"
         print(f"{name}{version} {said}: {model['why']}")
     return 0
+
+
+NO_MLFLOW = "MLflow is not reachable: start it with `task up PROFILES=ml` (MLFLOW_TRACKING_URI)"
 
 
 def _mlflow(database_url: str, wait_s: float) -> str | None:
@@ -661,7 +676,7 @@ def _mlflow(database_url: str, wait_s: float) -> str | None:
     if uri is not None and wait_s > 0:
         wait_until_up(uri, database_url, wait_s)
     if uri is None or not server_is_up(uri):
-        print("MLflow is not reachable: start it with `task up PROFILES=ml` (MLFLOW_TRACKING_URI)")
+        print(NO_MLFLOW)
         return None
     return uri
 

@@ -1442,6 +1442,162 @@
         }
       }
     },
+    "/api/retrainings": {
+      "get": {
+        "tags": [
+          "models"
+        ],
+        "summary": "List Retrainings",
+        "description": "The newest first.",
+        "operationId": "list_retrainings_api_retrainings_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 512
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `next` of the page before; none: the first page",
+              "title": "Cursor"
+            },
+            "description": "The `next` of the page before; none: the first page"
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "description": "Rows per page",
+              "default": 50,
+              "title": "Limit"
+            },
+            "description": "Rows per page"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetrainingPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the access token is not valid or has expired",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests: wait as long as Retry-After says",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "models"
+        ],
+        "summary": "Ask For Retraining",
+        "operationId": "ask_for_retraining_api_retrainings_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetrainingRequest"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the access token is not valid or has expired",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Admins only",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "One is asked for already",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests: wait as long as Retry-After says",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/drift/scores": {
       "get": {
         "tags": [
@@ -3623,6 +3779,56 @@
         ],
         "title": "ModelList"
       },
+      "ModelResult": {
+        "properties": {
+          "model": {
+            "type": "string",
+            "title": "Model"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version",
+            "description": "The new version in MLflow"
+          },
+          "champion_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Champion Version",
+            "description": "The one it had to beat"
+          },
+          "passed": {
+            "type": "boolean",
+            "title": "Passed",
+            "description": "Passed its exam: it is on trial from now on"
+          },
+          "why": {
+            "type": "string",
+            "title": "Why"
+          }
+        },
+        "type": "object",
+        "required": [
+          "model",
+          "version",
+          "champion_version",
+          "passed",
+          "why"
+        ],
+        "title": "ModelResult"
+      },
       "ModelVersion": {
         "properties": {
           "version": {
@@ -3811,6 +4017,142 @@
           "running"
         ],
         "title": "RegisteredModel"
+      },
+      "Retraining": {
+        "properties": {
+          "run_id": {
+            "type": "integer",
+            "title": "Run Id"
+          },
+          "asked_by": {
+            "type": "string",
+            "enum": [
+              "schedule",
+              "admin",
+              "hand"
+            ],
+            "title": "Asked By"
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Started At"
+          },
+          "ended_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended At",
+            "description": "null: at work, or cut off"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "running",
+              "trained",
+              "nothing",
+              "failed"
+            ],
+            "title": "Status",
+            "description": "nothing: too little to learn from, which is no failure"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail",
+            "description": "What it was trained on, or why it was not"
+          },
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/ModelResult"
+            },
+            "type": "array",
+            "title": "Results",
+            "description": "trained: how each model's exam went"
+          }
+        },
+        "type": "object",
+        "required": [
+          "run_id",
+          "asked_by",
+          "started_at",
+          "ended_at",
+          "status",
+          "detail",
+          "results"
+        ],
+        "title": "Retraining"
+      },
+      "RetrainingPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Retraining"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "next": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next"
+          },
+          "waiting": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RetrainingRequest"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Asked for, and not begun yet"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "next",
+          "waiting"
+        ],
+        "title": "RetrainingPage"
+      },
+      "RetrainingRequest": {
+        "properties": {
+          "request_id": {
+            "type": "integer",
+            "title": "Request Id"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "request_id",
+          "at"
+        ],
+        "title": "RetrainingRequest"
       },
       "Running": {
         "properties": {

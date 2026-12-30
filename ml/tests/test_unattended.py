@@ -11,6 +11,7 @@ from typing import Any
 
 import pytest
 
+from detector.cli import migrate as migrate_detector
 from ingestor_testing import Database, database_container
 from logad import cli
 from logad.promotion import Answer, promote
@@ -24,6 +25,7 @@ NOWHERE = "postgresql://platform:secret-word@127.0.0.1:1/platform"
 @pytest.fixture(scope="module")
 def database(docker: None) -> Iterator[Database]:
     with database_container() as found:
+        migrate_detector(found.url)  # its table for the runs (ADR 0108)
         yield found
 
 

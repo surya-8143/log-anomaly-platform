@@ -58,8 +58,13 @@ READS: dict[str, tuple[str, ...]] = {
     "dashboard": ("contracts/",),  # the types made from the schemas, and the examples
     "loadtest": ("services/detector/tests/fixtures/",),  # a recorded minute
     # The charts have copies of the shoppers' scripts, and of Prometheus' and Grafana's files.
-    # And they start logad with a file of its image.
-    "deploy/tests/test_helm.py": ("loadtest/src/", "observability/", "ml/Dockerfile"),
+    # And they start logad with a file of its image, as often as the Models page says.
+    "deploy/tests/test_helm.py": (
+        "loadtest/src/",
+        "observability/",
+        "ml/Dockerfile",
+        "dashboard/src/pages/models-retraining.tsx",
+    ),
     # It asks the same version of Kubernetes as the cluster's.
     "deploy/tests/test_charts_on_kubernetes.py": ("scripts/k8s.py",),
     "deploy/tests/test_machine.py": ("scripts/k8s.py",),  # and so does the machine at Oracle

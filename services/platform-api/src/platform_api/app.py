@@ -1,9 +1,10 @@
 """platform-api's HTTP app: signing in (/api/auth, ADR 0049), and the dashboard's data, read
 from platform-db by any signed-in user (ADR 0051): /api/health and /api/scores, /api/logs
 (ADR 0052), /api/templates, /api/anomalies, /api/incidents; the models, from MLflow's
-registry (/api/models, ADR 0053); chaos, through chaos-controller (/api/chaos, ADR 0054);
-and the live feed, a WebSocket (/api/ws/live, ADR 0056). Every route but the probes is
-under /api (ADR 0062). Errors are problem details (ADR 0057); requests are rate-limited,
+registry (/api/models, ADR 0053), and their retraining (/api/retrainings, ADR 0108); chaos,
+through chaos-controller (/api/chaos, ADR 0054); and the live feed, a WebSocket
+(/api/ws/live, ADR 0056). Every route but the probes is under /api (ADR 0062). Errors are
+problem details (ADR 0057); requests are rate-limited,
 and other origins' pages may call it if CORS_ORIGINS names them (ADR 0058). /healthz and
 /readyz for probes, metrics on a port of their own (ADR 0059). The OpenAPI page is
 /api/docs."""
@@ -34,6 +35,7 @@ from platform_api import (
     logs,
     models,
     ready,
+    retraining,
     templates,
 )
 from platform_api.auth import Services
@@ -143,6 +145,7 @@ def create_app(
         anomalies,
         incidents,
         models,
+        retraining,
         drift,
         chaos,
         detection,

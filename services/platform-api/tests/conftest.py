@@ -229,5 +229,6 @@ def rows(platform_db: Database) -> Iterator[Rows]:
     platform_db.reset()
     platform_db.execute(
         "TRUNCATE detector.window_scores, detector.anomalies, detector.model_events,"
+        " detector.retrainings, api.retraining_requests,"
         " incidents.incidents, chaos.faults, chaos.campaigns CASCADE"
     )

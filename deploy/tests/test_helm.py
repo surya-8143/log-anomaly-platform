@@ -7,6 +7,7 @@ import json
 import re
 import shutil
 from collections.abc import Callable
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
@@ -18,6 +19,7 @@ from chaos_controller.backend import LOGIN, SHOP_SERVICES
 from deploy_testing import HELM, RELEASES, ROOT, helm
 from logad import cli
 from logad.unattended import LONGEST_RUN_S
+from platform_api.retraining import LONGEST
 
 COMPOSE: dict[str, dict[str, Any]] = yaml.safe_load(
     (ROOT / "docker-compose.yml").read_text(encoding="utf-8")
@@ -1128,7 +1130,7 @@ def test_a_copy_may_go_out_and_nothing_may_come_in(on_a_server: list[dict[str, A
 # ---------------------------------------------------------------- the retraining, by the clock
 @pytest.fixture(scope="session")
 def timed(rendered: dict[str, list[dict[str, Any]]]) -> dict[str, dict[str, Any]]:
-    """The two jobs (ADR 0107), by what each does."""
+    """The jobs of the models (ADR 0107, 0108), by their names."""
     return {
         name.removeprefix("retraining-"): one["spec"]
         for one in rendered["platform"]
@@ -1136,12 +1138,16 @@ def timed(rendered: dict[str, list[dict[str, Any]]]) -> dict[str, dict[str, Any]
     }
 
 
-def test_new_models_are_made_each_week_and_decided_about_each_hour(
+def test_new_models_are_made_each_week_or_when_asked_and_decided_about_each_hour(
     timed: dict[str, dict[str, Any]],
 ) -> None:
-    assert set(timed) == {"retrain", "promote"}
+    assert set(timed) == {"retrain", "asked", "promote"}
     assert re.fullmatch(r"\d+ \d+ \* \* [0-6]", timed["retrain"]["schedule"])
     assert re.fullmatch(r"\d+ \* \* \* \*", timed["promote"]["schedule"])
+    # The Models page says so, in these words.
+    assert timed["asked"]["schedule"] == "*/5 * * * *"
+    page = (ROOT / "dashboard/src/pages/models-retraining.tsx").read_text(encoding="utf-8")
+    assert "a job looks for requests every five minutes" in page
     for spec in timed.values():
         assert spec["timeZone"] == "Etc/UTC"
         assert spec["concurrencyPolicy"] == "Forbid"
@@ -1153,7 +1159,9 @@ def test_new_models_are_made_each_week_and_decided_about_each_hour(
 def test_what_runs_by_the_clock_is_the_image_of_compose_with_its_settings(
     timed: dict[str, dict[str, Any]],
 ) -> None:
-    for what, spec in timed.items():
+    does = {"retrain": "retrain", "asked": "retrain", "promote": "promote"}
+    for name, spec in timed.items():
+        what = does[name]
         job = spec["jobTemplate"]["spec"]
         pod = job["template"]["spec"]
         strict(pod)
@@ -1172,11 +1180,23 @@ def test_what_runs_by_the_clock_is_the_image_of_compose_with_its_settings(
         assert f"COPY ml/params.yaml {home}/{given.params}\n" in text
         if what == "retrain":
             assert given.work_dir.as_posix().startswith("/tmp/")  # noqa: S108
+            # The run's history says who asked for it, and only one of them looks for a request.
+            assert given.by == {"retrain": "schedule", "asked": "admin"}[name]
+            # From then on the API says of a run still at work that it was cut off.
+            assert timedelta(seconds=job["activeDeadlineSeconds"]) == LONGEST
         # It is let through the network's rules some seconds late, and may find the other at work.
         assert given.wait >= 60
         assert job["activeDeadlineSeconds"] > given.wait + LONGEST_RUN_S
         # Each try is a pod of its own, so what a failed one said can still be read.
         assert pod["restartPolicy"] == "Never"
+
+
+def test_a_request_is_tried_once_and_the_week_is_tried_again(
+    timed: dict[str, dict[str, Any]],
+) -> None:
+    # A run that failed has answered the request, so another try would find none.
+    assert timed["asked"]["jobTemplate"]["spec"]["backoffLimit"] == 0
+    assert timed["retrain"]["jobTemplate"]["spec"]["backoffLimit"] > 0
 
 
 def test_what_runs_by_the_clock_calls_whom_its_settings_name(

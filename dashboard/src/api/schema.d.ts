@@ -257,6 +257,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/retrainings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Retrainings
+         * @description The newest first.
+         */
+        get: operations["list_retrainings_api_retrainings_get"];
+        put?: never;
+        /** Ask For Retraining */
+        post: operations["ask_for_retraining_api_retrainings_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/drift/scores": {
         parameters: {
             query?: never;
@@ -1004,6 +1025,28 @@ export interface components {
             /** Items */
             items: components["schemas"]["RegisteredModel"][];
         };
+        /** ModelResult */
+        ModelResult: {
+            /** Model */
+            model: string;
+            /**
+             * Version
+             * @description The new version in MLflow
+             */
+            version: number | null;
+            /**
+             * Champion Version
+             * @description The one it had to beat
+             */
+            champion_version: number | null;
+            /**
+             * Passed
+             * @description Passed its exam: it is on trial from now on
+             */
+            passed: boolean;
+            /** Why */
+            why: string;
+        };
         /** ModelVersion */
         ModelVersion: {
             /** Version */
@@ -1096,6 +1139,61 @@ export interface components {
             versions: components["schemas"]["ModelVersion"][];
             /** @description What the detector judges with */
             running: components["schemas"]["Running"] | null;
+        };
+        /** Retraining */
+        Retraining: {
+            /** Run Id */
+            run_id: number;
+            /**
+             * Asked By
+             * @enum {string}
+             */
+            asked_by: "schedule" | "admin" | "hand";
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /**
+             * Ended At
+             * @description null: at work, or cut off
+             */
+            ended_at: string | null;
+            /**
+             * Status
+             * @description nothing: too little to learn from, which is no failure
+             * @enum {string}
+             */
+            status: "running" | "trained" | "nothing" | "failed";
+            /**
+             * Detail
+             * @description What it was trained on, or why it was not
+             */
+            detail: string | null;
+            /**
+             * Results
+             * @description trained: how each model's exam went
+             */
+            results: components["schemas"]["ModelResult"][];
+        };
+        /** RetrainingPage */
+        RetrainingPage: {
+            /** Items */
+            items: components["schemas"]["Retraining"][];
+            /** Next */
+            next: string | null;
+            /** @description Asked for, and not begun yet */
+            waiting: components["schemas"]["RetrainingRequest"] | null;
+        };
+        /** RetrainingRequest */
+        RetrainingRequest: {
+            /** Request Id */
+            request_id: number;
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
         };
         /** Running */
         Running: {
@@ -2168,6 +2266,114 @@ export interface operations {
             };
             /** @description Validation Error */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Too many requests: wait as long as Retry-After says */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    list_retrainings_api_retrainings_get: {
+        parameters: {
+            query?: {
+                /** @description The `next` of the page before; none: the first page */
+                cursor?: string | null;
+                /** @description Rows per page */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RetrainingPage"];
+                };
+            };
+            /** @description Not signed in, or the access token is not valid or has expired */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Too many requests: wait as long as Retry-After says */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    ask_for_retraining_api_retrainings_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RetrainingRequest"];
+                };
+            };
+            /** @description Not signed in, or the access token is not valid or has expired */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Admins only */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description One is asked for already */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

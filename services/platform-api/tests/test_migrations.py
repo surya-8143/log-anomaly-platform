@@ -13,7 +13,7 @@ from ingestor_testing import Database
 from platform_api.cli import alembic_config, migrate
 from platform_api.store import SCHEMA, metadata
 
-HEAD = "0004"
+HEAD = "0005"
 
 
 def test_the_migrations_match_the_tables(api: Database) -> None:

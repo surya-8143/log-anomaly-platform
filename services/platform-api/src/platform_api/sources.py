@@ -11,7 +11,8 @@ there fails a test here before it can fail a query.
   day), **log_counts** (how many lines each minute has, by service and template) and
   **log_templates** (the patterns its parser learned).
 - the detector, schema `detector`: **window_scores** (every service's score each minute),
-  **anomalies**, and **model_events** (which model versions it ran, and from when).
+  **anomalies**, **model_events** (which model versions it ran, and from when), and
+  **retrainings** (every run of the retraining, which `logad` writes).
 - the correlator, schema `incidents`: **incidents**, the anomalies each one took
   (**incident_anomalies**), and what happened to it (**incident_events**).
 - chaos-controller, schema `chaos`: **faults**, every fault it injected, with the window
@@ -111,6 +112,18 @@ model_events = Table(
     Column("sha256", String(64)),
     Column("previous", Integer),
     Column("detail", Text),
+)
+retrainings = Table(
+    "retrainings",
+    detector,
+    Column("run_id", BigInteger, primary_key=True),
+    Column("asked_by", String(8), nullable=False),
+    Column("request_id", BigInteger),
+    Column("started_at", DateTime(timezone=True), nullable=False),
+    Column("ended_at", DateTime(timezone=True)),
+    Column("status", String(8), nullable=False),
+    Column("detail", Text),
+    Column("results", JSONB, nullable=False),
 )
 
 incidents = Table(

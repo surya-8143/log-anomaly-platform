@@ -22,6 +22,10 @@ write to platform-db and keeps its own data, users first, in its own schema, `ap
   `/api/model-events` (ADR 0053). Lists
   come in keyset pages (`reading.py`). The other services' tables are described in
   `sources.py`, and a test checks them against those services' own definitions.
+- **Retraining** (ADR 0108, `retraining.py`): `/api/retrainings` lists every run of the
+  models' retraining, for anyone signed in. `POST /api/retrainings`, for the admin, asks for
+  one: it only stores the request (`api.retraining_requests`), and a job in the cluster
+  looks for it every five minutes.
 - **Chaos** (ADR 0054): `/api/chaos/scenarios` and `/api/chaos/faults` for anyone signed in;
   `POST /api/chaos/faults` starts one through chaos-controller (`controller.py`, with
   `FAULT_TOKEN`): the admin any, for any length, the demo viewers at a scenario's own

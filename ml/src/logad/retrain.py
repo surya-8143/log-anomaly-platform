@@ -40,8 +40,9 @@ from logad.files import sha256, write_json
 from logad.gate import Decision, Exam, Questions, Span, decide, examine
 from logad.latency import time_calls
 from logad.model_events import told
+from logad.runs import By, Run, recorded
 from logad.runtime import PCARuntime
-from logad.shop import where
+from logad.shop import UnreachableError, where
 from logad.shop_registry import (
     CHALLENGER,
     CHAMPION,
@@ -52,16 +53,19 @@ from logad.shop_registry import (
 )
 from logad.shop_traces import FetchedTraces, Lookup, TraceSettings
 from logad.shop_windows import FetchedWindows, WindowSettings
-from logad.training_data import Kept, TrainingSet, build_training, read_training
+from logad.tracking import server_is_up
+from logad.training_data import (
+    Kept,
+    NotEnoughDataError,
+    TrainingSet,
+    build_training,
+    read_training,
+)
 from logad.unattended import alone
 
 WINDOWS, TRACES = shop_windows.REGISTERED_MODEL, shop_traces.REGISTERED_MODEL
 REPORT = "report.json"
 VERDICTS_TIMED = 2_000
-
-
-class NotEnoughDataError(ValueError):
-    """Too few minutes or faults to train on, or to tell which model is better."""
 
 
 class NoChampionError(RuntimeError):
@@ -422,12 +426,21 @@ def retrain(
     margin_s: int = DEFAULT_MARGIN_S,
     since: datetime | None = None,
     incidents_are_normal: bool = False,
+    by: By = "hand",
     dry_run: bool = False,
 ) -> dict[str, Any]:
     """All of it, from platform-db to MLflow; returns the report, which also goes to
-    `work_dir`. With `dry_run` nothing is registered."""
+    `work_dir`. The run is recorded, with who asked for it (`by`, logad.runs). With `dry_run`
+    nothing is registered or recorded."""
     settings = settings or RetrainSettings()
-    with nullcontext() if dry_run else alone(database_url):
+    with (
+        nullcontext() if dry_run else alone(database_url),
+        nullcontext(Run()) if dry_run else recorded(database_url, by) as run,
+    ):
+        if not server_is_up(uri):
+            raise UnreachableError(
+                "MLflow is not reachable (on a laptop, `task up PROFILES=ml` starts it)"
+            )
         kept = read_training(database_url, margin_s, since)
         training = build_training(kept, incidents_are_normal=incidents_are_normal)
         data = split(kept, training, settings)
@@ -443,16 +456,35 @@ def retrain(
         )
         if not dry_run:
             outcomes = [record(outcome, database_url, uri=uri) for outcome in outcomes]
-    report = {
-        "source": where(database_url),
-        "since": kept.period.since.isoformat(),
-        "until": kept.period.until.isoformat(),
-        "incidents_are_normal": incidents_are_normal,
-        "settings": asdict(settings),
-        "training_minutes": data.windows.filter("normal").get_column("start").n_unique(),
-        "ordinary_minutes": len(data.questions.ordinary),
-        "faults": sorted(data.questions.asked),
-        "models": {outcome.model: outcome.summary() for outcome in outcomes},
-    }
-    write_json(work_dir / REPORT, report)
+        report = {
+            "source": where(database_url),
+            "since": kept.period.since.isoformat(),
+            "until": kept.period.until.isoformat(),
+            "incidents_are_normal": incidents_are_normal,
+            "settings": asdict(settings),
+            "training_minutes": data.windows.filter("normal").get_column("start").n_unique(),
+            "ordinary_minutes": len(data.questions.ordinary),
+            "faults": sorted(data.questions.asked),
+            "models": {outcome.model: outcome.summary() for outcome in outcomes},
+        }
+        write_json(work_dir / REPORT, report)
+        run.detail = basis(report)
+        run.results = [
+            {
+                "model": outcome.model,
+                "version": outcome.version,
+                "champion_version": outcome.champion_version,
+                "passed": outcome.decision.passed,
+                "why": outcome.decision.why,
+            }
+            for outcome in outcomes
+        ]
     return report
+
+
+def basis(report: Mapping[str, Any]) -> str:
+    """What a report's models were trained and tried on, in words."""
+    return (
+        f"trained on {report['training_minutes'] / 60:.1f} hours of normal traffic; tried on"
+        f" {report['ordinary_minutes'] / 60:.1f} other hours and {len(report['faults'])} faults"
+    )

@@ -116,7 +116,8 @@ untyped_calls_exclude = ["nbformat", "torch._tensor.Tensor.backward"]
 # the contract tests' (each writer's tests use them),
 # log-ingestor's Postgres (logad's export tests read a platform-db made with it), the
 # correlator's anomalies (logad's chaos evaluation tests make incidents from them), and
-# chaos-controller served in a thread (platform-api's contract test calls it).
+# chaos-controller served in a thread (platform-api's contract test calls it), and the API's
+# database role (logad's history tests ask for a retraining as the API does).
 mypy_path = [
     "contracts",
     "scripts",
@@ -124,6 +125,7 @@ mypy_path = [
     "services/log-ingestor/tests",
     "services/correlator/tests",
     "services/chaos-controller/tests",
+    "services/platform-api/tests",
 ]
 
 [[tool.mypy.overrides]]

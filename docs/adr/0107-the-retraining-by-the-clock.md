@@ -1,6 +1,6 @@
 # 107. Two jobs in the cluster retrain the models each week and decide about them each hour
 
-- **Status:** Accepted. Runs what [ADR 0105](0105-retraining-and-its-gate.md) and [ADR 0106](0106-shadow-mode-and-promotion.md) decided, and changes what [ADR 0102](0102-nightly-backups.md) copies.
+- **Status:** Accepted. Runs what [ADR 0105](0105-retraining-and-its-gate.md) and [ADR 0106](0106-shadow-mode-and-promotion.md) decided, and changes what [ADR 0102](0102-nightly-backups.md) copies. [ADR 0108](0108-retraining-on-request.md) adds a third job, for a button in the dashboard, and the history of all runs.
 - **Date:** 2026-12-30
 
 ## Context
@@ -51,8 +51,8 @@ They have no password but that of platform-db, and may call platform-db and MLfl
 ## Consequences
 
 - **The loop is closed.** Traffic becomes training data, a new model has to win an exam and stand a day beside the old one, and then the detector runs it. Nobody has to do anything.
-- **It needs faults to learn from.** A retraining asks for 6 whole chaos faults in the last four weeks. On a server they come from visitors who press the button. Without them the job ends with "not trained: …", and only its log says so (until 12.3's last part).
-- **Nobody is told when a job fails.** Argo CD shows it as "Degraded".
+- **It needs faults to learn from.** A retraining asks for 6 whole chaos faults in the last four weeks. On a server they come from visitors who press the button. Without them the job ends with "not trained: …". The dashboard shows that too since [ADR 0108](0108-retraining-on-request.md).
+- **Nobody is told when a job fails.** Argo CD shows it as "Degraded", and the dashboard why a retraining failed ([ADR 0108](0108-retraining-on-request.md)).
 - **The trained models are only in the server's MLflow, without a copy.** After a loss `task server:models` brings the shipped ones, and the next retraining makes new ones from the minutes in the backup.
 - **An eleventh image** is published, scanned and signed with the others. It is public from the first time on.
 - **Up to 0.8 GB of memory** for about a minute each week. The server has 12 GB.

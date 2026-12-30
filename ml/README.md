@@ -21,6 +21,8 @@ task ml:test         # run the logad tests
 
 Or call the CLI directly from `ml/`: `uv run logad --help`.
 
+Each retraining but a dry run is kept in platform-db, with who asked for it and what came of it (`logad/runs.py`), and the dashboard's page "Models" shows them. An admin can ask for one there ([ADR 0108](../docs/adr/0108-retraining-on-request.md)).
+
 In a cluster the retraining and the decision run by themselves, in the image that `ml/Dockerfile` makes ([ADR 0107](../docs/adr/0107-the-retraining-by-the-clock.md)). The image has the extra `logad[retraining]` and nothing else: what only the HDFS benchmark needs is in `logad[benchmark]`, and PyTorch in `logad[train]`.
 
 ## Data
