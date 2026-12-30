@@ -462,6 +462,8 @@ log-anomaly-platform/
   - Deploy the dashboard in **demo mode** (it replays a recorded incident via MSW) to Cloudflare Pages or Vercel, both free.
   - Optional: a Hugging Face Space (Docker, free CPU) hosting a detector demo API.
 - **Done when:** the site is live on a public HTTPS URL, a merge to main auto-deploys, and the demo viewer can watch a chaos run.
+- **Explain-back:** Somebody changes a program on the server by hand, and three seconds later it is as before: who put it back, what did it compare, and how does the owner go back to yesterday's version? The passwords are in a public repository: who can read them, why is the key that opens them not backed up, and what does the owner do when the machine is lost? The server runs only images that our release signed: what exactly is compared, and why did a signed list of contents pass at first? The nightly backup would have failed every night although every test passed: what did only the trial show? And how can the server send its backups to a place where it may not read or delete them? Which small change in the Terraform files could have made Oracle replace the machine, databases included, and what prevents it?
+- **Your turn:** the Terraform files refuse a machine that is too large, since that would cost money, and there is a test for it. They also refuse one that is too small, and for that there is none: remove the lower limits of `ocpus`, `memory_gb` and `disk_gb` in `deploy/terraform/oci/variables.tf`, run `task infra:check`, and everything passes. Put them back and write the missing test, `too_small_is_refused`, in `deploy/terraform/oci/tests/free_and_closed.tftest.hcl`, about 9 lines, next to `more_than_the_free_part_is_refused`. It needs no account and takes a few seconds. Then remove one limit at a time and see it fail each time. Then answer: you could ask for 1 GB of memory in the test, or for 5. Both are refused. Which one notices more mistakes?
 
 ### Phase 12: MLOps loop (drift + retraining)
 
@@ -492,11 +494,12 @@ log-anomaly-platform/
 
 ### Phase 13: Resume polish
 
-- [ ] 13.1 README:
+- [x] 13.1 README:
   - A pitch, the live URL, and a 60-second demo video or GIF (chaos → detection)
   - A Mermaid architecture diagram
   - Results tables (HDFS benchmark, chaos evaluation, performance)
-  - Quickstart: `task setup && task up`
+  - Quickstart: `task setup && task up` (now `task setup` and `task k8s:up`, which brings the models too)
+  - Done, but for the live URL, which comes with the machine (11.1 b). The recording is a real outage in the end-to-end test's own stack, with real times. Every number comes from `docs/results`. The old page said that all five models judge the live logs; it is two, and the page says so now.
 - [ ] 13.2 `docs/`: architecture, ADRs (why Redpanda, Drain3, ONNX, k3s, Argo CD…), runbooks, model cards.
 - [ ] 13.3 `docs/interview-prep.md`: built from every phase's explain-back questions, with the user's own answers.
 - [ ] 13.4 Resume bullets with **real numbers**:
