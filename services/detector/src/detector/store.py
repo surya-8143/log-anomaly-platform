@@ -11,6 +11,8 @@
   0104): each service's minute and each pattern of its traces, for ``TRAINING_DAYS``.
 - **shadow_minutes:** what a challenger said of each minute, beside the champion (shadow.py,
   ADR 0106), for ``TRAINING_DAYS`` too.
+- **retrainings:** every run of the retraining, and what came of it. `logad` writes it (ADR
+  0108), as it does the model events of new versions.
 
 Rows are written once: a verdict made again after a restart (the same window, or the
 same anomaly ID) is skipped. Each service migrates only its own schema (its Alembic
@@ -176,6 +178,22 @@ shadow_minutes = Table(
     Column("alerts", Integer, nullable=False),  # how many of them would have alerted
     Column("champion_alerts", Integer, nullable=False),
     Column("verdict_ms", Float, nullable=False),  # how long one of its verdicts took
+)
+
+retrainings = Table(
+    "retrainings",
+    metadata,
+    Column("run_id", BigInteger, Identity(always=True), primary_key=True),
+    Column("asked_by", String(8), nullable=False),
+    # The newest of api.retraining_requests that it answers (another service's: no key).
+    Column("request_id", BigInteger),
+    Column("started_at", DateTime(timezone=True), nullable=False),
+    Column("ended_at", DateTime(timezone=True)),  # null: at work, or cut off
+    Column("status", String(8), nullable=False),
+    Column("detail", Text),
+    Column("results", JSONB, nullable=False),  # each model's exam: version, passed, why, ...
+    CheckConstraint("asked_by IN ('schedule', 'admin', 'hand')", name="asked_by"),
+    CheckConstraint("status IN ('running', 'trained', 'nothing', 'failed')", name="status"),
 )
 
 # The number of the Postgres advisory lock that only the running detector holds.

@@ -36,14 +36,16 @@ import {
   type Model,
   type SpreadBin,
 } from "./models-data";
+import { RetrainingPart } from "./models-retraining";
 import { shortName, spanTo } from "./overview-data";
 import { DEFAULT_RANGE, seenSince, type Template } from "./templates-data";
 import { readCatalog } from "./templates-query";
 
 /**
  * The models (PLAN 7.2, ADR 0053, 0067): what MLflow's registry holds, with each version's
- * evaluation, champion and challenger, and the version the detector runs; whether the shop
- * has drifted from what the window model learned; and what the detector did with its models.
+ * evaluation, champion and challenger, and the version the detector runs; how they are
+ * trained anew (ADR 0108); whether the shop has drifted from what the window model learned;
+ * and what the detector did with its models.
  */
 export function Models() {
   const { api } = useApi();
@@ -64,8 +66,8 @@ export function Models() {
         <h1 className="text-xl font-semibold">Models</h1>
         <p className="text-sm text-muted-foreground">
           The models in MLflow&apos;s registry: the champion alias says which version the detector
-          should run, the challenger is the next candidate. Below, whether the shop is drifting from
-          what its window model learned, and what the detector did.
+          should run, the challenger is the next candidate. Below, how they learn anew, whether the
+          shop is drifting from what its window model learned, and what the detector did.
         </p>
       </header>
 
@@ -93,6 +95,7 @@ export function Models() {
         </Answer>
       </Part>
 
+      <RetrainingPart />
       <DriftPart />
       <Events />
     </section>

@@ -159,13 +159,9 @@ The machine trains its models again every Sunday at 3 o'clock at night. A new on
 
 **It learns only if the shop had faults to test it with,** at least 6 in the last four weeks. Start some with the dashboard's button now and then.
 
-**To train right now:**
+**To train right now:** sign in as `admin` and press "Retrain now" on the page "Models". It begins within five minutes and takes about one. How the button works: [ADR 0108](adr/0108-retraining-on-request.md).
 
-```sh
-ssh -i ~/.ssh/log-anomaly ubuntu@<address> sudo k3s kubectl -n platform create job --from=cronjob/retraining-retrain by-hand
-```
-
-**What it said:** `sudo k3s kubectl -n platform logs job/by-hand`, and for all of them `sudo k3s kubectl -n platform logs -l app.kubernetes.io/name=retraining`. "Not trained: …" with a reason is an answer, not a failure.
+**What came of it** is on the same page, for every run: how each new version did in its exam, or why nothing was trained. "Too little to learn from" is an answer, not a failure. If a run failed and the page does not say enough, its log does: `sudo k3s kubectl -n platform logs -l app.kubernetes.io/name=retraining --prefix`.
 
 ## When something is wrong
 

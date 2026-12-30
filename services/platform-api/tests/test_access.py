@@ -109,6 +109,7 @@ def test_it_owns_its_schema_and_its_tables_and_nothing_else(
         {"schemaname": "api", "tablename": "alembic_version"},
         {"schemaname": "api", "tablename": "chaos_starts"},
         {"schemaname": "api", "tablename": "refresh_tokens"},
+        {"schemaname": "api", "tablename": "retraining_requests"},
         {"schemaname": "api", "tablename": "users"},
     ]
     owner = "SELECT nspowner::regrole::text FROM pg_namespace WHERE nspname = 'api'"

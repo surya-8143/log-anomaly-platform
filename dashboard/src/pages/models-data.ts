@@ -1,7 +1,8 @@
 /**
  * The Models page's data (PLAN 7.2, ADR 0053, 0067): what MLflow's registry holds and which
- * version the detector runs; how a challenger compares with its champion; what the detector
- * did with its models; and the drift chart, each service's scores against its alert line.
+ * version the detector runs; how a challenger compares with its champion; how the models were
+ * trained anew (ADR 0108); what the detector did with its models; and the drift chart, each
+ * service's scores against its alert line.
  */
 import type { components } from "@/api/schema";
 import { colorOf, inOrder } from "@/charts/colors";
@@ -13,10 +14,14 @@ import { shortName } from "./overview-data";
 export type Model = components["schemas"]["RegisteredModel"];
 export type Version = components["schemas"]["ModelVersion"];
 export type ModelEvent = components["schemas"]["ModelEvent"];
+export type Retraining = components["schemas"]["Retraining"];
+export type RetrainingPage = components["schemas"]["RetrainingPage"];
+export type RetrainingRequest = components["schemas"]["RetrainingRequest"];
 export type Drift = components["schemas"]["ScoreDrift"];
 export type SpreadBin = components["schemas"]["SpreadBin"];
 
 export const EVENTS_PAGE = 20; // the models' events a page asks for
+export const RUNS_PAGE = 10; // the retrainings a page asks for: ten weeks of them
 
 // ------------------------------------------------------------------ versions
 /** The evaluation's tags that logad writes, in the order a reader compares them. */
@@ -183,6 +188,54 @@ export function eventWords(event: ModelEvent): string {
       return `Made ${named(event.version)} the champion`;
     case "dropped":
       return `Dropped ${named(event.version)}`;
+  }
+}
+
+// ------------------------------------------------------------------ retraining
+/** The run at work now, if any. */
+export function atWork(page: RetrainingPage | undefined): Retraining | undefined {
+  return page?.items.find((run) => run.status === "running");
+}
+
+/** How often the page asks for the runs again: often while one is asked for or at work. */
+export function runsEvery(newest: RetrainingPage | undefined): number {
+  const busy = newest !== undefined && (newest.waiting !== null || atWork(newest) !== undefined);
+  return busy ? 5_000 : 30_000;
+}
+
+/** Who a run was asked for by. */
+export function askedByWords(by: Retraining["asked_by"]): string {
+  return { schedule: "The weekly timetable", admin: "The admin, here", hand: "By hand" }[by];
+}
+
+export interface CameOfIt {
+  level: Level | null; // null: no state, good or bad
+  label: string;
+  why: string | null;
+}
+
+/** What came of a run: a line for each model it trained, or one for why it trained none. */
+export function retrainingState(run: Retraining): CameOfIt[] {
+  switch (run.status) {
+    case "running":
+      return [{ level: null, label: "At work", why: null }];
+    case "nothing":
+      return [{ level: null, label: "Trained nothing: too little to learn from", why: run.detail }];
+    case "failed":
+      return [{ level: "serious", label: "Failed", why: run.detail }];
+    case "trained":
+      return run.results.map((result) => {
+        const version = result.version === null ? "a new version" : `v${result.version}`;
+        const champion =
+          result.champion_version === null ? "the champion" : `v${result.champion_version}`;
+        return {
+          level: result.passed ? "good" : null,
+          label: result.passed
+            ? `${result.model}: ${version} beat ${champion} and went on trial`
+            : `${result.model}: ${version} did not beat ${champion}`,
+          why: result.why,
+        };
+      });
   }
 }
 

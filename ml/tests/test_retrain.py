@@ -35,7 +35,6 @@ from logad.retrain import (
     TRACES,
     WINDOWS,
     NoChampionError,
-    NotEnoughDataError,
     Outcome,
     RetrainSettings,
     Split,
@@ -52,6 +51,7 @@ from logad.training_data import (
     TRACE_COLUMNS,
     WINDOW_COLUMNS,
     Kept,
+    NotEnoughDataError,
     build_training,
 )
 
@@ -566,6 +566,20 @@ def test_the_command_trains_on_what_was_kept_and_registers_the_winners(
             "SELECT model, kind, version, sha256, previous, detail FROM detector.model_events"
             " ORDER BY event_id"
         ).fetchall()
+        history = connection.execute(
+            "SELECT asked_by, status, detail, results FROM detector.retrainings ORDER BY run_id"
+        ).fetchall()
+    assert [run[1] for run in history] == ["nothing", "failed", "trained"]  # no dry run
+    assert "no champion to compare with" in history[1][2]
+    by, _, detail, results = history[2]
+    assert by == "hand"
+    assert detail.startswith("trained on 4.5 hours of normal traffic")
+    assert detail in said
+    assert results == [
+        {"model": name, "version": 2, "champion_version": 1, "passed": True,
+         "why": client.get_model_version(name, "2").tags["decision_why"]}
+        for name in (WINDOWS, TRACES)
+    ]  # fmt: skip
     assert told == [
         (name, "passed", 2, client.get_model_version(name, "2").tags["sha256"], None,
          client.get_model_version(name, "2").tags["decision_why"])

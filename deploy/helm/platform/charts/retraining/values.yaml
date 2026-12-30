@@ -9,15 +9,23 @@ jobs:
   # the backup. If the machine was off then: as soon as it is back, within half a day.
   retrain:
     schedule: "30 21 * * 6" # Sunday, 3 o'clock in India
-    args: [logad, retrain, --params, params.yaml, --work-dir, /tmp/retraining, --wait, "120"]
+    args: [logad, retrain, --by=schedule, --params=params.yaml, --work-dir=/tmp/work, --wait=120]
     late: 43200
-    longest: 1800
+    longest: 1800 # after which the API calls a run cut off (platform_api/retraining.py)
     tries: 3
+  # The same, if an admin asked for it on the Models page (ADR 0108). Mostly nobody did, which it
+  # knows after some seconds. A run that failed has answered the request: whoever asked sees why.
+  asked:
+    schedule: "*/5 * * * *"
+    args: [logad, retrain, --by=admin, --params=params.yaml, --work-dir=/tmp/work, --wait=120]
+    late: 240
+    longest: 1800
+    tries: 0
   # Whether a new model has been on trial for a day, and what comes of it (ADR 0106). Mostly
   # there is nothing to decide, which takes some seconds.
   promote:
     schedule: "7 * * * *"
-    args: [logad, promote, --params, params.yaml, --wait, "120"]
+    args: [logad, promote, --params=params.yaml, --wait=120]
     late: 1800
     longest: 900
     tries: 1 # there is another one in an hour

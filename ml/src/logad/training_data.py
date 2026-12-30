@@ -123,7 +123,12 @@ INCIDENT_COLUMNS: dict[str, pl.DataType] = {
 }
 
 
-class NothingKeptError(ExportError):
+class NotEnoughDataError(ValueError):
+    """Too few minutes or faults to train on, or to tell which model is better. An answer, not
+    a failure."""
+
+
+class NothingKeptError(NotEnoughDataError, ExportError):
     """The detector has kept no minute of the time asked for. It may have just started."""
 
 

@@ -10,6 +10,8 @@
 - **chaos_starts:** every fault started through the API (ADR 0054): by whom, with what
   role, and the fault chaos-controller made (`chaos.faults`). chaos-controller does not
   know who asked; this does. The viewers' rows are what the demo limit counts.
+- **retraining_requests:** an admin's wish to retrain the models now (ADR 0108). A timed job
+  in the cluster looks for it: the API can start nothing.
 
 Everything else the API shows belongs to another service, in that service's schema:
 log-ingestor's `log_events` and `log_templates`, the detector's `detector`, the
@@ -90,4 +92,12 @@ chaos_starts = Table(
     Column("fault_id", BigInteger, nullable=False),  # chaos.faults.id (another schema: no key)
     CheckConstraint(f"role IN {ROLES}", name="role"),
     Index(None, "role", "at"),  # the demo limit: the viewers' latest start
+)
+
+retraining_requests = Table(
+    "retraining_requests",
+    metadata,
+    Column("request_id", BigInteger, Identity(always=True), primary_key=True),
+    Column("user_id", BigInteger, ForeignKey(users.c.user_id, ondelete="CASCADE"), nullable=False),
+    Column("at", DateTime(timezone=True), nullable=False),  # the API's clock
 )

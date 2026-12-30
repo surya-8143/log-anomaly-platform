@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   alertLine,
+  askedByWords,
+  atWork,
   baselineOf,
   comparison,
   differenceWritten,
@@ -11,7 +13,9 @@ import {
   metricsOf,
   offsetMinutes,
   otherTags,
+  retrainingState,
   runningState,
+  runsEvery,
   thresholdsOf,
   titleOf,
   tookWords,
@@ -19,6 +23,8 @@ import {
   type Drift,
   type Model,
   type ModelEvent,
+  type Retraining,
+  type RetrainingPage,
   type SpreadBin,
   type Version,
 } from "./models-data";
@@ -249,6 +255,71 @@ describe("the models' events", () => {
     expect(eventWords(event("shadow"))).toBe("Put v2 on trial, alerting nobody");
     expect(eventWords(event("promoted", { previous: 1 }))).toBe("Made v2 the champion");
     expect(eventWords(event("dropped"))).toBe("Dropped v2");
+  });
+});
+
+describe("retrainings", () => {
+  function run(fields: Partial<Retraining> = {}): Retraining {
+    return {
+      run_id: 1,
+      asked_by: "schedule",
+      started_at: "2026-12-20T21:30:00Z",
+      ended_at: "2026-12-20T21:31:00Z",
+      status: "trained",
+      detail: null,
+      results: [],
+      ...fields,
+    };
+  }
+  const page = (fields: Partial<RetrainingPage> = {}): RetrainingPage => ({
+    items: [run()],
+    next: null,
+    waiting: null,
+    ...fields,
+  });
+
+  it("say who asked", () => {
+    expect(askedByWords("schedule")).toBe("The weekly timetable");
+    expect(askedByWords("admin")).toBe("The admin, here");
+    expect(askedByWords("hand")).toBe("By hand");
+  });
+
+  it("are read often only while one is asked for or at work", () => {
+    const running = run({ status: "running", ended_at: null });
+    const waiting = { request_id: 1, at: "2026-12-22T10:00:00Z" };
+    expect(runsEvery(undefined)).toBe(30_000);
+    expect(runsEvery(page())).toBe(30_000);
+    expect(runsEvery(page({ waiting }))).toBe(5_000);
+    expect(runsEvery(page({ items: [running] }))).toBe(5_000);
+    expect(atWork(page())).toBeUndefined();
+    expect(atWork(page({ items: [running, run()] }))).toBe(running);
+  });
+
+  it("say how each new version did, against the one it had to beat", () => {
+    const results = [
+      { model: "shop_windows", version: 6, champion_version: 5, passed: true, why: "caught more" },
+      { model: "shop_traces", version: 3, champion_version: 2, passed: false, why: "missed one" },
+    ];
+    expect(retrainingState(run({ results }))).toEqual([
+      { level: "good", label: "shop_windows: v6 beat v5 and went on trial", why: "caught more" },
+      { level: null, label: "shop_traces: v3 did not beat v2", why: "missed one" },
+    ]);
+    const nameless = { ...results[1]!, version: null, champion_version: null };
+    expect(retrainingState(run({ results: [nameless] }))[0]?.label).toBe(
+      "shop_traces: a new version did not beat the champion",
+    );
+  });
+
+  it("say why nothing was trained: too little data is no failure", () => {
+    expect(retrainingState(run({ status: "running" }))).toEqual([
+      { level: null, label: "At work", why: null },
+    ]);
+    expect(retrainingState(run({ status: "nothing", detail: "2.0 hours" }))).toEqual([
+      { level: null, label: "Trained nothing: too little to learn from", why: "2.0 hours" },
+    ]);
+    expect(retrainingState(run({ status: "failed", detail: "it was cut off" }))).toEqual([
+      { level: "serious", label: "Failed", why: "it was cut off" },
+    ]);
   });
 });
 

@@ -24,8 +24,8 @@ There are many quick tests, and only a few that start the whole platform. `task 
 
 | Layer           | What it proves                                                                               | What it needs                                                               | Tests | Time    |
 | --------------- | -------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- | ----: | ------- |
-| **Unit**        | One component's rules: a parser, a verdict, a page as the user sees it                       | Nothing outside its process                                                 | 2,508 | 7 min   |
-| **Integration** | The component works with the real thing: its SQL in Postgres, its offsets in Redpanda        | Docker; Testcontainers starts Postgres, Redpanda, Toxiproxy, MLflow and k3s |   765 | 12 min  |
+| **Unit**        | One component's rules: a parser, a verdict, a page as the user sees it                       | Nothing outside its process                                                 | 2,519 | 7 min   |
+| **Integration** | The component works with the real thing: its SQL in Postgres, its offsets in Redpanda        | Docker; Testcontainers starts Postgres, Redpanda, Toxiproxy, MLflow and k3s |   791 | 12 min  |
 | **Contract**    | Every writer and reader of a message agrees with its schema; the API breaks no client        | Mostly nothing; Docker for oasdiff                                          |   235 | 1.5 min |
 | **End to end**  | A database outage in the running platform becomes an incident, in the database and on screen | Docker, about 1.5 GB more memory, Chrome or Edge                            |     2 | 12 min  |
 
@@ -47,8 +47,8 @@ Vitest's and Go's tests need no Docker, and all run in the unit layer.
 
 | Component          | Language   | Unit | Integration | Contract | What to know                                                                             |
 | ------------------ | ---------- | ---: | ----------: | -------: | ---------------------------------------------------------------------------------------- |
-| `platform-api`     | Python     |  144 |         389 |       60 | Mostly integration: what a route returns is what its SQL returns                         |
-| `ml`               | Python     |  515 |          39 |        – | Trains tiny models on made-up data; also run on Python 3.13, which Kaggle uses           |
+| `platform-api`     | Python     |  145 |         395 |       60 | Mostly integration: what a route returns is what its SQL returns                         |
+| `ml`               | Python     |  515 |          59 |        – | Trains tiny models on made-up data; also run on Python 3.13, which Kaggle uses           |
 | `detector`         | Python     |  309 |          43 |       28 | Checked against `ml` and on recorded minutes, see below                                  |
 | `correlator`       | Python     |   94 |          30 |       28 | Discord is a local web server in the tests                                               |
 | `log-ingestor`     | Python     |   67 |          47 |        5 | Its test helpers for Postgres and Redpanda are used by other services too                |
@@ -56,10 +56,10 @@ Vitest's and Go's tests need no Docker, and all run in the unit layer.
 | `shop-orders`      | Python     |   53 |          33 |        – |                                                                                          |
 | `py-common`        | Python     |   23 |           – |       97 | Every message schema against its valid and invalid examples                              |
 | `log-templates`    | Python     |   16 |           – |        – |                                                                                          |
-| `deploy`           | Python     |  428 |          96 |        – | Real settings of Redpanda, the Collector, Prometheus and Grafana; the charts; e2e tests  |
+| `deploy`           | Python     |  429 |          96 |        – | Real settings of Redpanda, the Collector, Prometheus and Grafana; the charts; e2e tests  |
 | `contracts`        | Python, TS |   76 |           – |       17 | The OpenAPI breaking-change check; the generated TypeScript types                        |
-| `scripts`          | Python     |  266 |           7 |        – | What CI runs, such as coverage gates, scans and releases; the cluster, the server        |
-| `dashboard`        | TypeScript |  292 |           – |        – | `*.test.ts` in Node, `*.test.tsx` in jsdom with the API faked at the network             |
+| `scripts`          | Python     |  267 |           7 |        – | What CI runs, such as coverage gates, scans and releases; the cluster, the server        |
+| `dashboard`        | TypeScript |  300 |           – |        – | `*.test.ts` in Node, `*.test.tsx` in jsdom with the API faked at the network             |
 | `shop-storefront`  | TypeScript |   89 |           – |        – |                                                                                          |
 | `loadtest`         | TypeScript |   44 |           – |        – | The data and the arithmetic; k6 runs the scripts themselves                              |
 | `shop-payments`    | Go         |   43 |           – |        – | Test functions; many run a table of cases                                                |

@@ -55,6 +55,8 @@ ROUTES = [
     Route("GET", "/api/incidents/{incident_id}", SIGNED_IN, 404, url="/api/incidents/" + "0" * 32),
     Route("GET", "/api/models", SIGNED_IN, 200),
     Route("GET", "/api/model-events", SIGNED_IN, 200),
+    Route("GET", "/api/retrainings", SIGNED_IN, 200),
+    Route("POST", "/api/retrainings", ADMINS, 202),
     Route("GET", "/api/drift/scores", SIGNED_IN, 200),
     Route("GET", "/api/chaos/scenarios", SIGNED_IN, 200),
     Route("GET", "/api/chaos/faults", SIGNED_IN, 200),

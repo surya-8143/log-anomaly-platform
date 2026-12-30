@@ -79,7 +79,9 @@ def test_what_it_cannot_place_affects_everything(path: str) -> None:
     [
         # Nothing else uses these. (libs/py-common: its test_parties.py scans services/.)
         ("services/shop-payments/main.go", "services/shop-payments", "services/shop-orders"),
-        ("services/platform-api/src/platform_api/app.py", "services/platform-api", "ml"),
+        ("services/platform-api/src/platform_api/app.py", "services/platform-api", "dashboard"),
+        # ml's tests ask for a retraining as the API does (ADR 0108).
+        ("services/platform-api/src/platform_api/store.py", "ml", "services/detector"),
         ("dashboard/src/pages/models.tsx", "dashboard", "services/platform-api"),
         # The correlator's, platform-api's and ml's tests run the detector's code.
         (MODELS, "services/correlator", "services/log-ingestor"),

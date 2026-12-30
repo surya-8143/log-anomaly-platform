@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import logging
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 
 from logad.shop import UnreachableError, connect
@@ -32,8 +32,17 @@ class BusyError(RuntimeError):
 def wait_until_up(uri: str, database_url: str, seconds: float) -> None:
     """Returns when both answer, or when the time is over. What is missing then is found, and
     said, by whoever needs it."""
+    _wait(lambda: server_is_up(uri) and _answers(database_url), seconds)
+
+
+def wait_for_database(database_url: str, seconds: float) -> None:
+    """The same for platform-db alone, all that a look into it needs."""
+    _wait(lambda: _answers(database_url), seconds)
+
+
+def _wait(done: Callable[[], bool], seconds: float) -> None:
     end = time.monotonic() + seconds
-    while time.monotonic() < end and not (server_is_up(uri) and _answers(database_url)):
+    while time.monotonic() < end and not done():
         time.sleep(1)
 
 
