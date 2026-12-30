@@ -69,7 +69,7 @@ flowchart TB
 4. **The correlator** groups what belongs together into one incident, so that an outage is one alert and not fifty.
 5. **The chaos controller** knows when each fault really began and ended. That is what makes the numbers above possible.
 
-PostgreSQL keeps the lines, scores and incidents. Prometheus and Grafana watch the platform itself.
+PostgreSQL keeps the lines, scores and incidents. Prometheus and Grafana watch the platform itself. More in [Architecture](docs/architecture.md).
 
 ## Worth a closer look
 
@@ -77,7 +77,7 @@ PostgreSQL keeps the lines, scores and incidents. Prometheus and Grafana watch t
 - **A new model has to earn its place.** It is trained each week and has to beat the old one in an exam on recent faults and normal hours. Then it judges live traffic silently beside it for 24 hours, and takes over only if it was at least as good, without a restart. → [ADR 0105](docs/adr/0105-retraining-and-its-gate.md), [ADR 0106](docs/adr/0106-shadow-mode-and-promotion.md)
 - **The tests are tested too.** For each larger change, bugs are planted one at a time to see whether a test notices. A pull request runs what it can affect, up to the whole platform with a real outage in a real browser. → [Testing](docs/testing.md)
 - **A server runs only what this repository's own release has signed.** Each merge publishes signed images for amd64 and arm64. Argo CD brings them to the server, and its cluster refuses every other image, but for a short list of named ones such as Postgres. → [ADR 0085](docs/adr/0085-signed-images.md), [ADR 0101](docs/adr/0101-only-our-images.md)
-- **Every larger decision is written down,** with what was tried and what went wrong: [109 of them](docs/adr/).
+- **Every larger decision is written down,** with what was tried and what went wrong: [more than a hundred](docs/adr/README.md), with the most asked ones on top.
 
 ## Results
 
@@ -141,15 +141,15 @@ To work on it, run `task lint` and `task test`. `task --list` shows the rest, an
 
 ## Where to find what
 
-| Folder                             | What is in it                                                                                                                                                        |
-| ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [`services/`](services/)           | The shop's three services, and the platform's: ingestor, detector, correlator, API, chaos controller                                                                 |
-| [`dashboard/`](dashboard/)         | The React dashboard                                                                                                                                                  |
-| [`ml/`](ml/)                       | Data, training, evaluation, the models' exam                                                                                                                         |
-| [`contracts/`](contracts/)         | The messages between the services, as JSON Schema                                                                                                                    |
-| [`deploy/`](deploy/)               | Helm charts, Argo CD, Terraform, and the tests of the whole stack                                                                                                    |
-| [`observability/`](observability/) | Prometheus alerts and Grafana dashboards                                                                                                                             |
-| [`docs/`](docs/)                   | [Plan](docs/PLAN.md), [decisions](docs/adr/), [results](docs/results/), [model card](docs/model-card.md), [testing](docs/testing.md), [releasing](docs/releasing.md) |
+| Folder                             | What is in it                                                                                                                          |
+| ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| [`services/`](services/)           | The shop's three services, and the platform's: ingestor, detector, correlator, API, chaos controller                                   |
+| [`dashboard/`](dashboard/)         | The React dashboard                                                                                                                    |
+| [`ml/`](ml/)                       | Data, training, evaluation, the models' exam                                                                                           |
+| [`contracts/`](contracts/)         | The messages between the services, as JSON Schema                                                                                      |
+| [`deploy/`](deploy/)               | Helm charts, Argo CD, Terraform, and the tests of the whole stack                                                                      |
+| [`observability/`](observability/) | Prometheus alerts and Grafana dashboards                                                                                               |
+| [`docs/`](docs/)                   | [All documents](docs/README.md): [architecture](docs/architecture.md), [decisions](docs/adr/README.md), results, model cards, runbooks |
 
 **Built with** Python, TypeScript, Go · FastAPI, React · scikit-learn, PyTorch, ONNX Runtime, MLflow, DVC · Redpanda, PostgreSQL, OpenTelemetry · Docker, Kubernetes, Helm, Argo CD, Terraform · Prometheus, Grafana · GitHub Actions.
 

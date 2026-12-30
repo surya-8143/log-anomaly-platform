@@ -46,7 +46,7 @@ Run everything through Task (`task --list` shows all tasks):
 | Command                                   | What it does                                                                                                                                                                            |
 | ----------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `task setup`                              | Install Python, Node and Go dependencies, the git hooks, `.env`                                                                                                                         |
-| `task lint`                               | ruff + mypy, ESLint + tsc + Prettier, golangci-lint                                                                                                                                     |
+| `task lint`                               | ruff + mypy, ESLint + tsc + Prettier, golangci-lint, the contracts' generated code, the documents' links                                                                                |
 | `task format`                             | Auto-fix formatting (ruff format, Prettier, gofmt)                                                                                                                                      |
 | `task test`                               | pytest, Vitest, go test                                                                                                                                                                 |
 | `task test:unit`, `task test:integration` | One layer of `docs/testing.md`: the tests that need nothing, or Python's that need Docker                                                                                               |
@@ -213,6 +213,7 @@ ML (`logad`, run from the repo root). `task ml:repro` runs the whole pipeline (`
 
 ## Conventions
 
+- Documents: `docs/README.md` says what is where. A new ADR goes into the overview `docs/adr/README.md` with its exact title, a new alert into `docs/runbooks/alerts.md`; `task lint:docs` checks both, and every link inside the repository.
 - Conventional commits: `feat:`, `fix:`, `chore:`, `docs:`, `test:`, `ci:`, `refactor:`.
 - CI (ADR 0081): a pull request runs `lint` and what `scripts/affected.py` says it can affect, `main` everything. Imports are read from the code; a file read by its path (another component's folder) goes into its `READS` (a test fails without it). A new job goes into the `needs` of the last job, `ci`, which answers for all of them and is the one check `main` requires (ADR 0086): never rename it.
 - Releases (ADR 0085, `docs/releasing.md`): after CI passed on `main`, `release.yml` (its work is in `scripts/release.py`) publishes the 11 images, signed, as `ghcr.io/surya-8143/log-anomaly-platform/<service>:<commit>` for amd64 and arm64, and lists them in `images.json` on the branch `deploy`, which only the bot writes. A pushed image is public at once. release-please owns `CHANGELOG.md` and `.github/release-please-manifest.json`: never edit them; commit titles become the changelog. `cosign`'s pin in `release.py` is moved by hand.
