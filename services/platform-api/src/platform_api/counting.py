@@ -23,7 +23,7 @@ def lines_by_template(
     *,
     services: Sequence[str] | None = None,
     template_ids: Sequence[int] | None = None,
-) -> Select[Any]:
+) -> Select[Any, int]:
     """Rows (template_id, lines): each template's lines in [since, until), counting only
     `services` and `template_ids` if given. A template with no lines has no row."""
     first, end = _ceil(since), _floor(until)
@@ -33,7 +33,7 @@ def lines_by_template(
     else:  # no whole minute inside
         minutes, edges = [], [(since, until)]
 
-    parts: list[Select[Any]] = []
+    parts: list[Select[Any, int]] = []
     for start, stop in minutes:
         counted = select(log_counts.c.template_id, log_counts.c.lines).where(
             log_counts.c.minute >= start, log_counts.c.minute < stop

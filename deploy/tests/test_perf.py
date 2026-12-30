@@ -574,23 +574,20 @@ def test_a_consumer_keeps_up_while_its_lag_does_not_grow() -> None:
     assert STEP.ingestor_keeps_up
     assert STEP.detector_keeps_up
     # 50 lines a second is 5 % of 1,000: still keeping up; 60 is not.
-    assert Step(**(asdict(STEP) | {"ingestor_lag_growth": 50.0})).ingestor_keeps_up
-    assert not Step(**(asdict(STEP) | {"ingestor_lag_growth": 60.0})).ingestor_keeps_up
+    assert replace(STEP, ingestor_lag_growth=50.0).ingestor_keeps_up
+    assert not replace(STEP, ingestor_lag_growth=60.0).ingestor_keeps_up
     # The detector is judged against what log-ingestor passed on (990): 5 % is 49.5.
-    assert not Step(**(asdict(STEP) | {"detector_lag_growth": 50.0})).detector_keeps_up
-    assert Step(
-        **(asdict(STEP) | {"ingestor": 2000.0, "detector_lag_growth": 50.0})
-    ).detector_keeps_up
+    assert not replace(STEP, detector_lag_growth=50.0).detector_keeps_up
+    assert replace(STEP, ingestor=2000.0, detector_lag_growth=50.0).detector_keeps_up
     # A lag that shrinks is catching up.
-    assert Step(**(asdict(STEP) | {"ingestor_lag_growth": -300.0})).ingestor_keeps_up
+    assert replace(STEP, ingestor_lag_growth=-300.0).ingestor_keeps_up
 
 
-SLOW = Step(**(asdict(STEP) | {"rate": 2000, "sent": 2000.0, "ingestor": 1200.0,
-                               "ingestor_lag_growth": 800.0}))  # fmt: skip
+SLOW = replace(STEP, rate=2000, sent=2000.0, ingestor=1200.0, ingestor_lag_growth=800.0)
 
 
 def test_the_capacity_is_the_highest_step_kept_up_with() -> None:
-    lower = Step(**(asdict(STEP) | {"rate": 500, "sent": 500.0}))
+    lower = replace(STEP, rate=500, sent=500.0)
     assert capacity([lower, STEP, SLOW], "ingestor_keeps_up") == STEP
     assert capacity([SLOW], "ingestor_keeps_up") is None
 
@@ -686,14 +683,7 @@ def test_the_page_says_what_kept_up() -> None:
             "settle_s": 20,
             "drain": {"ingestor_s": 95.0, "detector_s": -1.0, "detector_left": 51_000.0},
             "steps": [
-                asdict(
-                    Step(
-                        **(
-                            asdict(STEP)
-                            | {"cpu": {"detector": 99.6}, "memory_mb": {"detector": 61.0}}
-                        )
-                    )
-                ),
+                asdict(replace(STEP, cpu={"detector": 99.6}, memory_mb={"detector": 61.0})),
                 asdict(SLOW),
             ],
         },
