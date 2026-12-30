@@ -24,8 +24,8 @@ There are many quick tests, and only a few that start the whole platform. `task 
 
 | Layer           | What it proves                                                                               | What it needs                                                               | Tests | Time    |
 | --------------- | -------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- | ----: | ------- |
-| **Unit**        | One component's rules: a parser, a verdict, a page as the user sees it                       | Nothing outside its process                                                 | 2,521 | 7 min   |
-| **Integration** | The component works with the real thing: its SQL in Postgres, its offsets in Redpanda        | Docker; Testcontainers starts Postgres, Redpanda, Toxiproxy, MLflow and k3s |   791 | 12 min  |
+| **Unit**        | One component's rules: a parser, a verdict, a page as the user sees it                       | Nothing outside its process                                                 | 2,533 | 7 min   |
+| **Integration** | The component works with the real thing: its SQL in Postgres, its offsets in Redpanda        | Docker; Testcontainers starts Postgres, Redpanda, Toxiproxy, MLflow and k3s |   793 | 12 min  |
 | **Contract**    | Every writer and reader of a message agrees with its schema; the API breaks no client        | Mostly nothing; Docker for oasdiff                                          |   235 | 1.5 min |
 | **End to end**  | A database outage in the running platform becomes an incident, in the database and on screen | Docker, about 1.5 GB more memory, Chrome or Edge                            |     2 | 12 min  |
 
@@ -49,8 +49,8 @@ Vitest's and Go's tests need no Docker, and all run in the unit layer.
 | ------------------ | ---------- | ---: | ----------: | -------: | ---------------------------------------------------------------------------------------- |
 | `platform-api`     | Python     |  145 |         395 |       60 | Mostly integration: what a route returns is what its SQL returns                         |
 | `ml`               | Python     |  517 |          59 |        – | Trains tiny models on made-up data; also run on Python 3.13, which Kaggle uses           |
-| `detector`         | Python     |  309 |          43 |       28 | Checked against `ml` and on recorded minutes, see below                                  |
-| `correlator`       | Python     |   94 |          30 |       28 | Discord is a local web server in the tests                                               |
+| `detector`         | Python     |  315 |          44 |       28 | Checked against `ml` and on recorded minutes, see below                                  |
+| `correlator`       | Python     |  100 |          31 |       28 | Discord is a local web server in the tests                                               |
 | `log-ingestor`     | Python     |   67 |          47 |        5 | Its test helpers for Postgres and Redpanda are used by other services too                |
 | `chaos-controller` | Python     |   49 |          81 |        – | Injects real faults through a real Toxiproxy; deletes pods through a real Kubernetes API |
 | `shop-orders`      | Python     |   53 |          33 |        – |                                                                                          |

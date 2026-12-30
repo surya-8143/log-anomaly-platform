@@ -3,7 +3,8 @@
 - **One correlator reads the topic's one partition** (assigned by hand). It holds a lock
   in platform-db, so a second copy waits until the first stops. The topic must have
   exactly one partition: only then does every anomaly a progress marker covers come
-  before that marker (ADR 0040).
+  before that marker (ADR 0040). It asks Redpanda itself where to read on, until it gets
+  an answer (ADR 0109).
 - **At start** it loads the open incident a previous run left, if any.
 - **Per batch:** anomalies whose ID was taken before are dropped as repeats (the topic
   delivers at least once); the rest and the progress markers go to the core
@@ -56,6 +57,10 @@ from py_common.logs import get_logger
 logger = get_logger()
 
 LAG_EVERY_S = 5.0  # how often the consumer lag metric is refreshed
+# Asking where to read on, at the start (places()):
+ASK_TIMEOUT_S = 5.0
+ASK_AGAIN_S = 0.5
+READY_WITHIN_S = 30.0
 
 # What signal.signal takes and returns.
 Handler = Callable[[int, FrameType | None], Any] | int | signal.Handlers | None
@@ -85,6 +90,17 @@ class Every:
         if self._last is None or now - self._last >= self._seconds:
             self._action()
             self._last = now
+
+
+class Positions(Protocol):
+    """The part of a Kafka consumer that says where to read on."""
+
+    def committed(
+        self, partitions: list[TopicPartition], timeout: float
+    ) -> list[TopicPartition]: ...
+    def get_watermark_offsets(
+        self, partition: TopicPartition, timeout: float
+    ) -> tuple[int, int]: ...
 
 
 class Reader(Protocol):
@@ -136,9 +152,10 @@ def serve(settings: Settings, stop: threading.Event) -> None:
         with store.lock(on_wait=lambda: logger.warning("waiting for the correlator lock")):
             consumer = Consumer(_consumer_config(settings))
             try:
-                partition = _partition(consumer, settings.anomalies_topic)
+                topic = settings.anomalies_topic
+                partition = _partition(consumer, topic)
                 _partitions(consumer, settings.live_topic)  # it must exist
-                consumer.assign([TopicPartition(settings.anomalies_topic, partition)])
+                consumer.assign(places(consumer, topic, [partition], settings.start_from, stop))
                 publisher = Publisher(
                     store, Producer(_producer_config(settings)), settings.live_topic
                 )
@@ -310,6 +327,42 @@ def _partitions(consumer: Consumer, topic: str) -> list[int]:
         problem = "missing" if found is None or found.error is None else found.error.str()
         raise TopicError(f"topic {topic}: {problem}")
     return sorted(int(partition) for partition in found.partitions)
+
+
+def places(
+    consumer: Positions,
+    topic: str,
+    partitions: Sequence[int],
+    start_from: Literal["latest", "earliest"],
+    stop: threading.Event,
+) -> list[TopicPartition]:
+    """Where to read on in each partition: after the last message marked as read, or, with
+    nothing marked yet, at the topic's newest or oldest one.
+
+    librdkafka would ask for this by itself, but only once. A Redpanda that has just started
+    may answer that it is not ready, and librdkafka then never reads anything, while the
+    service looks healthy. So it is asked here, again and again; after READY_WITHIN_S the
+    error stops the service. No positions if `stop` is set meanwhile."""
+    wanted = [TopicPartition(topic, partition) for partition in partitions]
+    give_up = time.monotonic() + READY_WITHIN_S
+    while not stop.is_set():
+        try:
+            found = []
+            for marked in consumer.committed(wanted, timeout=ASK_TIMEOUT_S):
+                if marked.error is not None:
+                    raise KafkaException(marked.error)
+                offset = marked.offset
+                if offset < 0:  # nothing marked as read yet
+                    oldest, newest = consumer.get_watermark_offsets(marked, timeout=ASK_TIMEOUT_S)
+                    offset = oldest if start_from == "earliest" else newest
+                found.append(TopicPartition(topic, marked.partition, offset))
+            return found
+        except KafkaException as exc:
+            if time.monotonic() >= give_up:
+                raise
+            logger.warning("waiting for kafka to say where to read on", err=str(exc))
+            stop.wait(ASK_AGAIN_S)
+    return []
 
 
 def _update_lag(consumer: Consumer) -> None:

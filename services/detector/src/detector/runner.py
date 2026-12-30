@@ -2,7 +2,8 @@
 
 - **One detector reads every partition** of logs.parsed (assigned by hand, not shared
   in a group): a minute's verdict needs every service's lines. It holds a lock in
-  platform-db, so a second copy waits until the first stops.
+  platform-db, so a second copy waits until the first stops. It asks Redpanda itself where
+  to read on, until it gets an answer (ADR 0109).
 - **Each partition is one of the core's sources** (detect.py): the clock follows the
   partition furthest behind, each at the later of its latest line and its latest
   progress marker (log-ingestor's, ADR 0039). A partition whose services are silent
@@ -74,6 +75,10 @@ from py_common.logs import get_logger
 logger = get_logger()
 
 LAG_EVERY_S = 5.0  # how often the consumer lag metric is refreshed
+# Asking where to read on, at the start (places()):
+ASK_TIMEOUT_S = 5.0
+ASK_AGAIN_S = 0.5
+READY_WITHIN_S = 30.0
 CHALLENGERS = "challengers"  # the folder of MODEL_CACHE_DIR with their copies
 RETENTION_EVERY_S = 3_600.0  # how often what is too old for the training is deleted
 FLUSH_TIMEOUT_S = 30.0  # how long the anomalies topic may take to confirm a chunk
@@ -114,6 +119,17 @@ class Every:
         if self._last is None or now - self._last >= self._seconds:
             self._action()
             self._last = now
+
+
+class Positions(Protocol):
+    """The part of a Kafka consumer that says where to read on."""
+
+    def committed(
+        self, partitions: list[TopicPartition], timeout: float
+    ) -> list[TopicPartition]: ...
+    def get_watermark_offsets(
+        self, partition: TopicPartition, timeout: float
+    ) -> tuple[int, int]: ...
 
 
 class Reader(Protocol):
@@ -205,7 +221,9 @@ def serve(settings: Settings, stop: threading.Event) -> None:
             try:
                 partitions = _partitions(consumer, settings.parsed_topic)
                 _partitions(consumer, settings.anomalies_topic)
-                consumer.assign([TopicPartition(settings.parsed_topic, p) for p in partitions])
+                consumer.assign(
+                    places(consumer, settings.parsed_topic, partitions, settings.start_from, stop)
+                )
                 detector = Detector(models, None, [str(p) for p in partitions], keep_training=True)
                 metrics.running(models)
                 watch = DriftWatch(
@@ -503,6 +521,42 @@ def _partitions(consumer: Consumer, topic: str) -> list[int]:
         problem = "missing" if found is None or found.error is None else found.error.str()
         raise TopicError(f"topic {topic}: {problem}")
     return sorted(found.partitions)
+
+
+def places(
+    consumer: Positions,
+    topic: str,
+    partitions: Sequence[int],
+    start_from: Literal["latest", "earliest"],
+    stop: threading.Event,
+) -> list[TopicPartition]:
+    """Where to read on in each partition: after the last message marked as read, or, with
+    nothing marked yet, at the topic's newest or oldest one.
+
+    librdkafka would ask for this by itself, but only once. A Redpanda that has just started
+    may answer that it is not ready, and librdkafka then never reads anything, while the
+    service looks healthy. So it is asked here, again and again; after READY_WITHIN_S the
+    error stops the service. No positions if `stop` is set meanwhile."""
+    wanted = [TopicPartition(topic, partition) for partition in partitions]
+    give_up = time.monotonic() + READY_WITHIN_S
+    while not stop.is_set():
+        try:
+            found = []
+            for marked in consumer.committed(wanted, timeout=ASK_TIMEOUT_S):
+                if marked.error is not None:
+                    raise KafkaException(marked.error)
+                offset = marked.offset
+                if offset < 0:  # nothing marked as read yet
+                    oldest, newest = consumer.get_watermark_offsets(marked, timeout=ASK_TIMEOUT_S)
+                    offset = oldest if start_from == "earliest" else newest
+                found.append(TopicPartition(topic, marked.partition, offset))
+            return found
+        except KafkaException as exc:
+            if time.monotonic() >= give_up:
+                raise
+            logger.warning("waiting for kafka to say where to read on", err=str(exc))
+            stop.wait(ASK_AGAIN_S)
+    return []
 
 
 def _update_lag(consumer: Consumer) -> None:
