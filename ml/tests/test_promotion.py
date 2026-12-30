@@ -84,6 +84,18 @@ def test_a_fault_that_was_not_watched_to_its_end_is_not_asked() -> None:
         assert challenger.false_alarms == 0  # and its minutes are no ordinary traffic
 
 
+def test_each_of_several_faults_is_asked() -> None:
+    """A day has several. An alert about any of them is right, and never a false alarm."""
+    faults = [(10, 12.5), (30, 32.5), (50, 52.5)]
+    champion, challenger = examine_trial(
+        trial(alerts=[11, 31, 70], champion_alerts=[31, 12, 51, 70, 71], faults=faults)
+    )
+
+    assert (champion.faults, champion.caught, challenger.caught) == (3, (1, 2, 3), (1, 2))
+    assert (champion.false_alarms, challenger.false_alarms) == (2, 1)
+    assert champion.hours == pytest.approx((90 - 3 * 4) / 60)
+
+
 def test_the_time_of_a_verdict_is_the_usual_one() -> None:
     """One slow minute of a busy machine says nothing about the model; nor does a minute
     without a request, which took no time."""
@@ -96,6 +108,9 @@ def test_the_time_of_a_verdict_is_the_usual_one() -> None:
     champion, challenger = examine_trial(replace(slow, minutes=pl.concat([minutes, quiet])))
 
     assert (champion.verdict_ms, challenger.verdict_ms) == (0.0, 0.4)
+    # One request is a verdict; without any there is no time to speak of.
+    assert examine_trial(trial(judged=1, verdict_ms=0.4))[1].verdict_ms == 0.4
+    assert examine_trial(trial(judged=0))[1].verdict_ms == 0.0
 
 
 # ---------------------------------------------------------------- the decision
@@ -110,6 +125,7 @@ def test_a_trial_lasts_until_enough_minutes_were_judged() -> None:
     quiet = decided(trial(judged=0))
     assert (quiet.state, quiet.why) == ("waiting", "0 of 1 hours beside version 4")
     assert decided(trial(minutes=())).state == "waiting"
+    assert decided(trial(judged=1)).state == "promoted"  # a single request is enough
 
 
 def test_a_verdict_may_take_longer_than_in_the_exam() -> None:
