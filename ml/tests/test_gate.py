@@ -115,6 +115,8 @@ def test_the_summary_says_it_all() -> None:
         "hours": 0.97,
         "verdict_ms": 0.1235,
     }
+    thirds = replace(exam(at(12, 0, 1)), faults=3).summary()
+    assert (thirds["f1"], thirds["recall"], thirds["precision"]) == (0.3333, 0.3333, 0.3333)
 
 
 # ---------------------------------------------------------------- who wins

@@ -183,9 +183,10 @@ def test_a_minute_that_was_cut_short_is_no_ordinary_traffic() -> None:
 
 
 def test_only_faults_that_ran_to_their_end_while_the_detector_watched_are_asked() -> None:
-    tables = traffic([n for n in range(LENGTH) if n not in (101, 340)], down=down())
+    # Of the faults 100 and 340 a minute is missing. The one at 60 was over in minute 61.
+    tables = traffic([n for n in range(LENGTH) if n not in (62, 101, 340)], down=down())
     data = planned(kept(tables, faults=(20, 60, 100, 340)))
-    assert data.questions.asked == {20, 60}  # minutes of the others are missing
+    assert data.questions.asked == {20, 60}
     assert {span.id for span in data.questions.spans} == {20, 60, 100, 340}  # but known
 
     with pytest.raises(NotEnoughDataError, match=r"^0 faults of chaos .* 2 are needed"):
@@ -213,6 +214,16 @@ def test_too_little_data_says_what_is_missing(settings: dict[str, Any], why: str
     data = kept(traffic(range(LENGTH), down=down()))
     with pytest.raises(NotEnoughDataError, match=why):
         planned(data, replace(SETTINGS, **settings))
+
+
+def test_just_enough_data_is_enough() -> None:
+    """Also of ordinary traffic, for which a very small share still leaves the last minute."""
+    data = kept(traffic(range(LENGTH), down=down()))
+    normal = LENGTH - 100 - 2 * 8  # without the newest quarter, and two faults with their minutes
+    split = planned(data, replace(SETTINGS, least_training_hours=normal / 60))
+    assert split.windows.filter("normal").get_column("start").n_unique() == normal
+    last = planned(data, replace(SETTINGS, test_share=1e-20, least_ordinary_hours=1 / 60))
+    assert numbers(last.questions.ordinary) == [LENGTH - 1]
 
 
 def test_only_normal_minutes_count_as_training() -> None:
