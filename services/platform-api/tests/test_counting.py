@@ -9,7 +9,7 @@ from itertools import combinations
 from typing import Any
 
 import pytest
-from sqlalchemy import Engine, Select, func, select
+from sqlalchemy import ClauseElement, Engine, Select, func, select
 from sqlalchemy.dialects import postgresql
 
 from api_testing import Rows, at, line
@@ -68,7 +68,7 @@ def _by_counting_lines(
     until: datetime,
     services: Sequence[str] | None,
     template_ids: Sequence[int] | None,
-) -> Select[Any]:
+) -> Select[Any, int]:
     """The answer, counted line by line."""
     query = (
         select(log_events.c.template_id, func.count())
@@ -101,7 +101,7 @@ def test_the_counts_are_those_of_the_lines_in_every_span(
             assert got == expected, (since, until)
 
 
-def _plan(engine: Engine, query: Select[Any]) -> str:
+def _plan(engine: Engine, query: ClauseElement) -> str:
     compiled = query.compile(dialect=POSTGRES, compile_kwargs={"render_postcompile": True})
     with engine.connect() as connection:
         connection.exec_driver_sql("SET enable_seqscan = off")  # a few lines: a scan is cheaper
