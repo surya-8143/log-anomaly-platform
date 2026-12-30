@@ -23,7 +23,7 @@ jobs:
     tries: 1 # there is another one in an hour
 resources:
   requests: { cpu: 100m, memory: 256Mi }
-  limits: { memory: 1536Mi } # four weeks of minutes take about 1 GB
+  limits: { memory: 1536Mi } # four weeks of minutes take 0.8 GB
 network:
   to:
     platform-db: 5432

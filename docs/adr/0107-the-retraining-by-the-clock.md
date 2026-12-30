@@ -32,11 +32,19 @@ They have no password but that of platform-db, and may call platform-db and MLfl
 
 ## What was checked
 
-**In a cluster:** not tried yet.
+**In a cluster on the laptop,** with the shop's own traffic and 28 recorded hours as the past:
+
+- **The retraining** took 16 seconds and 311 MB. One new model passed the exam (2.4 false alarms an hour instead of 5.5), the other was turned down. The detector began the trial 7 seconds later.
+- **The decision** was made by the same job with one number changed: 3 minutes of trial instead of 24 hours. Both models on trial then took over. The running detector switched 15 seconds later, without a restart, and found the next outage 27 seconds after it began.
+- **By itself** the hourly job started at the planned minute and took 7 seconds.
+- **Four weeks of minutes** (the recorded ones, copied) took 62 seconds and 788 MB. The limit is 1.5 GB.
+- **Both jobs at once:** the second waited 51 seconds for the first. When a retraining's pod was killed, its lock was free 2 seconds later.
+- **On a new server** the first retraining failed, four times: "the detector has kept no minutes". That is an answer, not a failure, and it ends well now.
+- **The patience was not needed** in the one try without it, as the program takes some seconds to load. It stays, because MLflow or the database may also be starting just then.
 
 **Without the packages that the image lacks:** a test runs both commands in a Python that cannot import them. Much is imported only when it is used, so a missing package would otherwise show on the first Sunday. The test found one while it was written: the MLflow helper loaded the figures.
 
-**Planted mistakes:** 64, one at a time, in the lock, the waiting, the image and the charts. One was missed at first: a job whose pod starts again in place, so that what the failed try said is lost. It has a check now, and all 64 are noticed.
+**Planted mistakes:** 65, one at a time, in the lock, the waiting, the image and the charts. One was missed at first: a job whose pod starts again in place, so that what the failed try said is lost. It has a check now, and all 65 are noticed.
 
 **A gap found by writing down the consequences:** point 6. A restored server would have given a new model the trial of an old one with the same number.
 
@@ -47,7 +55,8 @@ They have no password but that of platform-db, and may call platform-db and MLfl
 - **Nobody is told when a job fails.** Argo CD shows it as "Degraded".
 - **The trained models are only in the server's MLflow, without a copy.** After a loss `task server:models` brings the shipped ones, and the next retraining makes new ones from the minutes in the backup.
 - **An eleventh image** is published, scanned and signed with the others. It is public from the first time on.
-- **Up to 1.5 GB of memory** for about a minute each week. The server has 12 GB.
+- **Up to 0.8 GB of memory** for about a minute each week. The server has 12 GB.
+- **An image of 1.2 GB,** most of it the numeric packages. It is the largest of ours after MLflow's.
 - **A chart can have timed jobs now** with one line, `library.timetable`. The backup uses the same frame.
 - **`task k8s:up` does not wait for such jobs.** One that failed last night would otherwise stop the start.
 

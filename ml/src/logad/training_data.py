@@ -123,6 +123,10 @@ INCIDENT_COLUMNS: dict[str, pl.DataType] = {
 }
 
 
+class NothingKeptError(ExportError):
+    """The detector has kept no minute of the time asked for. It may have just started."""
+
+
 @dataclass(frozen=True)
 class Kept:
     """What platform-db has of the period: the tables as read, without labels."""
@@ -254,7 +258,7 @@ def read_training(
             )
         found = connection.execute(PERIOD_SQL, {"since": since, "until": until}).fetchone()
         if found is None or found[0] is None:
-            raise ExportError("the detector has kept no minutes of that time")
+            raise NothingKeptError("the detector has kept no minutes of that time")
         first, last, lengths, window_s = found
         if lengths > 1:
             raise ExportError(

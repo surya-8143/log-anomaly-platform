@@ -723,6 +723,7 @@ def test_the_command_says_why_it_did_not_train(
     assert "not trained: 3 faults of chaos" in capsys.readouterr().out
     assert cli.main([*command, "--incidents-are-normal"]) == 1
     assert "needs --since" in capsys.readouterr().out
-    assert cli.main([*command, "--since", "2030-01-01"]) == 1
+    # Nor is none at all: a server that was set up just now has nothing to be repaired.
+    assert cli.main([*command, "--since", "2030-01-01"]) == 0
     assert "not trained: the detector has kept no minutes" in capsys.readouterr().out
     assert not (tmp_path / "work").exists()

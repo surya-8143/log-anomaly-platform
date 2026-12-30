@@ -620,7 +620,7 @@ services:
         condition: service_healthy
       mlflow:
         condition: service_healthy
-    mem_limit: 1536m # four weeks of minutes take about 1 GB
+    mem_limit: 1536m # four weeks of minutes take 0.8 GB
     restart: "no"
 
   # Creates or updates the correlator's tables (the incidents schema) in platform-db.

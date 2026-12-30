@@ -606,6 +606,7 @@ def _retrain(args: argparse.Namespace) -> int:
     from logad.shop import DEFAULT_DATABASE_URL, ExportError, UnreachableError
     from logad.shop_traces import TraceSettings
     from logad.shop_windows import WindowSettings
+    from logad.training_data import NothingKeptError
     from logad.unattended import BusyError
 
     if args.incidents_are_normal and args.since is None:
@@ -633,7 +634,7 @@ def _retrain(args: argparse.Namespace) -> int:
             raise
         print(f"logad retrain needs {error.name}: uv sync --all-packages --all-extras")
         return 1
-    except NotEnoughDataError as error:  # an answer, not a failure
+    except (NothingKeptError, NotEnoughDataError) as error:  # an answer, not a failure
         print(f"not trained: {error}")
         return 0
     except (BusyError, ExportError, NoChampionError, UnreachableError) as error:
