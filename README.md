@@ -129,7 +129,19 @@ task k8s:open   # the dashboard: http://127.0.0.1:8260
 
 Press **Try the demo**, open the **Chaos Lab** and start **Database outage**. `task k8s:down` removes everything again.
 
-To work on it, run `task lint` and `task test`. `task --list` shows the rest, and [Testing](docs/testing.md) says what to run when.
+### Show it to somebody
+
+With the platform running in Docker (`task up PROFILES=shop,pipeline,chaos,ml,detector,api`), this prints a link that anybody can open:
+
+```sh
+task share
+```
+
+It works while your machine is on, until Ctrl+C or for 8 hours at most, and it needs no account. Start it early: Cloudflare can take 15 minutes until a new address works. If your network blocks it, the command says so, and a phone's hotspot helps. Visitors can only use the demo: nobody can sign in as the admin there. [How it is kept safe](docs/adr/0110-a-link-from-the-laptop.md).
+
+### Work on it
+
+Run `task lint` and `task test`. `task --list` shows the rest, and [Testing](docs/testing.md) says what to run when.
 
 ## Known limits
 
@@ -137,7 +149,7 @@ To work on it, run `task lint` and `task test`. `task --list` shows the rest, an
 - **It sees only what reaches the logs.** An outage in the quietest minutes of the simulated night was missed: no customer met it, so no line told of it.
 - **A busy machine looks like a slow shop.** On a laptop that also does other work, the shipped model calls 5.5 minutes of an ordinary hour unusual, and one retrained there 2.4 ([ADR 0105](docs/adr/0105-retraining-and-its-gate.md)).
 - **One detector at a time.** While it restarts, detection waits. No line is lost: it goes on where it stopped.
-- **It runs on a laptop so far.** The free server is [prepared](docs/oracle.md) and was rehearsed on a local cluster, but there is no public demo yet.
+- **It runs on a laptop so far.** The free server is [prepared](docs/oracle.md) and was rehearsed on a local cluster, but there is no public demo that is always on. [A link](#show-it-to-somebody) can be made for as long as the laptop is.
 
 ## Where to find what
 

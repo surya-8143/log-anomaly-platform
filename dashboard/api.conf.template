@@ -1,5 +1,5 @@
-# Where platform-api is, and who stands in front of nginx: the only parts of its settings that
-# are not the same everywhere (ADR 0089). When the container starts, the image's own script puts
+# Where platform-api is, who stands in front of nginx, and who may sign in: the only parts of
+# its settings that are not the same everywhere (ADR 0089). When the container starts, the image's own script puts
 # the values in and writes /tmp/api.conf, which nginx.conf includes.
 
 # The container's own DNS server, from /etc/resolv.conf: Docker's, or Kubernetes'. Asked at
@@ -17,3 +17,8 @@ map "" $api {
 # header is only what a visitor claims, and is not read. "unix:" is nobody.
 set_real_ip_from ${TRUSTED_PROXY};
 real_ip_header X-Forwarded-For;
+
+# "on": the admin may sign in here. Anything else: only the demo is open (ADR 0110).
+map "" $admin_sign_in {
+  default "${ADMIN_SIGN_IN}";
+}
