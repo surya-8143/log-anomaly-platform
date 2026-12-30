@@ -73,11 +73,11 @@ PostgreSQL keeps the lines, scores and incidents. Prometheus and Grafana watch t
 
 ## Worth a closer look
 
-- **The simplest model that wins is the one that runs.** The plan named an Isolation Forest and a transformer. On the shop's faults a PCA model per service found all 9 of a first set and the Isolation Forest 2, so PCA runs, in a file of a few kilobytes. Requests are compared with the patterns seen in training. The deep models are there for comparison. → [ADR 0033](docs/adr/0033-shop-window-model.md), [ADR 0034](docs/adr/0034-shop-trace-model.md)
-- **A new model has to earn its place.** It is trained each week, takes an exam on recent faults and normal hours, then judges live traffic silently beside the old one for 24 hours. Only if it is better does it take over, without a restart. → [ADR 0105](docs/adr/0105-retraining-and-its-gate.md), [ADR 0106](docs/adr/0106-shadow-mode-and-promotion.md)
+- **The simplest model that wins is the one that runs.** The plan named an Isolation Forest and a transformer for the shop. On its first 12 faults, PCA for each service found 10 and the Isolation Forest 1, so PCA runs, in files of a few kilobytes. Requests are looked up among the patterns seen in training, which found as much as the transformer. → [Comparison](docs/results/shop-windows.md), [ADR 0033](docs/adr/0033-shop-window-model.md), [ADR 0034](docs/adr/0034-shop-trace-model.md)
+- **A new model has to earn its place.** It is trained each week and has to beat the old one in an exam on recent faults and normal hours. Then it judges live traffic silently beside it for 24 hours, and takes over only if it was at least as good, without a restart. → [ADR 0105](docs/adr/0105-retraining-and-its-gate.md), [ADR 0106](docs/adr/0106-shadow-mode-and-promotion.md)
 - **The tests are tested too.** For each larger change, bugs are planted one at a time to see whether a test notices. A pull request runs what it can affect, up to the whole platform with a real outage in a real browser. → [Testing](docs/testing.md)
 - **A server runs only what this repository's own release has signed.** Each merge publishes signed images for amd64 and arm64. Argo CD brings them to the server, and its cluster refuses every other image, but for a short list of named ones such as Postgres. → [ADR 0085](docs/adr/0085-signed-images.md), [ADR 0101](docs/adr/0101-only-our-images.md)
-- **Every larger decision is written down,** with what was tried and what went wrong: [108 of them](docs/adr/).
+- **Every larger decision is written down,** with what was tried and what went wrong: [109 of them](docs/adr/).
 
 ## Results
 
