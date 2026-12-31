@@ -28,6 +28,7 @@ import os
 import re
 import sys
 import tempfile
+import time
 from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
@@ -71,6 +72,7 @@ How it works: [ADR 0085](https://github.com/{REPOSITORY}/blob/main/docs/adr/0085
 """
 BOT = ("github-actions[bot]", "41898282+github-actions[bot]@users.noreply.github.com")
 AT_ONCE = 4  # images handled at the same time
+WAITS = (15, 60)  # seconds before an upload's second and third try
 
 
 def for_each[T](do: Callable[[str], T], names: Sequence[str]) -> dict[str, T]:
@@ -80,6 +82,18 @@ def for_each[T](do: Callable[[str], T], names: Sequence[str]) -> dict[str, T]:
 
 def head() -> str:
     return output("git", "rev-parse", "HEAD").strip()
+
+
+def upload(*command: str) -> str:
+    """What puts an image or a tag into the registry, which sometimes fails for a moment. Done
+    again, it changes nothing that is there already; signing would add a second signature."""
+    for wait in WAITS:
+        try:
+            return output(*command)
+        except SystemExit as failed:
+            print(f"{command[-1]}: {failed}\nAgain in {wait} s.", file=sys.stderr, flush=True)
+            time.sleep(wait)
+    return output(*command)
 
 
 def services() -> dict[str, str]:
@@ -116,7 +130,7 @@ def push() -> None:
     def one(service: str) -> str:
         name = f"{REGISTRY}/{service}"
         output("docker", "tag", images[service], f"{name}:{tag}")
-        pushed = output("docker", "push", f"{name}:{tag}")
+        pushed = upload("docker", "push", f"{name}:{tag}")
         digest = re.search(r"digest: (sha256:[0-9a-f]{64})", pushed)
         if digest is None:
             raise SystemExit(f"Docker did not say what it pushed for {service}")
@@ -151,7 +165,7 @@ def publish() -> None:
     def one(service: str) -> str:
         name = f"{REGISTRY}/{service}:{commit}"
         each = [f"{name}-{processor}" for processor in PROCESSORS]
-        output("docker", "buildx", "imagetools", "create", "--tag", name, *each)
+        upload("docker", "buildx", "imagetools", "create", "--tag", name, *each)
         published = f"{name}@{inspect(name)[0]}"
         cosign("sign", "--yes", published)
         return published
@@ -265,7 +279,7 @@ def version(name: str) -> None:
     def one(service: str) -> None:
         image = listing["images"][service]
         again = f"{REGISTRY}/{service}:{name}"
-        output("docker", "buildx", "imagetools", "create", "--tag", again, image)
+        upload("docker", "buildx", "imagetools", "create", "--tag", again, image)
         if inspect(again)[0] != image.split("@")[1]:
             raise SystemExit(f"{again} is not the listed image")
 

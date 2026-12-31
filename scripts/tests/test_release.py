@@ -8,6 +8,7 @@ import base64
 import json
 import re
 import subprocess
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -36,6 +37,8 @@ class Registry:
         self.digest = JOINED
         self.platforms = {"amd64": AMD, "arm64": ARM}
         self.unsigned: str | None = None  # an image whose verification fails
+        self.failing = ("", 0)  # a command about the detector, and how many times it still fails
+        self.waited: list[float] = []
         self.contents: dict[str, Any] = {
             "metadata": {"component": {"name": "image.tar"}},
             "components": [{"name": "libc6"}],
@@ -48,6 +51,10 @@ class Registry:
         self.asked.append(line)
         if self.unsigned and "cosign" in line and " verify" in line and self.unsigned in line:
             raise SystemExit("docker run failed: no matching signatures")
+        text, times = self.failing
+        if times and text in line and "/detector" in line:
+            self.failing = (text, times - 1)
+            raise SystemExit("docker failed: blob unknown to registry")
         if " attest " in line:
             folder = next(part for part in command if part.endswith(":/in:ro"))
             told = Path(folder.removesuffix(":/in:ro")) / "contents.json"
@@ -75,6 +82,7 @@ class Registry:
 def registry(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Registry:
     played = Registry()
     monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+    monkeypatch.setattr(time, "sleep", played.waited.append)
     monkeypatch.setattr(scan, "LIST", tmp_path / "trivy")
     monkeypatch.setattr(release, "output", played.output)
     monkeypatch.setattr(release, "pull", lambda _: None)
@@ -123,6 +131,54 @@ def test_a_push_that_is_not_whole_stops(
     with pytest.raises(SystemExit, match=why):
         release.main(["push"])
     assert registry.said(" attest ") == []
+
+
+# ---------------------------------------------------------------- a registry that fails for a moment
+UPLOADS = [
+    (["push"], "docker push"),
+    (["publish"], "imagetools create"),
+    (["version", "v0.1.0"], "imagetools create"),
+]
+
+
+@pytest.fixture
+def listed(registry: Registry, monkeypatch: pytest.MonkeyPatch) -> Registry:
+    monkeypatch.setattr(release, "listed", lambda: listing(COMMIT))
+    monkeypatch.setattr(release, "record", lambda _: None)
+    return registry
+
+
+@pytest.mark.parametrize(("step", "upload"), UPLOADS)
+def test_an_upload_that_fails_is_tried_twice_more(
+    listed: Registry, capsys: pytest.CaptureFixture[str], step: list[str], upload: str
+) -> None:
+    listed.failing = (upload, 2)
+    assert release.main(step) == 0
+    tries = [line for line in listed.said(upload) if "/detector" in line]
+    assert len(tries) == 3
+    assert len(set(tries)) == 1
+    assert listed.waited == [15, 60]
+    assert capsys.readouterr().err.count("blob unknown to registry") == 2
+
+
+@pytest.mark.parametrize(("step", "upload"), UPLOADS)
+def test_an_upload_that_fails_three_times_stops_the_release(
+    listed: Registry, monkeypatch: pytest.MonkeyPatch, step: list[str], upload: str
+) -> None:
+    listed.failing = (upload, 3)
+    monkeypatch.setattr(release, "record", lambda _: pytest.fail("it was listed"))
+    with pytest.raises(SystemExit, match="blob unknown to registry"):
+        release.main(step)
+    assert [line for line in listed.asked if "cosign" in line and "/detector" in line] == []
+
+
+@pytest.mark.parametrize(("step", "signing"), [("push", " attest "), ("publish", " sign ")])
+def test_nothing_is_signed_twice(listed: Registry, step: str, signing: str) -> None:
+    listed.failing = (signing, 1)
+    with pytest.raises(SystemExit, match="blob unknown to registry"):
+        release.main([step])
+    assert len([line for line in listed.said(signing) if "/detector" in line]) == 1
+    assert listed.waited == []
 
 
 # ---------------------------------------------------------------- the release
