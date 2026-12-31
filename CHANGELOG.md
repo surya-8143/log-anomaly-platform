@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.0](https://github.com/surya-8143/log-anomaly-platform/compare/v0.2.0...v0.3.0) (2026-12-31)
+
+
+### Features
+
+* **dashboard:** a website that plays back a real outage ([#153](https://github.com/surya-8143/log-anomaly-platform/issues/153)) ([7a5a29e](https://github.com/surya-8143/log-anomaly-platform/commit/7a5a29e61a3f59a35a90d79c53a4c802abdddef8))
+
 ## [0.2.0](https://github.com/surya-8143/log-anomaly-platform/compare/v0.1.0...v0.2.0) (2026-12-30)
 
 
