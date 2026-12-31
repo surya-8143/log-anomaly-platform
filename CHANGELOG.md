@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.1](https://github.com/surya-8143/log-anomaly-platform/compare/v0.3.0...v0.3.1) (2026-12-31)
+
+
+### Bug Fixes
+
+* **release:** try an image's upload again when GitHub's registry fails ([#155](https://github.com/surya-8143/log-anomaly-platform/issues/155)) ([be143b4](https://github.com/surya-8143/log-anomaly-platform/commit/be143b43a6c4f7a4bf6ee5cc8984766fa1b5841f))
+
 ## [0.3.0](https://github.com/surya-8143/log-anomaly-platform/compare/v0.2.0...v0.3.0) (2026-12-31)
 
 
