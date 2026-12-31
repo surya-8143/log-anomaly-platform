@@ -48,10 +48,10 @@ task replay:preview   # look at it on http://localhost:4174/log-anomaly-platform
 To record another outage, with the whole platform running and no incident open:
 
 ```sh
-task replay:record    # about 12 minutes; starts a real fault, which Discord hears of too
+task replay:record    # about 8 minutes; starts a real fault, which Discord hears of too
 ```
 
-Leave the computer alone while it records: other work slows the shop down, and the detector sees that. The best moment is when the shop has between 100 and 300 lines a minute, since the file has to stay under 1 MB. Then run `npm test`, which checks the new recording, and look at it before you commit it.
+Leave the computer alone while it records: other work slows the shop down, and the detector sees that. The best moment is when the shop has between 100 and 250 lines a minute, since the file has to stay under 1 MB. Then run `npm test`, which checks the new recording, and look at it before you commit it.
 
 ## Change it
 

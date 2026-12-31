@@ -104,8 +104,18 @@ const recording: Recording = {
 let startMs = 0; // the first moment that is played, once there is one
 const last = new Map<string, string>();
 
-/** Now, or before the first moment played: then it is what that moment finds. */
-const moment = () => iso(startMs === 0 ? 0 : Date.now());
+/**
+ * What one look at the platform found. It is dated once the look is over, all with one moment:
+ * asked one after the other, a list would show an incident some milliseconds before its page.
+ */
+let found: [at: string, value: unknown][] = [];
+
+/** Dates it: now, or before the first moment played, and then it is what that moment finds. */
+function date(): void {
+  const at = iso(startMs === 0 ? 0 : Date.now());
+  for (const row of found) row[0] = at;
+  found = [];
+}
 
 /** Whether this is new, or has changed since it was last seen. */
 function changed(what: string, value: object): boolean {
@@ -118,12 +128,19 @@ function changed(what: string, value: object): boolean {
 /** Keeps the row if it is news, and says whether it is. */
 function keep<Name extends TableName>(name: Name, id: unknown, row: Tables[Name]): boolean {
   const news = changed(`${name} ${id}`, row);
-  if (news) (recording.tables[name] as At<Tables[Name]>[]).push([moment(), row]);
+  if (news) {
+    const dated: [string, Tables[Name]] = ["", row];
+    (recording.tables[name] as At<Tables[Name]>[]).push(dated);
+    found.push(dated);
+  }
   return news;
 }
 
 function keepAnswer(question: string, answer: object): void {
-  if (changed(question, answer)) (recording.answers[question] ??= []).push([moment(), answer]);
+  if (!changed(question, answer)) return;
+  const dated: [string, object] = ["", answer];
+  (recording.answers[question] ??= []).push(dated);
+  found.push(dated);
 }
 
 // ------------------------------------------------------------------ the live feed
@@ -277,6 +294,7 @@ const before = await quick(false);
 await slow();
 await long();
 await past(before);
+date();
 if (trial === null) await sleep(listening + WARM_UP_S * 1_000 - Date.now());
 
 startMs = Date.now();
@@ -315,6 +333,7 @@ for (;;) {
     renewAt = performance.now();
     await renew(socket);
   }
+  date();
   const length = Date.now() - startMs;
   if (
     trial !== null
@@ -348,8 +367,8 @@ for (const [question, given] of Object.entries(recording.answers))
 recording.lines = recording.lines.filter(([at]) => Date.parse(at) <= endMs);
 
 const file = toFile(recording);
-const found = privateIn(JSON.stringify(file));
-if (found.length > 0) throw new Error(`not written: it holds ${found.join(", ")}`);
+const secrets = privateIn(JSON.stringify(file));
+if (secrets.length > 0) throw new Error(`not written: it holds ${secrets.join(", ")}`);
 
 writeFileSync(options.out, inRows(file));
 const kb = (value: unknown) => `${Math.round(JSON.stringify(value).length / 1_024)} KB`;

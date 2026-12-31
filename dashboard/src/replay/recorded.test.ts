@@ -25,7 +25,8 @@ describe("the published recording", () => {
   });
 
   it("is small enough for the repository", () => {
-    expect(text.length).toBeLessThan(1_024 * 1_000);
+    // The commit hook refuses a file of more than 1024 KB (.pre-commit-config.yaml).
+    expect(new Blob([text]).size).toBeLessThanOrEqual(1_024 * 1_024);
   });
 
   it("tells a whole outage, with time before and after it", () => {
@@ -58,6 +59,20 @@ describe("the published recording", () => {
       for (const { incident_id: id } of incidents.items) await ask(`/api/incidents/${id}`);
       const faults = await ask<Schemas["FaultPage"]>("/api/chaos/faults");
       for (const { id } of faults.items) await ask(`/api/chaos/faults/${id}`);
+    }
+  });
+
+  it("has the page of an incident and a fault from the moment a list shows them", async () => {
+    const { incidents, faults } = recording.tables;
+    for (const [at, { incident_id, status }] of incidents) {
+      player.jump(Date.parse(at));
+      const detail = await ask<Schemas["IncidentDetail"]>(`/api/incidents/${incident_id}`);
+      expect(detail.status, `${incident_id} at ${at}`).toBe(status);
+    }
+    for (const [at, { id, status }] of faults) {
+      player.jump(Date.parse(at));
+      const detail = await ask<Schemas["FaultDetail"]>(`/api/chaos/faults/${id}`);
+      expect(detail.status, `fault ${id} at ${at}`).toBe(status);
     }
   });
 
