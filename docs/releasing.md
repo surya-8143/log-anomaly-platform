@@ -48,5 +48,6 @@ Revert the last commit on the branch `deploy`. The images it lists are still pub
 ## When the workflow fails
 
 - **`build`, "Known vulnerabilities":** a package has a new serious vulnerability with a fix. Nothing was published. See [the security scans](testing.md#the-security-scans).
+- **`build`, "Push, each with a signed list of its contents":** GitHub's registry refused an upload three times in a minute and a half; the log has each answer. Nothing is listed yet. Run the workflow's failed jobs again, later if it is GitHub's own trouble ([status](https://www.githubstatus.com)).
 - **`publish`:** the images may be on GHCR, but they are not listed, so nothing uses them. Running the workflow's failed jobs again is safe.
 - **`changelog`:** the images are published and listed. Only the version's pull request is out of date, and the next merge brings it up to date.
