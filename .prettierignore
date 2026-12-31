@@ -22,5 +22,7 @@ contracts/openapi.json
 # The dashboard's types, written from it by openapi-typescript (npm run api:types, ADR 0063).
 dashboard/src/api/schema.d.ts
 ml/reports/
+# Written by the recorder (task replay:record, ADR 0111).
+dashboard/replay/recording.json
 # Byte-exact copies of the deployed models, and minutes recorded from platform-db (ADR 0044).
 services/detector/tests/fixtures/

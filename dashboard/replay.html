@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
+    <meta
+      name="description"
+      content="A recording of a real outage, played back in the log anomaly platform's own dashboard."
+    />
+    <title>Log anomaly platform</title>
+    <!-- The theme, before the first paint (ADR 0069). -->
+    <script src="/theme.js"></script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <div id="bar"></div>
+    <noscript>This page plays back a recording, which needs JavaScript.</noscript>
+    <script type="module" src="/src/replay/main.tsx"></script>
+  </body>
+</html>
