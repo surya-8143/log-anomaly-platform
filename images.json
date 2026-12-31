@@ -1,18 +1,18 @@
 {
-  "commit": "a282dd60068c21e9b4a2dcc934f0ef72f6abb1ef",
-  "built": "2026-12-31T03:13:06+00:00",
-  "run": "https://github.com/surya-8143/log-anomaly-platform/actions/runs/52891540761",
+  "commit": "be143b43a6c4f7a4bf6ee5cc8984766fa1b5841f",
+  "built": "2026-12-31T03:42:47+00:00",
+  "run": "https://github.com/surya-8143/log-anomaly-platform/actions/runs/52895264522",
   "images": {
-    "chaos-controller": "ghcr.io/surya-8143/log-anomaly-platform/chaos-controller:a282dd60068c21e9b4a2dcc934f0ef72f6abb1ef@sha256:96476db417d60346046c246d9cbee850479b2ebdfd0c0cb20caf5fac71214712",
-    "correlator": "ghcr.io/surya-8143/log-anomaly-platform/correlator:a282dd60068c21e9b4a2dcc934f0ef72f6abb1ef@sha256:09c052c9aeb3a823db725ff52eabfefae44b24e872e89c184c79868a67fa63d9",
-    "dashboard": "ghcr.io/surya-8143/log-anomaly-platform/dashboard:a282dd60068c21e9b4a2dcc934f0ef72f6abb1ef@sha256:f19c6ea8f9fcea69c43c349dc7f90544262aef92dec534064418206fbbe3718c",
-    "detector": "ghcr.io/surya-8143/log-anomaly-platform/detector:a282dd60068c21e9b4a2dcc934f0ef72f6abb1ef@sha256:797bfb7b292507ee7431450c02397fa4b024fd57a13c11f35ff7b299cafc3a98",
-    "log-ingestor": "ghcr.io/surya-8143/log-anomaly-platform/log-ingestor:a282dd60068c21e9b4a2dcc934f0ef72f6abb1ef@sha256:4b6a6a4985c054864b45cd6a5eb9fa0d0625304906f8a17bd27f3cfcc5a6f690",
-    "mlflow": "ghcr.io/surya-8143/log-anomaly-platform/mlflow:a282dd60068c21e9b4a2dcc934f0ef72f6abb1ef@sha256:1d49ec3453c29fd4e7cd210fc05b49471b543d2c94070d3765d80569c992503d",
-    "platform-api": "ghcr.io/surya-8143/log-anomaly-platform/platform-api:a282dd60068c21e9b4a2dcc934f0ef72f6abb1ef@sha256:90437ee8613a41bf2dfb5910157810867ddeb4630a7e9a8a2745bcafbcad5e0e",
-    "retraining": "ghcr.io/surya-8143/log-anomaly-platform/retraining:a282dd60068c21e9b4a2dcc934f0ef72f6abb1ef@sha256:4474db3932bb64f7c2605e6558c755e2445182bceba58b2dc683dc00cdb34da4",
-    "shop-orders": "ghcr.io/surya-8143/log-anomaly-platform/shop-orders:a282dd60068c21e9b4a2dcc934f0ef72f6abb1ef@sha256:3ade7aa1fb837ac8406a2fbbf104adb5013cf578bd26fdaeb9c34fbf0d8b3e46",
-    "shop-payments": "ghcr.io/surya-8143/log-anomaly-platform/shop-payments:a282dd60068c21e9b4a2dcc934f0ef72f6abb1ef@sha256:1851b9dfb27bedb250ed206a1b0fa2c5a4c9f6be9b555caa97f65e028a8fdcc7",
-    "shop-storefront": "ghcr.io/surya-8143/log-anomaly-platform/shop-storefront:a282dd60068c21e9b4a2dcc934f0ef72f6abb1ef@sha256:393b9888528dfc989bf81e0d25b76efe6f903326e0600238c01831b06f31b362"
+    "chaos-controller": "ghcr.io/surya-8143/log-anomaly-platform/chaos-controller:be143b43a6c4f7a4bf6ee5cc8984766fa1b5841f@sha256:c92f56efe130283c8934c19b642b3daeb3f864855f5cd4b7447c9897327a1988",
+    "correlator": "ghcr.io/surya-8143/log-anomaly-platform/correlator:be143b43a6c4f7a4bf6ee5cc8984766fa1b5841f@sha256:fdebfddec134705e18c6b0523f5b37cb7ad3de0644d83de03fea58637566e0c6",
+    "dashboard": "ghcr.io/surya-8143/log-anomaly-platform/dashboard:be143b43a6c4f7a4bf6ee5cc8984766fa1b5841f@sha256:ae9c13b47cc99f2a2deac170cb0e2a90dde05ed5b334dc72a8246c7972dde5d3",
+    "detector": "ghcr.io/surya-8143/log-anomaly-platform/detector:be143b43a6c4f7a4bf6ee5cc8984766fa1b5841f@sha256:a515dfb463ba2eabfb1340408659d8f98682b79526ee529653f3d165886ad05f",
+    "log-ingestor": "ghcr.io/surya-8143/log-anomaly-platform/log-ingestor:be143b43a6c4f7a4bf6ee5cc8984766fa1b5841f@sha256:afe096fb57ec1a9b7c5860167a04c273c2e2055c17aae8ce95d1022253b8a2e3",
+    "mlflow": "ghcr.io/surya-8143/log-anomaly-platform/mlflow:be143b43a6c4f7a4bf6ee5cc8984766fa1b5841f@sha256:d2bbab298240dfe3eb7a58878804bb7ff9b4a23b5f4bae520113c18a455b4209",
+    "platform-api": "ghcr.io/surya-8143/log-anomaly-platform/platform-api:be143b43a6c4f7a4bf6ee5cc8984766fa1b5841f@sha256:f74d54ce5beb42e92bb1d52e67f93fd9fde0633fa553016f17423e12cfeca395",
+    "retraining": "ghcr.io/surya-8143/log-anomaly-platform/retraining:be143b43a6c4f7a4bf6ee5cc8984766fa1b5841f@sha256:a7182a15984962c7611539febeb63af6a6165b54fa0ea22380b01d3a3d979a0a",
+    "shop-orders": "ghcr.io/surya-8143/log-anomaly-platform/shop-orders:be143b43a6c4f7a4bf6ee5cc8984766fa1b5841f@sha256:a788dfd93122d8c9b60a8f39b3156c628760334a05c755e36c5aa345c3570707",
+    "shop-payments": "ghcr.io/surya-8143/log-anomaly-platform/shop-payments:be143b43a6c4f7a4bf6ee5cc8984766fa1b5841f@sha256:abe824b46be351967f43d7dc19f0e1511223101930f067193efcce15609fc46c",
+    "shop-storefront": "ghcr.io/surya-8143/log-anomaly-platform/shop-storefront:be143b43a6c4f7a4bf6ee5cc8984766fa1b5841f@sha256:8f671a08dec5015ad55ff07ffeeedefe55a7ef0e2e401a91bcbbdaf677d5327b"
   }
 }
