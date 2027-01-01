@@ -44,7 +44,7 @@ dev = [
     "pytest-cov>=7.1.0",
     "ruff>=0.17.8",
     "testcontainers>=4.16.0", # throwaway Postgres and Toxiproxy for service tests
-    "types-pyyaml>=6.0.12.20261206",
+    "types-pyyaml>=6.0.12.20261226",
 ]
 
 # ---------------------------------------------------------------- ruff
