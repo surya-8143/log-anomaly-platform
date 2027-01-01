@@ -23,7 +23,7 @@ logad = "logad.cli:main"
 [project.optional-dependencies]
 benchmark = [ # the HDFS benchmark's: not in the retraining's image (ml/Dockerfile)
     "matplotlib>=3.11.2", # the figures
-    "pyarrow>=26.0.1", # writes Parquet piece by piece
+    "pyarrow>=27.0.0", # writes Parquet piece by piece
 ]
 platform = [
     "psycopg[binary]>=3.3.10", # reads the shop's logs from platform-db (logad export)
