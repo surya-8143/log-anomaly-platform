@@ -31,7 +31,7 @@ exclude = ["services/shop-storefront", "services/shop-payments"]
 [dependency-groups]
 # Dev tools shared by every package. `uv sync` installs this group by default.
 dev = [
-    "datamodel-code-generator>=0.117.0",
+    "datamodel-code-generator>=0.118.0",
     "dvc>=3.68.0",
     "hypothesis>=6.179.0",
     "ipykernel>=7.4.0",
