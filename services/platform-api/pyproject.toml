@@ -9,7 +9,7 @@ dependencies = [
     "confluent-kafka>=2.16.2", # Kafka client (librdkafka): the live feed's topics (ADR 0056)
     "fastapi>=0.168.5",
     "httpx>=0.29.0", # MLflow's REST API: the registered models (not the mlflow package)
-    "psycopg[binary]>=3.3.10", # Postgres driver
+    "psycopg[binary]>=3.3.11", # Postgres driver
     "pwdlib[argon2]>=0.4.2", # password hashing: argon2id (ADR 0048)
     "pyjwt>=2.15.1", # access and refresh tokens (ADR 0049)
     "py-common",

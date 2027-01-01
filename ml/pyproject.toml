@@ -26,7 +26,7 @@ benchmark = [ # the HDFS benchmark's: not in the retraining's image (ml/Dockerfi
     "pyarrow>=26.0.1", # writes Parquet piece by piece
 ]
 platform = [
-    "psycopg[binary]>=3.3.10", # reads the shop's logs from platform-db (logad export)
+    "psycopg[binary]>=3.3.11", # reads the shop's logs from platform-db (logad export)
 ]
 retraining = [ # all that `logad retrain` and `logad promote` need: the image installs it
     "logad[platform]",
